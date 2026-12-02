@@ -7,7 +7,6 @@ export interface PricingPlan {
   priceMonthly: number
   priceYearly: number
   credits: number
-  popular?: boolean
   highlight: {
     card: string
     button: string
@@ -54,7 +53,6 @@ export const pricingPlans: PricingPlan[] = [
     priceMonthly: 49000,
     priceYearly: 470000,
     credits: 2000,
-    popular: true,
     highlight: {
       card: 'bg-pure-white ring-2 ring-notion-blue',
       button: 'bg-accent text-white hover:bg-accent-hover',

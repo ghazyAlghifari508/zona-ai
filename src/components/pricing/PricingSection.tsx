@@ -89,12 +89,6 @@ function PlanCard({
         plan.highlight.card,
       )}
     >
-      {plan.popular && (
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-[11px] font-medium text-notion-blue">
-          Populer
-        </span>
-      )}
-
       <div className="flex items-center gap-2">
         <h3 className="text-[20px] font-semibold tracking-[-0.011em] text-ink">
           {plan.name}

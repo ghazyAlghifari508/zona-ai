@@ -47,7 +47,7 @@ Discovery performed before P4 UI changes on 2026-11-24. No browser QA, no Playwr
 | `ArtifactProgress` | Uppercase section pill | Plain secondary text; progress/error icon kept | Real phase data; no new status dot. |
 | `Composer` compare status | Functional counter with blue dot | Unchanged; dot marks an active compare session, not a status label | Actionable control/session indicator, not metadata. Selected-model unavailability gains an inline actionable line. |
 | `settings` / user `feedback` success | Tinted success banner/icon | Unchanged | Confirmation of an executed action; not routine metadata. |
-| `pricing` | `Populer` / `Paket saat ini` pills | Plain text; billing action button unchanged | No price/billing semantics changed. |
+| `pricing` | `Paket saat ini` pill | Plain text; billing action button unchanged | No price/billing semantics changed. |
 | `GlobalNav` / `ProfileMenu` / `Sidebar` | Plan link, avatar, nav icons | Unchanged | Interactive controls and navigation, not status badges. |
 | `UserAvatar`, `ProviderIcon` | Circular/avatar shapes | Unchanged | Identity/iconography, not status pills. |
 
