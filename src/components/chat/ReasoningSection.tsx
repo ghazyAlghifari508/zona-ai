@@ -1,15 +1,17 @@
 import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useId, useState } from 'react'
+import { cn } from '@/lib/utils'
 
 type Props = {
   content: string | null | undefined
+  scrollable?: boolean
 }
 
 const hasContent = (value: string | null | undefined): boolean =>
   typeof value === 'string' && value.trim().length > 0
 
-export function ReasoningSection({ content }: Props) {
+export function ReasoningSection({ content, scrollable = true }: Props) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
 
@@ -38,7 +40,10 @@ export function ReasoningSection({ content }: Props) {
         <div
           id={panelId}
           data-testid="reasoning-panel"
-          className="reasoning-scroll mt-1.5 max-h-64 overflow-y-auto rounded-md bg-paper px-3 py-2.5"
+          className={cn(
+            'mt-1.5 rounded-md bg-paper px-3 py-2.5',
+            scrollable && 'reasoning-scroll max-h-64 overflow-y-auto',
+          )}
         >
           <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-graphite [overflow-wrap:anywhere]">
             {content}

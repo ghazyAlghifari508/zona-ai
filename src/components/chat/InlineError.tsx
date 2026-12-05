@@ -5,12 +5,14 @@
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
+import { cn } from '@/lib/utils'
 
 type Props = {
   code?: string
   message: string
   onRetry?: () => void
   technicalDetail?: string | null
+  scrollable?: boolean
 }
 
 export function InlineError({
@@ -18,6 +20,7 @@ export function InlineError({
   message,
   onRetry,
   technicalDetail,
+  scrollable = true,
 }: Props) {
   const [showDetail, setShowDetail] = useState(false)
 
@@ -70,7 +73,12 @@ export function InlineError({
           </button>
           {showDetail && (
             <div className="relative mt-1 min-w-0">
-              <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-paper px-2 py-1.5 pr-7 text-[11px] leading-relaxed text-stone [overflow-wrap:anywhere]">
+              <pre
+                className={cn(
+                  'whitespace-pre-wrap rounded bg-paper px-2 py-1.5 pr-7 text-[11px] leading-relaxed text-stone [overflow-wrap:anywhere]',
+                  scrollable && 'max-h-32 overflow-auto',
+                )}
+              >
                 {technicalDetail}
               </pre>
               <button

@@ -1,6 +1,6 @@
 import { ReloadIcon, StopIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { memo } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
 import {
@@ -8,15 +8,19 @@ import {
   resolveChecklistDisplay,
 } from '@/lib/chat/checklist'
 import { getModelProviderName } from '@/lib/models/filter'
+import { cn } from '@/lib/utils'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
 import { ChecklistAwareContent } from './ChecklistAwareContent'
 import { CitationDrawer, type CitationSource } from './CitationDrawer'
+import { useCompareReadingMode } from './CompareReadingMode'
+import { CompareReadingToggle } from './CompareReadingToggle'
 import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
 import { ReasoningSection } from './ReasoningSection'
 import { TypingDots } from './TypingDots'
+import { useCompareCardOverflow } from './useCompareCardOverflow'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
@@ -53,6 +57,29 @@ export const ModelColumn = memo(function ModelColumn({
   const catalog = useModelCatalog()
   const entry = findCatalogEntry(catalog, generation.modelId)
   const providerName = getModelProviderName(entry, generation.modelId)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const hasHiddenContent = useCompareCardOverflow(scrollRef, contentRef)
+  const { isReading, startReading, stopReading } = useCompareReadingMode(
+    generation.id,
+  )
+
+  useEffect(() => {
+    if (isReading && hasHiddenContent === false) stopReading()
+  }, [isReading, hasHiddenContent, stopReading])
+
+  useEffect(() => {
+    if (!isReading) return
+
+    const handleEscape = (event: KeyboardEvent) => {
+      const isInsideCard =
+        event.target instanceof Node && cardRef.current?.contains(event.target)
+      if (event.key === 'Escape' && isInsideCard) stopReading()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [isReading, stopReading])
 
   const getCopyText = () => {
     if (!generation.content) return ''
@@ -92,6 +119,7 @@ export const ModelColumn = memo(function ModelColumn({
 
   return (
     <div
+      ref={cardRef}
       data-testid="model-column"
       className="flex h-full min-h-[140px] max-h-[640px] sm:max-h-[680px] min-w-0 max-w-full w-full flex-col overflow-hidden rounded-lg border border-hairline bg-pure-white"
     >
@@ -132,6 +160,16 @@ export const ModelColumn = memo(function ModelColumn({
               />
             </button>
           )}
+          {hasHiddenContent === true && (
+            <CompareReadingToggle
+              pressed={isReading}
+              onPressedChange={(pressed) => {
+                if (pressed) startReading()
+                else stopReading()
+              }}
+              testId={`reading-toggle-${generation.id}`}
+            />
+          )}
           {generation.status === 'completed' && generation.content && (
             <CopyButton
               content={getCopyText()}
@@ -144,73 +182,86 @@ export const ModelColumn = memo(function ModelColumn({
       </div>
 
       <div
+        ref={scrollRef}
         data-testid="model-column-content"
-        className="zona-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4"
+        tabIndex={isReading ? 0 : undefined}
+        className={cn(
+          'min-h-0 min-w-0 flex-1 p-4',
+          isReading
+            ? 'zona-scroll compare-card-reading overflow-x-hidden overflow-y-auto'
+            : 'overflow-hidden',
+        )}
       >
-        {generation.reasoningContent && (
-          <ReasoningSection content={generation.reasoningContent} />
-        )}
-        {isFailedOrEmptyCompleted ? (
-          <div className="flex min-w-0 flex-col items-center justify-center gap-3 py-8 text-center">
-            <InlineError
-              code={
-                typeof generation.error === 'object' &&
-                generation.error !== null &&
-                'code' in generation.error &&
-                typeof (generation.error as { code?: unknown }).code ===
-                  'string'
-                  ? (generation.error as { code: string }).code
-                  : 'ERR-001'
-              }
-              message={userMessage}
-              technicalDetail={technicalDetail}
+        <div ref={contentRef} className="min-w-0">
+          {generation.reasoningContent && (
+            <ReasoningSection
+              content={generation.reasoningContent}
+              scrollable={isReading}
             />
-            {onRetry && (
-              <button
-                type="button"
-                data-testid={`retry-${generation.id}`}
-                onClick={() => onRetry(generation.id)}
-                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-sm text-ink hover:bg-ink/5"
-              >
-                <HugeiconsIcon
-                  icon={ReloadIcon}
-                  size={14}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />{' '}
-                Coba lagi
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <ChecklistAwareContent
-              content={generation.content ?? ''}
-              isStreaming={generation.status === 'streaming'}
-              storageKey={`gen:${generation.id}`}
-              renderMarkdown={(text) => (
-                <div className="min-w-0">
-                  {text ? (
-                    <MarkdownContent
-                      text={text}
-                      className="chat-prose max-w-none min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink"
-                    />
-                  ) : null}
-                  {isWaiting && <TypingDots />}
-                </div>
-              )}
-            />
-            {generation.webSources && generation.webSources.length > 0 && (
-              <CitationDrawer sources={generation.webSources} />
-            )}
-            {generation.status === 'completed' && generation.artifact ? (
-              <FileCard
-                artifact={generation.artifact}
-                onOpen={onOpenArtifact}
+          )}
+          {isFailedOrEmptyCompleted ? (
+            <div className="flex min-w-0 flex-col items-center justify-center gap-3 py-8 text-center">
+              <InlineError
+                code={
+                  typeof generation.error === 'object' &&
+                  generation.error !== null &&
+                  'code' in generation.error &&
+                  typeof (generation.error as { code?: unknown }).code ===
+                    'string'
+                    ? (generation.error as { code: string }).code
+                    : 'ERR-001'
+                }
+                message={userMessage}
+                technicalDetail={technicalDetail}
+                scrollable={isReading}
               />
-            ) : null}
-          </>
-        )}
+              {onRetry && (
+                <button
+                  type="button"
+                  data-testid={`retry-${generation.id}`}
+                  onClick={() => onRetry(generation.id)}
+                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-sm text-ink hover:bg-ink/5"
+                >
+                  <HugeiconsIcon
+                    icon={ReloadIcon}
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />{' '}
+                  Coba lagi
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <ChecklistAwareContent
+                content={generation.content ?? ''}
+                isStreaming={generation.status === 'streaming'}
+                storageKey={`gen:${generation.id}`}
+                renderMarkdown={(text) => (
+                  <div className="min-w-0">
+                    {text ? (
+                      <MarkdownContent
+                        text={text}
+                        className="chat-prose max-w-none min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink"
+                      />
+                    ) : null}
+                    {isWaiting && <TypingDots />}
+                  </div>
+                )}
+              />
+              {generation.webSources && generation.webSources.length > 0 && (
+                <CitationDrawer sources={generation.webSources} />
+              )}
+              {generation.status === 'completed' && generation.artifact ? (
+                <FileCard
+                  artifact={generation.artifact}
+                  onOpen={onOpenArtifact}
+                />
+              ) : null}
+            </>
+          )}
+        </div>
       </div>
     </div>
   )

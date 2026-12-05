@@ -224,6 +224,10 @@ textarea::-webkit-scrollbar-button {
   height: 0;
 }
 
+.zona-scroll.compare-card-reading {
+  overscroll-behavior-y: auto;
+}
+
 /* Off-screen rendering optimizations for smooth scrolling */
 .message-row-contain {
   content-visibility: auto;

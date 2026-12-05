@@ -2,6 +2,7 @@ import { ReloadIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  type ComponentProps,
   memo,
   type RefObject,
   useEffect,
@@ -28,6 +29,7 @@ import { ArtifactMentionTokens } from '../artifacts/ArtifactMentionTokens'
 import { ArtifactProgress } from './ArtifactProgress'
 import { CitationDrawer, type CitationSource } from './CitationDrawer'
 import { CompareGrid } from './CompareGrid'
+import { CompareReadingModeProvider } from './CompareReadingMode'
 import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineError } from './InlineError'
@@ -126,7 +128,15 @@ function scrollToBottom(container: HTMLDivElement) {
   if (!smooth) container.scrollTop = top
 }
 
-export function MessageList({
+export function MessageList(props: ComponentProps<typeof MessageListView>) {
+  return (
+    <CompareReadingModeProvider>
+      <MessageListView {...props} />
+    </CompareReadingModeProvider>
+  )
+}
+
+function MessageListView({
   messages,
   onRetryGeneration,
   onStopGeneration,
