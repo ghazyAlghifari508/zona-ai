@@ -10,38 +10,38 @@ import { ErrorView } from '@/components/layout/ErrorView'
 import { NotFoundView } from '@/components/layout/NotFoundView'
 import '../styles/app.css'
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
-  {
-    head: () => ({
-      links: [
-        {
-          rel: 'icon',
-          type: 'image/png',
-          href: '/assets/zonaai-logo.png',
-          media: '(prefers-color-scheme: light)',
-        },
-        {
-          rel: 'icon',
-          type: 'image/png',
-          href: '/assets/zonaai-logo-white.png',
-          media: '(prefers-color-scheme: dark)',
-        },
-      ],
-      meta: [
-        { charSet: 'utf-8' },
-        { title: 'Zona.ai — Ruang kerja AI multi-model' },
-        {
-          name: 'description',
-          content:
-            'Zona.ai — workspace chat AI multi-model dengan Compare Mode, web search, dan RAG.',
-        },
-      ],
-    }),
-    component: Root,
-    notFoundComponent: NotFoundView,
-    errorComponent: ErrorView,
-  },
-)
+export type RouterContext = { queryClient: QueryClient }
+
+export const Route = createRootRouteWithContext<RouterContext>()({
+  head: () => ({
+    links: [
+      {
+        rel: 'icon',
+        type: 'image/png',
+        href: '/assets/zonaai-logo.png',
+        media: '(prefers-color-scheme: light)',
+      },
+      {
+        rel: 'icon',
+        type: 'image/png',
+        href: '/assets/zonaai-logo-white.png',
+        media: '(prefers-color-scheme: dark)',
+      },
+    ],
+    meta: [
+      { charSet: 'utf-8' },
+      { title: 'Zona.ai — Ruang kerja AI multi-model' },
+      {
+        name: 'description',
+        content:
+          'Zona.ai — workspace chat AI multi-model dengan Compare Mode, web search, dan RAG.',
+      },
+    ],
+  }),
+  component: Root,
+  notFoundComponent: NotFoundView,
+  errorComponent: ErrorView,
+})
 
 // Blocking theme bootstrap — keep the storage key in sync with
 // src/lib/ui/theme.ts. Contains no HTML-special characters, so it is

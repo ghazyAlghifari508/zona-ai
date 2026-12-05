@@ -121,6 +121,19 @@ export const Route = createFileRoute('/chat/$conversationId')({
           ? Promise.resolve(context.session)
           : getCurrentSession(),
       ])
+    const messageQueryKey = conversationMessagesQueryKey(
+      params.conversationId,
+      session.user.id,
+    )
+    const hydratedMessages = hydrateMessages(
+      persistedMessages as Parameters<typeof hydrateMessages>[0],
+    )
+    const cachedMessages =
+      context.queryClient.getQueryData<ChatMessage[]>(messageQueryKey)
+    if (shouldSeedConversationMessages(cachedMessages, hydratedMessages)) {
+      context.queryClient.setQueryData(messageQueryKey, hydratedMessages)
+    }
+
     return {
       conversation,
       persistedMessages,
@@ -162,6 +175,55 @@ function ChatThread() {
     select: (state) => state.isLoading,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
+  const activeConversationRef = useRef(conversationId)
+  const forceMessageRefreshRef = useRef(false)
+  const messageQueryKey = conversationMessagesQueryKey(conversationId, user.id)
+  const messagesQuery = useQuery<ChatMessage[]>({
+    queryKey: messageQueryKey,
+    queryFn: async () => {
+      const requestStartedAt = Date.now()
+      const persisted = await getMessages({ data: { conversationId } })
+      const hydrated = hydrateMessages(
+        persisted as Parameters<typeof hydrateMessages>[0],
+      )
+      const queryState = queryClient.getQueryState(messageQueryKey)
+      if (
+        !shouldAcceptServerSnapshot({
+          requestStartedAt,
+          cacheUpdatedAt: queryState?.dataUpdatedAt,
+          force: forceMessageRefreshRef.current,
+        })
+      ) {
+        return (
+          queryClient.getQueryData<ChatMessage[]>(messageQueryKey) ?? hydrated
+        )
+      }
+      if (activeConversationRef.current !== conversationId) {
+        return []
+      }
+      const current = queryClient.getQueryData<ChatMessage[]>(messageQueryKey)
+      return current
+        ? reconcileConversationMessages(hydrated, current)
+        : hydrated
+    },
+    initialData: () =>
+      queryClient.getQueryData<ChatMessage[]>(messageQueryKey) ??
+      hydrateMessages(
+        persistedMessages as Parameters<typeof hydrateMessages>[0],
+      ),
+    initialDataUpdatedAt: 0,
+    staleTime: 0,
+    refetchInterval: (query) =>
+      hasActiveGeneration(query.state.data) ? 1500 : false,
+  })
+  const messages = messagesQuery.data
+  const setMessages = (
+    update: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[]),
+  ) => {
+    queryClient.setQueryData<ChatMessage[]>(messageQueryKey, (current) =>
+      typeof update === 'function' ? update(current ?? []) : update,
+    )
+  }
   const [artifactWorkspace, setArtifactWorkspace] = useState(() =>
     createInitialArtifactWorkspace(),
   )
@@ -2196,11 +2258,11 @@ function ChatThread() {
                   <MessageList
                     messages={messages}
                     onRetryGeneration={handleRetry}
-                  onStopGeneration={handleStopPerModel}
-                  onRetryArtifact={handleRetryArtifact}
-                  onOpenArtifact={handleOpenArtifact}
-                  onOpenArtifacts={handleOpenArtifacts}
-                  scrollRef={scrollRef}
+                    onStopGeneration={handleStopPerModel}
+                    onRetryArtifact={handleRetryArtifact}
+                    onOpenArtifact={handleOpenArtifact}
+                    onOpenArtifacts={handleOpenArtifacts}
+                    scrollRef={scrollRef}
                     hasUsedCompareMode={hasUsedCompareMode}
                   />
                 )}
@@ -2224,6 +2286,11 @@ function ChatThread() {
                     onSendCompare={handleSendCompare}
                     onStop={handleStop}
                     isStreaming={isStreaming}
+                    disabled={
+                      navigationPending ||
+                      messageViewState === 'loading' ||
+                      messageViewState === 'error'
+                    }
                     credits={credits}
                     modelValue={modelId}
                     onModelChange={handleModelChange}
