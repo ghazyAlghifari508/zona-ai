@@ -211,6 +211,10 @@ export function Sidebar({
       setActionError('Gagal menghapus percakapan. Coba lagi.')
     },
     onSuccess: (_data, deletedId) => {
+      queryClient.removeQueries({
+        queryKey: ['conversation-messages'],
+        predicate: (query) => query.queryKey[2] === deletedId,
+      })
       if (deletedId === activeConversationId) void navigate({ to: '/' })
     },
     onSettled: () =>
