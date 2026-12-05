@@ -1,9 +1,18 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createFileRoute, Link, redirect } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  redirect,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ArtifactCanvas } from '@/components/artifacts/ArtifactCanvas'
 import { ConversationArtifactLayout } from '@/components/artifacts/ConversationArtifactLayout'
 import { Composer } from '@/components/chat/Composer'
+import {
+  ConversationLoadError,
+  ConversationLoading,
+} from '@/components/chat/ConversationMessageStates'
 import { InsufficientCreditsDialog } from '@/components/chat/InsufficientCreditsDialog'
 import { type ChatMessage, MessageList } from '@/components/chat/MessageList'
 import { GlobalNav } from '@/components/layout/GlobalNav'
@@ -43,6 +52,14 @@ import {
   COMPARE_MAX_WIDTH_CLASS,
 } from '@/lib/chat/compare-card-width'
 import { isCompareSelectionValid } from '@/lib/chat/compare-selection'
+import {
+  conversationMessagesQueryKey,
+  getConversationViewState,
+  hasActiveGeneration,
+  reconcileConversationMessages,
+  shouldAcceptServerSnapshot,
+  shouldSeedConversationMessages,
+} from '@/lib/chat/conversation-messages'
 import { resolveConversationModelId } from '@/lib/chat/conversation-model'
 import {
   type PendingMessage,
@@ -73,9 +90,11 @@ import {
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getMessages } from '@/server/functions/messages'
 import { getCurrentSession } from '@/server/functions/session'
+import type { RouterContext } from '../__root'
 
 export const Route = createFileRoute('/chat/$conversationId')({
   staleTime: 30_000,
+  shouldReload: true,
   beforeLoad: async () => {
     try {
       const session = await getCurrentSession()
@@ -89,7 +108,9 @@ export const Route = createFileRoute('/chat/$conversationId')({
     context,
   }: {
     params: { conversationId: string }
-    context?: { session?: Awaited<ReturnType<typeof getCurrentSession>> }
+    context: RouterContext & {
+      session?: Awaited<ReturnType<typeof getCurrentSession>>
+    }
   }) => {
     const [conversation, persistedMessages, credit, session] =
       await Promise.all([
@@ -117,25 +138,16 @@ function ConversationRoute() {
   return <ChatThread key={conversationId} />
 }
 
-function ConversationError() {
+function ConversationError({ reset }: { reset: () => void }) {
+  const router = useRouter()
+
   return (
     <WorkspaceShell>
-      <div className="flex min-h-[60vh] items-center justify-center text-center">
-        <div>
-          <h1 className="text-[30px] font-medium text-ink">
-            Percakapan tidak ditemukan
-          </h1>
-          <p className="mt-2 text-[15px] text-stone">
-            Percakapan ini tidak tersedia atau tidak dapat diakses.
-          </p>
-          <Link
-            to="/"
-            className="mt-5 inline-flex rounded-md border border-hairline-strong bg-pure-white px-4 py-2 text-[14px] font-medium text-ink hover:bg-ink/5"
-          >
-            Kembali ke chat
-          </Link>
-        </div>
-      </div>
+      <ConversationLoadError
+        onRetry={() => {
+          void router.invalidate().then(reset)
+        }}
+      />
     </WorkspaceShell>
   )
 }
@@ -146,6 +158,9 @@ function ChatThread() {
     Route.useLoaderData()
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
+  const navigationPending = useRouterState({
+    select: (state) => state.isLoading,
+  })
   const scrollRef = useRef<HTMLDivElement>(null)
   const [artifactWorkspace, setArtifactWorkspace] = useState(() =>
     createInitialArtifactWorkspace(),
@@ -180,10 +195,6 @@ function ChatThread() {
     const res = await getCreditBalanceFn()
     setCredits(res.balance)
   }
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const typed = persistedMessages as Parameters<typeof hydrateMessages>[0]
-    return hydrateMessages(typed)
-  })
   const [isStreaming, setIsStreaming] = useState(false)
   const [generationId, setGenerationId] = useState<string | null>(null)
   const [webSearchToast, setWebSearchToast] = useState(false)
@@ -192,6 +203,27 @@ function ChatThread() {
   const [composerMentions, setComposerMentions] = useState<
     ArtifactMentionDraft[]
   >([])
+  const refreshMessages = async () => {
+    if (activeConversationRef.current !== conversationId) return
+    forceMessageRefreshRef.current = true
+    try {
+      await messagesQuery.refetch()
+    } finally {
+      forceMessageRefreshRef.current = false
+    }
+    if (activeConversationRef.current !== conversationId) return
+    refreshConversationList()
+  }
+
+  useEffect(() => {
+    activeConversationRef.current = conversationId
+  }, [conversationId])
+
+  const messageViewState = getConversationViewState({
+    messageCount: messages.length,
+    isPending: messagesQuery.isPending,
+    isError: messagesQuery.isError,
+  })
 
   const handleOpenArtifact = (
     artifact: ArtifactDescriptor | { artifactId: string; versionId: string },
@@ -581,10 +613,7 @@ function ChatThread() {
       }
       parser.flush()
 
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -769,10 +798,7 @@ function ChatThread() {
       }
       parser.flush()
 
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -878,10 +904,7 @@ function ChatThread() {
       if (createdArtifacts.length > 0) {
         handleOpenArtifacts(createdArtifacts)
       }
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -1072,10 +1095,7 @@ function ChatThread() {
             : m,
         ),
       )
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -1196,10 +1216,7 @@ function ChatThread() {
             : message,
         ),
       )
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       void queryClient.invalidateQueries({
         queryKey: ['conversation-artifacts', conversationId],
       })
@@ -1586,10 +1603,7 @@ function ChatThread() {
         )
       }
 
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -1691,12 +1705,17 @@ function ChatThread() {
         ),
       )
       setIsStreaming(stopResult.hasUnstoppedGeneration)
+      await refreshMessages().catch(() => {})
       return
     }
 
-    if (generationId) {
+    const activeGenerationId =
+      generationId ??
+      messages.find((message) => message.streaming)?.generationRunId ??
+      null
+    if (activeGenerationId) {
       try {
-        await stopGeneration({ data: { generationId } })
+        await stopGeneration({ data: { generationId: activeGenerationId } })
       } catch {}
     }
 
@@ -1704,6 +1723,7 @@ function ChatThread() {
     setMessages((prev) =>
       prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
     )
+    await refreshMessages().catch(() => {})
   }
 
   const handleStopPerModel = async (genId: string) => {
@@ -1735,6 +1755,7 @@ function ChatThread() {
           : m,
       ),
     )
+    await refreshMessages().catch(() => {})
   }
 
   const handleRetry = async (genId: string) => {
@@ -1805,12 +1826,7 @@ function ChatThread() {
           (event) =>
             applyCompareArtifactEvent(event, updateRetriedArtifactGeneration),
           async () => {
-            const persisted = await getMessages({ data: { conversationId } })
-            setMessages(
-              hydrateMessages(
-                persisted as Parameters<typeof hydrateMessages>[0],
-              ),
-            )
+            await refreshMessages()
             void queryClient.invalidateQueries({
               queryKey: ['conversation-artifacts', conversationId],
             })
@@ -1837,6 +1853,7 @@ function ChatThread() {
               : m,
           ),
         )
+        await refreshMessages().catch(() => {})
         return
       }
       const decoder = new TextDecoder()
@@ -1889,6 +1906,7 @@ function ChatThread() {
             : m,
         ),
       )
+      await refreshMessages().catch(() => {})
     } catch (e) {
       const err = e as Error
       const msg = err.message || 'Coba lagi gagal'
@@ -2060,10 +2078,7 @@ function ChatThread() {
         parser.push(decoder.decode(value, { stream: true }))
       }
       parser.flush()
-      const persisted = await getMessages({ data: { conversationId } })
-      setMessages(
-        hydrateMessages(persisted as Parameters<typeof hydrateMessages>[0]),
-      )
+      await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -2171,16 +2186,24 @@ function ChatThread() {
                   />
                 </header>
 
-                <MessageList
-                  messages={messages}
-                  onRetryGeneration={handleRetry}
+                {messageViewState === 'loading' ? (
+                  <ConversationLoading />
+                ) : messageViewState === 'error' && messages.length === 0 ? (
+                  <ConversationLoadError
+                    onRetry={() => void messagesQuery.refetch()}
+                  />
+                ) : (
+                  <MessageList
+                    messages={messages}
+                    onRetryGeneration={handleRetry}
                   onStopGeneration={handleStopPerModel}
                   onRetryArtifact={handleRetryArtifact}
                   onOpenArtifact={handleOpenArtifact}
                   onOpenArtifacts={handleOpenArtifacts}
                   scrollRef={scrollRef}
-                  hasUsedCompareMode={hasUsedCompareMode}
-                />
+                    hasUsedCompareMode={hasUsedCompareMode}
+                  />
+                )}
               </div>
 
               <div

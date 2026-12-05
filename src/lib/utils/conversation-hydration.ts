@@ -100,6 +100,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
               modelId: run.modelId,
               routerModelId: run.routerModelId,
               webSources: run.webSources ?? undefined,
+              ...(run.status === 'streaming' ? { streaming: true } : {}),
             }
           : {}),
         ...(run?.id ? { generationRunId: run.id } : {}),
@@ -151,7 +152,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       const r = m.generationRuns[0]
       if (m.role !== 'assistant' || r?.comparisonRunId !== compRunId) break
 
-      const runArtifact = r.status === 'completed' ? r.artifact : undefined
+      const runArtifact = r?.status === 'completed' ? r.artifact : undefined
       const hasRunArtifact = Boolean(runArtifact)
       const rawContent = hasRunArtifact
         ? (m.content ?? '')
@@ -194,6 +195,11 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       id: groupId,
       role: 'assistant',
       content: '',
+      streaming: compareGenerations.some((generation) =>
+        ['queued', 'preparing', 'streaming', 'generating'].includes(
+          generation.status,
+        ),
+      ),
       compareGenerations,
     })
   }
