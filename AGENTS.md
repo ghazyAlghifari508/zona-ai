@@ -15,7 +15,7 @@ A restrained, high-performance multi-model AI workspace for side-by-side model c
 1. **Dynamic Model Registry**: Zero hardcoded models. Available AI models are loaded dynamically from the local 9Router proxy (`http://localhost:20128/v1`).
 2. **Fair & Synchronous Comparison**: Parallel streaming with single-fetch web searches (Tavily) and document extractions shared across all compared models.
 3. **100% Type-Safe & Robust**: Zero type-safety bypasses (`as never`/`as any` strictly forbidden). Strict Drizzle schema types and Zod validation at every boundary.
-4. **Restrained MindMarket Aesthetic**: Rooted in cream paper (`#f5f1e4`), pure white (`#ffffff`), sandstone (`#e0dbce`), and hairline mist borders (`#d5d5d4`). Zero `shadow-xl`, zero neon, zero emoji clutter.
+4. **Notion-Inspired Aesthetic**: Warm paper canvas (`--color-paper-warmth` `#f6f5f4`), pure white card surfaces (`#ffffff`), ink black text (`#000000`) at alpha steps (100/95/60/40%), hairline borders at `rgba(0,0,0,0.08)`, 12px card corners. One chromatic commitment: Notion Blue (`--color-notion-blue` `#0075de`) for primary actions and active nav; accents (`--color-marigold` `#ffb110`, `--color-coral` `#f64932`, `--color-sky-wash` `#62aef0`, `--color-midnight-ink` `#02093a`) only as card fills. No card shadows, no neon, no glassmorphism, no emoji clutter. `DESIGN.md` is authoritative on tokens.
 
 ---
 
