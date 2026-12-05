@@ -101,7 +101,7 @@ vi.mock('ai', async () => {
 const COMPARE_USERS = ['compare-artifact-1', 'compare-artifact-2', 'compare-artifact-3', 'compare-artifact-4']
 
 const FOUR_MODELS = [
-  'cent-ai/qwen3.8-flash',
+  'gcli/grok-4.7',
   'cx/gpt-6.2-sol',
   'gh/gpt-4.1',
   'tokenharbor/mimo-v2.6-flash:free',
@@ -252,7 +252,7 @@ describe('compareArtifactSchema', () => {
     )
     expect(() =>
       compareArtifactSchema.parse({
-        modelIds: ['cent-ai/qwen3.8-flash'],
+        modelIds: ['gcli/grok-4.7'],
         content: 'hi',
         operation: { type: 'create', skillId: 'checklist' },
       }),
@@ -266,20 +266,20 @@ describe('compareArtifactSchema', () => {
     ).toThrow()
     expect(() =>
       compareArtifactSchema.parse({
-        modelIds: ['auto', 'cent-ai/qwen3.8-flash'],
+        modelIds: ['auto', 'gcli/grok-4.7'],
         content: 'hi',
         operation: { type: 'create', skillId: 'checklist' },
       }),
     ).toThrow()
     expect(() =>
       compareArtifactSchema.parse({
-        modelIds: ['cent-ai/qwen3.8-flash', 'cent-ai/qwen3.8-flash'],
+        modelIds: ['gcli/grok-4.7', 'gcli/grok-4.7'],
         content: 'hi',
         operation: { type: 'create', skillId: 'checklist' },
       }),
     ).toThrow()
     const parsed = compareArtifactSchema.parse({
-      modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+      modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
       content: 'hi',
       operation: { type: 'create', skillId: 'checklist' },
     })
@@ -496,7 +496,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
     __setDelays([0, 1200])
     const res = await generateCompareArtifactsCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'Barrier compare',
         operation: { type: 'create', skillId: 'checklist' },
       },
@@ -567,7 +567,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
     await expect(
       generateCompareArtifactsCore({
         data: {
-          modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
           content: 'PRD compare blocked',
           operation: { type: 'create', skillId: 'prd-plan' },
         },

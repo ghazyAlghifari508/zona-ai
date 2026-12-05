@@ -360,7 +360,7 @@ describe('artifact context injection in chat and compare', () => {
     await sendCompareMessageCore({
       data: {
         conversationId,
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'Analyze this doc with both models',
         artifactMentions: [
           {
@@ -553,7 +553,7 @@ describe('artifact context injection in chat and compare', () => {
     const compareRes = await sendCompareMessageCore({
       data: {
         conversationId,
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'Compare chat prompt',
       },
       request: new Request('http://localhost:3000/api/chat/compare', {

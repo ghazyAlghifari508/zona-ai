@@ -627,7 +627,7 @@ describe('injection chat rag', () => {
     mockStreamTextGlobal.mockClear()
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'what is in doc?',
         skillId: 'none',
         conversationId: convId,

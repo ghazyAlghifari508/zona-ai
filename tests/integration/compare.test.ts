@@ -156,7 +156,7 @@ describe.sequential('sendCompareMessage integration', () => {
     const request = new Request('http://localhost:3000')
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'jelaskan AI',
         skillId: 'none',
       },
@@ -205,7 +205,7 @@ describe.sequential('sendCompareMessage integration', () => {
     await expect(
       sendCompareMessageCore({
         data: {
-          modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
           content: 'insufficient',
           skillId: 'none',
         },
@@ -236,7 +236,7 @@ describe.sequential('sendCompareMessage integration', () => {
     await expect(
       sendCompareMessageCore({
         data: {
-          modelIds: ['auto', 'cent-ai/qwen3.8-flash'],
+          modelIds: ['auto', 'gcli/grok-4.7'],
           content: 'hi',
           skillId: 'none',
         } as never,
@@ -246,7 +246,7 @@ describe.sequential('sendCompareMessage integration', () => {
     await expect(
       sendCompareMessageCore({
         data: {
-          modelIds: ['cent-ai/qwen3.8-flash', 'cent-ai/qwen3.8-flash'],
+          modelIds: ['gcli/grok-4.7', 'gcli/grok-4.7'],
           content: 'hi',
           skillId: 'none',
         } as never,
@@ -256,7 +256,7 @@ describe.sequential('sendCompareMessage integration', () => {
     await expect(
       sendCompareMessageCore({
         data: {
-          modelIds: ['cent-ai/qwen3.8-flash'],
+          modelIds: ['gcli/grok-4.7'],
           content: 'hi',
           skillId: 'none',
         } as never,
@@ -273,7 +273,7 @@ describe.sequential('sendCompareMessage integration', () => {
     const request = new Request('http://localhost:3000')
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'partial fail',
         skillId: 'none',
       },
@@ -343,7 +343,7 @@ describe.sequential('sendCompareMessage integration', () => {
     const request = new Request('http://localhost:3000')
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'retry test',
         skillId: 'none',
       },
@@ -405,7 +405,7 @@ describe.sequential('sendCompareMessage integration', () => {
     const request = new Request('http://localhost:3000')
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'persist test',
         skillId: 'none',
       },
@@ -443,7 +443,7 @@ describe.sequential('sendCompareMessage integration', () => {
     const request = new Request('http://localhost:3000')
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         content: 'cancel test',
         skillId: 'none',
       },
@@ -509,12 +509,12 @@ describe.sequential('sendCompareMessage integration', () => {
       .values({
         conversationId: conv.id,
         userMessageId: userMsg.id,
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         status: 'running',
       })
       .returning()
     const genIds: string[] = []
-    for (const modelId of ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol']) {
+    for (const modelId of ['gcli/grok-4.7', 'cx/gpt-6.2-sol']) {
       const [assistantMsg] = await db
         .insert(messages)
         .values({ conversationId: conv.id, role: 'assistant', content: '' })
@@ -575,7 +575,7 @@ describe.sequential('sendCompareMessage integration', () => {
       .values({
         conversationId: conv.id,
         userMessageId: userMsg.id,
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         status: 'running',
       })
       .returning()
@@ -623,7 +623,7 @@ describe.sequential('sendCompareMessage integration', () => {
       .values({
         conversationId: conv.id,
         userMessageId: userMsg.id,
-        modelIds: ['cent-ai/qwen3.8-flash', 'cx/gpt-6.2-sol'],
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
         status: 'running',
       })
       .returning()
