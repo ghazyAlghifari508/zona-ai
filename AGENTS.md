@@ -4,13 +4,6 @@ Boot instructions for AI agents working on **Zona.ai**.
 
 ## Read first
 
-- `.agents/rules/zona-ai-context.md` → product definition, architecture, and locked stack
-- `.agents/rules/zona-ai-no-assumptions.md` → strict fact verification and zero assumptions
-- `.agents/rules/zona-ai-no-hardcode.md` → dynamic Model Registry, env, and constants discipline
-- `.agents/rules/zona-ai-no-type-bypass.md` → strict type safety (no `as never`, `as any`, `@ts-ignore`)
-- `.agents/rules/zona-ai-bounded-processes.md` → mandatory timeouts, managed server lifecycle, and Windows process-tree cleanup
-- `.agents/rules/anti-ai-slop.md` → design constraints (MindMarket tokens, typography, no-slop)
-- `.agents/rules/zona-ai-skills-mcp.md` → single source of truth for required skills, MCPs, and plugins
 - `DESIGN.md` → design system tokens and UI standards (visual reference, not a page layout template)
 
 ---
@@ -43,7 +36,7 @@ A restrained, high-performance multi-model AI workspace for side-by-side model c
 - **Small and surgical**: One concern per change. A 50-line fix beats a 500-line refactor.
 - **ATOMIC COMMITS (COMMIT EVERY CHANGE — IRON LAW)**: Every single change, no matter how small, MUST be committed immediately and atomically once verified. Never leave a dirty working tree, and never bundle multiple unrelated fixes, refactors, or features into one giant commit. The moment a surgical edit, bugfix, or feature step passes verification (`bun x tsc --noEmit` + `bun x biome check ./src` + affected tests), execute `git add` and `git commit` immediately. Follow Conventional Commits format strictly (`feat:`, `fix:`, `refactor:`, `test:`, `style:`, `chore:`) with clear, descriptive commit messages. Keep the git history clean, granular, bisectable, and reversible at all times.
 - **Fail loud at trust boundaries**: Validate untrusted input at server boundaries and fail closed on auth, credit deduction, rate limiting, or model routing failures.
-- **Always unslop**: Follow `.agents/rules/anti-ai-slop.md` across all code, prompt strings, and docs. Cut AI filler words, puffery, and passive voice.
+- **Always unslop**: Cut AI filler words, puffery, and passive voice across code, prompt strings, and docs. Visual constraints live in `DESIGN.md`: no heavy shadows, no neon, no emoji in UI chrome, no dark-mode glassmorphism.
 - **Native tool calling only**: When executing actions or tools, always invoke the native tool calling schema provided by the platform. Never emit simulated XML, markdown, or pseudo-code tags (e.g. `<skill>`, `<invoke>`, or unexecuted code blocks) into the message body instead of executing the tool directly.
 
 ---
