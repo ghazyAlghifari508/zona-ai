@@ -57,6 +57,7 @@ type Props = {
   ) => void
   onStop?: () => void
   isStreaming?: boolean
+  disabled?: boolean
   credits?: number
   initialModel?: string
   compareModelIds?: string[]
@@ -89,6 +90,7 @@ export function Composer({
   onSendCompare,
   onStop,
   isStreaming = false,
+  disabled = false,
   credits = 0,
   initialModel = 'auto',
   compareModelIds = [],
@@ -289,10 +291,10 @@ export function Composer({
   const canSendCompare = canSendCompareWith(compareModelIds, {
     hasContent: hasContent && attachmentsReady,
     enoughCredits: !compareInsufficient,
-    idle: !isStreaming && !uploading,
+    idle: !isStreaming && !uploading && !disabled,
   })
   const canSendNormal =
-    hasContent && attachmentsReady && !isStreaming && !uploading
+    hasContent && attachmentsReady && !isStreaming && !uploading && !disabled
 
   async function handleFiles(fileList: FileList | File[]) {
     const files = Array.from(fileList as FileList)
@@ -513,7 +515,8 @@ export function Composer({
 
   const handleSend = () => {
     const trimmed = content.trim()
-    if ((!trimmed && attachmentIds.length === 0) || isStreaming) return
+    if ((!trimmed && attachmentIds.length === 0) || isStreaming || disabled)
+      return
     const hasImageAttachments = attachments.some(
       (a) =>
         a.mimeType.startsWith('image/') ||

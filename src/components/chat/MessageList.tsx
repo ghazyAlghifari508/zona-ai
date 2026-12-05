@@ -167,6 +167,7 @@ export function MessageList({
 
   const virtualizer = useVirtualizer({
     count: messages.length,
+    getItemKey: (index) => messages[index]?.id ?? index,
     getScrollElement: () => scrollRef?.current ?? parentRef.current,
     estimateSize: () => 80,
     overscan: 5,
@@ -264,18 +265,6 @@ export function MessageList({
                 hasUsedCompareMode={hasUsedCompareMode}
               />
             ))}
-          </div>
-        )}
-        {messages.length === 0 && (
-          <div className="flex flex-1 items-center justify-center py-20 text-center">
-            <div className="space-y-2">
-              <h2 className="text-[22px] font-bold tracking-[-0.242px] text-ink">
-                Mulai percakapan
-              </h2>
-              <p className="text-[14px] text-stone">
-                Tanyakan apa saja ke Zona.ai
-              </p>
-            </div>
           </div>
         )}
       </div>
