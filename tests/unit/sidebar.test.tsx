@@ -67,6 +67,7 @@ vi.mock('../../src/lib/auth/auth-client', () => ({
   authClient: { signOut: vi.fn() },
 }))
 
+
 vi.mock('../../src/server/functions/models', () => ({
   getHistoricalCatalog: vi.fn(async () => []),
 }))
@@ -136,42 +137,48 @@ describe('Sidebar persistence', () => {
     )
   })
 
-  it('renames a conversation from its accessible menu', async () => {
-    serverMocks.getConversations.mockResolvedValue({
-      conversations: [
-        {
-          id: '10000000-0000-4000-8000-000000000011',
-          title: 'Old title',
-          updatedAt: new Date('2026-08-29T00:00:00Z'),
-        },
-      ],
-      nextCursor: undefined,
-    })
-    serverMocks.updateConversation.mockResolvedValue({ title: 'New title' })
-    renderSidebar()
+  it(
+    'renames a conversation from its accessible menu',
+    async () => {
+      serverMocks.getConversations.mockResolvedValue({
+        conversations: [
+          {
+            id: '10000000-0000-4000-8000-000000000011',
+            title: 'Old title',
+            updatedAt: new Date('2026-08-29T00:00:00Z'),
+          },
+        ],
+        nextCursor: undefined,
+      })
+      serverMocks.updateConversation.mockResolvedValue({ title: 'New title' })
+      renderSidebar()
 
-    fireEvent.pointerDown(
-      await screen.findByRole('button', { name: 'Menu Old title' }),
-      { button: 0, ctrlKey: false },
-    )
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Ubah nama' }))
-    const input = await screen.findByRole('textbox', {
-      name: 'Ubah nama Old title',
-    })
-    fireEvent.change(input, { target: { value: 'New title' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
+      fireEvent.pointerDown(
+        await screen.findByRole('button', { name: 'Menu Old title' }),
+        { button: 0, ctrlKey: false },
+      )
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Ubah nama' }))
+      const input = await screen.findByRole('textbox', {
+        name: 'Ubah nama Old title',
+      })
+      fireEvent.change(input, { target: { value: 'New title' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() =>
-      expect(serverMocks.updateConversation).toHaveBeenCalledWith({
-        data: {
-          id: '10000000-0000-4000-8000-000000000011',
-          title: 'New title',
-        },
-      }),
-    )
-  }, 10000)
+      await waitFor(() =>
+        expect(serverMocks.updateConversation).toHaveBeenCalledWith({
+          data: {
+            id: '10000000-0000-4000-8000-000000000011',
+            title: 'New title',
+          },
+        }),
+      )
+    },
+    10000,
+  )
 
-  it('confirms before deleting a conversation', async () => {
+  it(
+    'confirms before deleting a conversation',
+    async () => {
     const id = '10000000-0000-4000-8000-000000000012'
     serverMocks.getConversations.mockResolvedValue({
       conversations: [
@@ -215,10 +222,9 @@ describe('Sidebar persistence', () => {
     })
     serverMocks.deleteConversation.mockResolvedValue({ success: true })
     const client = new QueryClient()
-    client.setQueryData(
-      ['conversation-messages', 'user-1', id],
-      [{ id: 'stale-user', role: 'user', content: 'old' }],
-    )
+    client.setQueryData(['conversation-messages', 'user-1', id], [
+      { id: 'stale-user', role: 'user', content: 'old' },
+    ])
     render(
       <QueryClientProvider client={client}>
         <Sidebar activeConversationId={id} />
@@ -335,9 +341,7 @@ describe('Sidebar persistence', () => {
 
     // Non-collapsed items must NOT exist
     expect(screen.queryByRole('searchbox')).toBeNull()
-    expect(
-      screen.queryByRole('navigation', { name: 'Riwayat percakapan' }),
-    ).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Riwayat percakapan' })).toBeNull()
     expect(screen.queryByText('Terbaru')).toBeNull()
     expect(screen.queryByText('Hidden Thread in Collapsed')).toBeNull()
 
@@ -444,9 +448,7 @@ describe('Sidebar persistence', () => {
 
     // 5. Legacy without models -> slot exists for alignment, but no icon container inside
     expect(screen.getByTestId('conversation-slot-conv-legacy')).toBeTruthy()
-    expect(
-      screen.queryByTestId('conversation-model-icons-conv-legacy'),
-    ).toBeNull()
+    expect(screen.queryByTestId('conversation-model-icons-conv-legacy')).toBeNull()
   })
 
   it('preloads conversation route on hover (mouse enter)', async () => {
@@ -488,9 +490,7 @@ describe('Sidebar persistence', () => {
 
     renderSidebar()
 
-    const trigger = await screen.findByRole('button', {
-      name: 'Menu Percakapan baru',
-    })
+    const trigger = await screen.findByRole('button', { name: 'Menu Percakapan baru' })
     expect(trigger).toBeTruthy()
 
     const ellipsisCalls = iconMocks.calls.filter(
@@ -529,9 +529,7 @@ describe('Sidebar persistence', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
 
     fireEvent.keyDown(trigger, { key: 'Enter' })
-    expect(
-      await screen.findByRole('menuitem', { name: 'Ubah nama' }),
-    ).toBeTruthy()
+    expect(await screen.findByRole('menuitem', { name: 'Ubah nama' })).toBeTruthy()
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
 
     fireEvent.keyDown(document.activeElement ?? document.body, {
@@ -571,3 +569,4 @@ describe('Sidebar persistence', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
   }, 10000)
 })
+
