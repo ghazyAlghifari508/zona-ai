@@ -96,6 +96,32 @@ describe('ProfileMenu', () => {
     expect(authClient.signOut).toHaveBeenCalled()
   })
 
+  it('leaves the app with a full redirect to sign-in after sign-out succeeds', async () => {
+    const { authClient } = await import('../../src/lib/auth/auth-client')
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+    vi.mocked(authClient.signOut).mockImplementationOnce(
+      async (opts?: { fetchOptions?: { onSuccess?: () => void } }) => {
+        opts?.fetchOptions?.onSuccess?.()
+        return { data: null, error: null }
+      },
+    )
+    render(
+      <ProfileMenu
+        user={{ name: 'Ghazy Alghifari', email: 'ghazy@example.com' }}
+      />,
+    )
+
+    fireEvent.pointerDown(screen.getByTestId('profile-menu-trigger'), {
+      button: 0,
+      ctrlKey: false,
+    })
+    fireEvent.click(await screen.findByTestId('profile-sign-out'))
+
+    expect(assign).toHaveBeenCalledWith('/auth/sign-in')
+    vi.unstubAllGlobals()
+  })
+
   it('places the Tampilan toggle directly above Keluar', async () => {
     render(
       <ProfileMenu
