@@ -134,14 +134,14 @@
   --color-hairline: var(--hairline);
   --color-hairline-strong: var(--hairline-strong);
 
-  --color-admin-canvas: var(--admin-canvas);
-  --color-admin-sidebar: var(--admin-sidebar);
-  --color-admin-surface: var(--admin-surface);
-  --color-admin-border: var(--admin-border);
-  --color-admin-text: var(--admin-text);
-  --color-admin-muted: var(--admin-text-muted);
-  --color-admin-nav-active: var(--admin-nav-active);
-  --color-admin-accent: var(--admin-accent);
+  --color-admin-canvas: var(--admin-canvas, var(--pure-white));
+  --color-admin-sidebar: var(--admin-sidebar, var(--sidebar));
+  --color-admin-surface: var(--admin-surface, var(--pure-white));
+  --color-admin-border: var(--admin-border, var(--hairline));
+  --color-admin-text: var(--admin-text, var(--ink));
+  --color-admin-muted: var(--admin-text-muted, var(--stone));
+  --color-admin-nav-active: var(--admin-nav-active, var(--paper));
+  --color-admin-accent: var(--admin-accent, var(--notion-blue));
 
   /* Semantic accents */
   --color-danger-soft: var(--danger-soft);
