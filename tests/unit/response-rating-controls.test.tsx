@@ -8,6 +8,7 @@ import {
 } from '../../src/lib/chat/response-rating'
 
 const TEST_ID = 'response-rating-fixture'
+const FIXTURE_GENERATION = '82000000-0000-4000-8000-000000000001'
 
 class FakeResizeObserver {
   observe() {}
@@ -35,6 +36,7 @@ function StatefulControls({
   return (
     <ResponseRatingControls
       testId={TEST_ID}
+      generationRunId={FIXTURE_GENERATION}
       state={state}
       onChange={(next) => {
         onChange(next)

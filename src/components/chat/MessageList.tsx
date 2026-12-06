@@ -38,7 +38,10 @@ import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
-import { ResponseRatingControls } from './ResponseRatingControls'
+import {
+  ResponseRatingControls,
+  ResponseRatingPendingProvider,
+} from './ResponseRatingControls'
 import { TypingDots } from './TypingDots'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
@@ -135,10 +138,17 @@ function scrollToBottom(container: HTMLDivElement) {
   if (!smooth) container.scrollTop = top
 }
 
-export function MessageList(props: ComponentProps<typeof MessageListView>) {
+export function MessageList({
+  responseRatingPendingIds,
+  ...props
+}: ComponentProps<typeof MessageListView> & {
+  responseRatingPendingIds?: ReadonlySet<string>
+}) {
   return (
     <CompareReadingModeProvider>
-      <MessageListView {...props} />
+      <ResponseRatingPendingProvider value={responseRatingPendingIds}>
+        <MessageListView {...props} />
+      </ResponseRatingPendingProvider>
     </CompareReadingModeProvider>
   )
 }
@@ -502,6 +512,7 @@ const MessageItem = memo(function MessageItem({
                 !message.artifactStatus && (
                   <ResponseRatingControls
                     testId={`response-rating-${responseRatingRunId}`}
+                    generationRunId={responseRatingRunId}
                     state={message.responseRating ?? NEUTRAL_RESPONSE_RATING}
                     onChange={(next) =>
                       onRateResponse(responseRatingRunId, next)

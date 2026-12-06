@@ -10,6 +10,7 @@ export type ResponseRatingSyncOptions = {
   ) => Promise<ResponseRatingState>
   apply: (generationRunId: string, state: ResponseRatingState) => void
   onFailure: (generationRunId: string) => void
+  onPendingChange?: (generationRunIds: ReadonlySet<string>) => void
 }
 
 type PendingRating = {
@@ -34,6 +35,10 @@ export function createResponseRatingSync(
 ): ResponseRatingSync {
   const pending = new Map<string, PendingRating>()
 
+  function publishPending() {
+    options.onPendingChange?.(new Set(pending.keys()))
+  }
+
   async function drain(generationRunId: string) {
     for (;;) {
       const entry = pending.get(generationRunId)
@@ -44,10 +49,12 @@ export function createResponseRatingSync(
         entry.confirmed = saved
         if (!isSameResponseRating(entry.desired, sent)) continue
         pending.delete(generationRunId)
+        publishPending()
         options.apply(generationRunId, saved)
         return
       } catch {
         pending.delete(generationRunId)
+        publishPending()
         options.apply(generationRunId, entry.confirmed)
         options.onFailure(generationRunId)
         return
@@ -64,6 +71,7 @@ export function createResponseRatingSync(
         return
       }
       pending.set(generationRunId, { confirmed: previous, desired: next })
+      publishPending()
       options.apply(generationRunId, next)
       void drain(generationRunId)
     },

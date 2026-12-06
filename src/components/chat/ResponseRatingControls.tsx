@@ -2,7 +2,7 @@ import { Toggle } from '@base-ui-components/react/toggle'
 import { Tooltip } from '@base-ui-components/react/tooltip'
 import { ThumbsDownIcon, ThumbsUpIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useState } from 'react'
+import { createContext, type ReactNode, useContext, useState } from 'react'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import {
   DISLIKE_REASON_LABELS,
@@ -12,8 +12,27 @@ import {
 } from '@/lib/chat/response-rating'
 import { cn } from '@/lib/utils'
 
+const NO_PENDING_RATINGS: ReadonlySet<string> = new Set()
+const ResponseRatingPendingContext =
+  createContext<ReadonlySet<string>>(NO_PENDING_RATINGS)
+
+export function ResponseRatingPendingProvider({
+  value = NO_PENDING_RATINGS,
+  children,
+}: {
+  value?: ReadonlySet<string>
+  children: ReactNode
+}) {
+  return (
+    <ResponseRatingPendingContext.Provider value={value}>
+      {children}
+    </ResponseRatingPendingContext.Provider>
+  )
+}
+
 type Props = {
   testId: string
+  generationRunId: string
   state: ResponseRatingState
   onChange: (next: ResponseRatingState) => void
   className?: string
@@ -21,11 +40,14 @@ type Props = {
 
 export function ResponseRatingControls({
   testId,
+  generationRunId,
   state,
   onChange,
   className,
 }: Props) {
   const [reasonMenuOpen, setReasonMenuOpen] = useState(false)
+  const pendingRatingIds = useContext(ResponseRatingPendingContext)
+  const isSaving = pendingRatingIds.has(generationRunId)
   const isLiked = state.rating === 'like'
   const isDisliked = state.rating === 'dislike'
 
@@ -36,6 +58,7 @@ export function ResponseRatingControls({
         label="Suka"
         tooltip={isLiked ? 'Batalkan suka' : 'Suka'}
         pressed={isLiked}
+        pending={isSaving}
         icon={ThumbsUpIcon}
         className={className}
         onPressedChange={() => {
@@ -54,6 +77,7 @@ export function ResponseRatingControls({
               label="Tidak suka"
               tooltip={isDisliked ? 'Batalkan tidak suka' : 'Tidak suka'}
               pressed={isDisliked}
+              pending={isSaving}
               icon={ThumbsDownIcon}
               className={className}
               onPressedChange={() => {
@@ -100,6 +124,7 @@ function RatingToggle({
   label,
   tooltip,
   pressed,
+  pending,
   icon,
   className,
   onPressedChange,
@@ -108,6 +133,7 @@ function RatingToggle({
   label: string
   tooltip: string
   pressed: boolean
+  pending: boolean
   icon: typeof ThumbsUpIcon
   className?: string
   onPressedChange: () => void
@@ -120,9 +146,11 @@ function RatingToggle({
             pressed={pressed}
             onPressedChange={onPressedChange}
             aria-label={label}
+            aria-busy={pending || undefined}
             data-testid={testId}
             className={cn(
               'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-stone transition-colors hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue data-[pressed]:bg-ink/5 data-[pressed]:text-ink',
+              pending && 'opacity-60',
               className,
             )}
           />

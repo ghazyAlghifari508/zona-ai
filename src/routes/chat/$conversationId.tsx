@@ -193,6 +193,9 @@ function ChatThread() {
   const [responseRatingNotice, setResponseRatingNotice] = useState<
     string | null
   >(null)
+  const [responseRatingPendingIds, setResponseRatingPendingIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set())
   const [responseRatingSync] = useState<ResponseRatingSync>(() =>
     createResponseRatingSync({
       send: async (generationRunId, state) => {
@@ -214,6 +217,7 @@ function ChatThread() {
         setResponseRatingNotice('Penilaian belum tersimpan. Coba lagi.')
         void queryClient.invalidateQueries({ queryKey: messageQueryKey })
       },
+      onPendingChange: setResponseRatingPendingIds,
     }),
   )
   useEffect(() => {
@@ -2314,6 +2318,7 @@ function ChatThread() {
                     messages={messages}
                     onRetryGeneration={handleRetry}
                     onRateResponse={handleRateResponse}
+                    responseRatingPendingIds={responseRatingPendingIds}
                     onStopGeneration={handleStopPerModel}
                     onRetryArtifact={handleRetryArtifact}
                     onOpenArtifact={handleOpenArtifact}

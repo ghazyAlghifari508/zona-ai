@@ -195,6 +195,7 @@ export const ModelColumn = memo(function ModelColumn({
             !generation.artifact && (
               <ResponseRatingControls
                 testId={`response-rating-${ratableGenerationId}`}
+                generationRunId={ratableGenerationId}
                 state={generation.responseRating ?? NEUTRAL_RESPONSE_RATING}
                 onChange={(next) => onRateResponse(ratableGenerationId, next)}
               />
