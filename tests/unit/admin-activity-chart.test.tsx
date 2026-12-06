@@ -42,13 +42,42 @@ function mockChartBounds() {
 
 describe('AdminActivityChart', () => {
   it('shows a compact zero-activity message without peak or average figures', () => {
-    render(<AdminActivityChart data={thirtyDays(() => 0)} />)
+    render(
+      <AdminActivityChart
+        data={thirtyDays(
+          () => 0,
+          () => 0,
+        )}
+      />,
+    )
+
+    expect(
+      screen.getByTestId('admin-chart-zero-activity').textContent,
+    ).toContain('Belum ada aktivitas')
+
+    fireEvent.click(screen.getByTestId('admin-chart-metric-credits'))
 
     expect(
       screen.getByTestId('admin-chart-zero-activity').textContent,
     ).toContain('Belum ada penggunaan kredit')
     expect(screen.queryByTestId('admin-chart-peak')).toBeNull()
     expect(screen.queryByTestId('admin-chart-average')).toBeNull()
+  })
+
+  it('opens on the activity metric by default', () => {
+    render(<AdminActivityChart data={thirtyDays((day) => day)} />)
+
+    expect(
+      screen
+        .getByTestId('admin-chart-metric-transactions')
+        .getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(
+      screen
+        .getByTestId('admin-chart-metric-credits')
+        .getAttribute('aria-pressed'),
+    ).toBe('false')
+    expect(screen.getByText('Jumlah aktivitas')).toBeTruthy()
   })
 
   it('separates missing data from a period where nothing was used', () => {
@@ -62,6 +91,7 @@ describe('AdminActivityChart', () => {
 
   it('totals only the days inside the selected range', () => {
     render(<AdminActivityChart data={thirtyDays((day) => day)} />)
+    fireEvent.click(screen.getByTestId('admin-chart-metric-credits'))
 
     expect(screen.getByTestId('admin-chart-total').textContent).toBe('189')
 
@@ -73,6 +103,7 @@ describe('AdminActivityChart', () => {
   it('shows the hovered day and its value for the active metric', () => {
     mockChartBounds()
     render(<AdminActivityChart data={thirtyDays((day) => day)} />)
+    fireEvent.click(screen.getByTestId('admin-chart-metric-credits'))
     const chart = screen.getByRole('img', {
       name: 'Grafik aktivitas penggunaan',
     })

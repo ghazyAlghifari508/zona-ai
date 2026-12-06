@@ -125,7 +125,7 @@ function SegmentedControl<T extends string>({
 
 export function AdminActivityChart({ data }: AdminActivityChartProps) {
   const [range, setRange] = useState<ActivityRange>('7d')
-  const [metric, setMetric] = useState<ActivityMetric>('credits')
+  const [metric, setMetric] = useState<ActivityMetric>('transactions')
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   const { containerRef, width: chartWidth } = useChartWidth()
 
