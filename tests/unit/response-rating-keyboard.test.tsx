@@ -88,6 +88,35 @@ describe('response rating keyboard operation', () => {
     expect(like.getAttribute('aria-describedby')).toBe(tooltip.id)
   })
 
+  it('opens the tooltip for keyboard focus on the dislike control as well', async () => {
+    render(<StatefulControls onChange={vi.fn()} />)
+    const dislike = dislikeControl()
+
+    fireEvent.keyDown(dislike, { key: 'Tab' })
+    dislike.focus()
+
+    const tooltip = await waitFor(() => screen.getByRole('tooltip'), {
+      timeout: 3000,
+    })
+    expect(dislike.getAttribute('aria-describedby')).toBe(tooltip.id)
+  })
+
+  it('closes the tooltip and drops the description when keyboard focus leaves', async () => {
+    render(<StatefulControls onChange={vi.fn()} />)
+    const like = likeControl()
+
+    fireEvent.keyDown(like, { key: 'Tab' })
+    like.focus()
+    await waitFor(() => screen.getByRole('tooltip'), { timeout: 3000 })
+
+    like.blur()
+
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull(), {
+      timeout: 3000,
+    })
+    expect(like.getAttribute('aria-describedby')).toBeNull()
+  })
+
   it('gives both rating controls an accessible name and a pressed state', () => {
     render(<StatefulControls onChange={vi.fn()} />)
 
