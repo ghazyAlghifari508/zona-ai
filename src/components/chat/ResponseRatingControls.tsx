@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
   useContext,
+  useId,
   useRef,
   useState,
 } from 'react'
@@ -153,8 +154,10 @@ function RatingToggle({
   buttonRef?: Ref<HTMLButtonElement>
   onPressedChange: () => void
 }) {
+  const tooltipId = useId()
+  const [tooltipOpen, setTooltipOpen] = useState(false)
   return (
-    <Tooltip.Root>
+    <Tooltip.Root onOpenChange={setTooltipOpen}>
       <Tooltip.Trigger
         render={
           <Toggle
@@ -162,6 +165,7 @@ function RatingToggle({
             onPressedChange={onPressedChange}
             aria-label={label}
             aria-busy={pending || undefined}
+            aria-describedby={tooltipOpen ? tooltipId : undefined}
             ref={buttonRef}
             data-testid={testId}
             className={cn(
@@ -182,7 +186,11 @@ function RatingToggle({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner sideOffset={6}>
-          <Tooltip.Popup className="rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-pure-white">
+          <Tooltip.Popup
+            id={tooltipId}
+            role="tooltip"
+            className="rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-pure-white"
+          >
             {tooltip}
           </Tooltip.Popup>
         </Tooltip.Positioner>

@@ -74,6 +74,20 @@ describe('response rating keyboard operation', () => {
     expect(reasonControl('inaccurate').tagName).toBe('BUTTON')
   })
 
+  it('opens the tooltip for keyboard focus and describes the control with it', async () => {
+    render(<StatefulControls onChange={vi.fn()} />)
+    const like = likeControl()
+    expect(like.getAttribute('aria-describedby')).toBeNull()
+
+    fireEvent.keyDown(like, { key: 'Tab' })
+    like.focus()
+
+    const tooltip = await waitFor(() => screen.getByRole('tooltip'), {
+      timeout: 3000,
+    })
+    expect(like.getAttribute('aria-describedby')).toBe(tooltip.id)
+  })
+
   it('gives both rating controls an accessible name and a pressed state', () => {
     render(<StatefulControls onChange={vi.fn()} />)
 
