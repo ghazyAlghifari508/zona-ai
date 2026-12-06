@@ -19,6 +19,12 @@ import {
 } from 'drizzle-orm/pg-core'
 import { ARTIFACT_KINDS, type ArtifactKind } from '../artifacts/contracts'
 import type { ArtifactMentionMode } from '../artifacts/mentions'
+import {
+  DISLIKE_REASONS,
+  type DislikeReason,
+  RESPONSE_RATINGS,
+  type ResponseRating,
+} from '../chat/response-rating'
 import type { CatalogCapabilities } from '../models/catalog-contract'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
@@ -30,6 +36,14 @@ const artifactKindSql = sql.join(
   sql`, `,
 )
 const artifactTitleMaxLengthSql = sql.raw(String(ARTIFACT_TITLE_MAX_LENGTH))
+const responseRatingSql = sql.join(
+  RESPONSE_RATINGS.map((rating) => sql.raw(`'${rating}'`)),
+  sql`, `,
+)
+const dislikeReasonSql = sql.join(
+  DISLIKE_REASONS.map((reason) => sql.raw(`'${reason}'`)),
+  sql`, `,
+)
 
 // users — Better Auth managed + credits
 export const users = pgTable(
@@ -626,6 +640,46 @@ export const webSources = pgTable(
     index('web_sources_generation_run_id_position_idx').on(
       table.generationRunId,
       table.position,
+    ),
+  ],
+)
+
+/** One user's like or dislike on one generation run; no row means neutral. */
+export const generationFeedback = pgTable(
+  'generation_feedback',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    generationRunId: uuid('generation_run_id')
+      .notNull()
+      .references(() => generationRuns.id, { onDelete: 'cascade' }),
+    rating: text('rating').$type<ResponseRating>().notNull(),
+    /** Dislike reason; always null unless rating is dislike. */
+    reason: text('reason').$type<DislikeReason>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('generation_feedback_user_id_generation_run_id_unique').on(
+      table.userId,
+      table.generationRunId,
+    ),
+    index('generation_feedback_generation_run_id_idx').on(
+      table.generationRunId,
+    ),
+    check(
+      'generation_feedback_rating_check',
+      sql`${table.rating} IN (${responseRatingSql})`,
+    ),
+    check(
+      'generation_feedback_reason_check',
+      sql`${table.reason} IS NULL OR (${table.rating} = 'dislike' AND ${table.reason} IN (${dislikeReasonSql}))`,
     ),
   ],
 )
