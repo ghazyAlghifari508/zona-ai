@@ -14,12 +14,21 @@ import {
   users,
 } from '../../src/lib/db/schema'
 
+const streamOverrides = vi.hoisted(() => ({
+  next: [] as Array<(opts: Record<string, unknown>) => unknown>,
+}))
+
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
   return {
     ...actual,
     generateText: vi.fn(async () => ({ text: '' })),
     streamText: vi.fn((opts: Record<string, unknown>) => {
+      const override =
+        typeof opts.onFinish === 'function'
+          ? streamOverrides.next.shift()
+          : undefined
+      if (override) return override(opts)
       const onFinish = opts.onFinish as
         | ((o: unknown) => Promise<void>)
         | undefined
@@ -263,6 +272,136 @@ describe.sequential('sendCompareMessage integration', () => {
         request,
       }),
     ).rejects.toThrow()
+  })
+
+  it('keeps a run completed when a streamed provider error precedes a normal finish', async () => {
+    const { sendCompareMessageCore } = await import(
+      '../../src/server/core/chat'
+    )
+    streamOverrides.next.push((opts) => {
+      const onFinish = opts.onFinish as (o: unknown) => Promise<void>
+      const text = 'jawaban lengkap'
+      const usage = { inputTokens: 5, outputTokens: 10, totalTokens: 15 }
+      const fullStream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue({
+            type: 'error',
+            error: new Error('upstream chunk error'),
+          })
+          controller.enqueue({ type: 'text-delta', id: '0', text })
+          controller.enqueue({ type: 'finish', finishReason: 'stop' })
+          await onFinish({
+            text,
+            usage,
+            finishReason: 'stop',
+            reasoningText: undefined,
+          })
+          controller.close()
+        },
+      })
+      return {
+        text: Promise.resolve(text),
+        finishReason: Promise.resolve('stop'),
+        fullStream,
+      }
+    })
+    const request = new Request('http://localhost:3000')
+    const response = (await sendCompareMessageCore({
+      data: {
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        content: 'jelaskan AI',
+        skillId: 'none',
+      },
+      request,
+    })) as unknown as Response
+    const body = await response.text()
+    await new Promise((r) => setTimeout(r, 500))
+    expect(body).not.toContain('"type":"generation-error"')
+    const runs = await db
+      .select()
+      .from(generationRuns)
+      .innerJoin(
+        conversations,
+        eq(generationRuns.conversationId, conversations.id),
+      )
+      .where(eq(conversations.userId, compareUserId))
+    expect(runs.map((row) => row.generation_runs.status).sort()).toEqual([
+      'completed',
+      'completed',
+    ])
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, compareUserId))
+    expect(user.credits).toBe(79)
+  })
+
+  it('fails and refunds a run the provider ends with an error finish', async () => {
+    const { sendCompareMessageCore } = await import(
+      '../../src/server/core/chat'
+    )
+    streamOverrides.next.push((opts) => {
+      const onFinish = opts.onFinish as (o: unknown) => Promise<void>
+      const text = 'jawaban terpotong'
+      const usage = { inputTokens: 5, outputTokens: 10, totalTokens: 15 }
+      const fullStream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue({ type: 'text-delta', id: '0', text })
+          controller.enqueue({ type: 'finish', finishReason: 'error' })
+          await onFinish({
+            text,
+            usage,
+            finishReason: 'error',
+            reasoningText: undefined,
+          })
+          controller.close()
+        },
+      })
+      return {
+        text: Promise.resolve(text),
+        finishReason: Promise.resolve('error'),
+        fullStream,
+      }
+    })
+    const request = new Request('http://localhost:3000')
+    const response = (await sendCompareMessageCore({
+      data: {
+        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        content: 'jelaskan AI',
+        skillId: 'none',
+      },
+      request,
+    })) as unknown as Response
+    const body = await response.text()
+    await new Promise((r) => setTimeout(r, 500))
+    expect(body).toContain('"type":"generation-error"')
+    const runs = await db
+      .select()
+      .from(generationRuns)
+      .innerJoin(
+        conversations,
+        eq(generationRuns.conversationId, conversations.id),
+      )
+      .where(eq(conversations.userId, compareUserId))
+    const failed = runs.filter((row) => row.generation_runs.status === 'failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0].generation_runs.error).toMatchObject({ code: 'ERR-001' })
+    const txs = await db
+      .select()
+      .from(creditTransactions)
+      .where(
+        eq(creditTransactions.generationRunId, failed[0].generation_runs.id),
+      )
+    const charge = txs.find((tx) => tx.type === 'usage')
+    const refund = txs.find((tx) => tx.type === 'refund')
+    expect(charge).toBeDefined()
+    expect(refund).toBeDefined()
+    expect(refund?.amount).toBe(-(charge?.amount ?? 0))
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, compareUserId))
+    expect(user.credits).toBe(100 - 21 + (refund?.amount ?? 0))
   })
 
   it('partial failure refund +15 leaves partial_failure', async () => {

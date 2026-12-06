@@ -8,6 +8,7 @@ import {
   deductCredits,
   refundCredits,
 } from '../../lib/ai/credits'
+import { settleGeneration } from '../../lib/ai/generation-settlement'
 import { imagePart } from '../../lib/ai/image-part'
 import { createMultiplexStream, type StreamEvent } from '../../lib/ai/multiplex'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
@@ -987,8 +988,8 @@ export async function sendCompareMessageCore({
 
         let accumulatedContent = ''
         let accumulatedReasoning = ''
-        let hasError = false
         let finishReason = 'stop'
+        const streamState: { errorMessage?: string } = {}
         const eventTypes = new Set<string>(['generation-start'])
 
         try {
@@ -1016,9 +1017,11 @@ export async function sendCompareMessageCore({
               const finalText = text || accumulatedContent
               const finalReasoning =
                 reasoningText || accumulatedReasoning || null
-              const hasFinalAnswer = Boolean(
-                finalText && finalText.trim().length > 0,
-              )
+              const settlement = settleGeneration({
+                finalText,
+                finishReason: fr,
+              })
+              const hasFinalAnswer = settlement === 'completed'
 
               console.info(
                 `[STREAM_METRICS_SERVER] modelId=${modelId} genId=${genId} hasFinalAnswer=${hasFinalAnswer} contentLength=${finalText.length} reasoningLength=${finalReasoning?.length ?? 0} finishReason=${finishReason}`,
@@ -1058,8 +1061,7 @@ export async function sendCompareMessageCore({
                     })
                   }
                 } else {
-                  // Guard: Model completed without generating final answer text
-                  hasError = true
+                  // Guard: no final answer text, or the provider ended the stream with an error
                   await db
                     .update(generationRuns)
                     .set({
@@ -1089,30 +1091,8 @@ export async function sendCompareMessageCore({
                 controllers.delete(genId)
               }
             },
-            onError: async ({ error }) => {
-              hasError = true
-              try {
-                const won = await finalizeTerminalRun({
-                  genId,
-                  status: 'failed',
-                  error: { message: (error as Error).message },
-                })
-                if (!won) {
-                  controllers.delete(genId)
-                  return
-                }
-                await db
-                  .update(generationRuns)
-                  .set({ reasoningContent: accumulatedReasoning || null })
-                  .where(eq(generationRuns.id, genId))
-                await refundCredits({
-                  userId,
-                  generationRunId: genId,
-                  modelId,
-                  amount: costs[i],
-                })
-              } catch {}
-              controllers.delete(genId)
+            onError: ({ error }) => {
+              streamState.errorMessage = (error as Error).message
             },
           })
 
@@ -1163,8 +1143,6 @@ export async function sendCompareMessageCore({
                     if (typeof v.finishReason === 'string') {
                       finishReason = v.finishReason
                     }
-                  } else if (v.type === 'error') {
-                    hasError = true
                   }
                 }
               }
@@ -1222,15 +1200,48 @@ export async function sendCompareMessageCore({
             }
           }
 
+          const sdkFinish = await Promise.all([
+            result.text,
+            result.finishReason,
+          ]).then(
+            ([text, reason]) => ({
+              finalText: text || accumulatedContent,
+              finishReason: reason,
+            }),
+            () => null,
+          )
+          const settlement = settleGeneration(sdkFinish)
+
           console.info(
-            `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} hasError=${hasError} contentLength=${accumulatedContent.length}`,
+            `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} settlement=${settlement} contentLength=${accumulatedContent.length}`,
           )
 
-          const hasValidFinalAnswer = Boolean(
-            accumulatedContent && accumulatedContent.trim().length > 0,
-          )
+          if (settlement === 'failed') {
+            const won = await finalizeTerminalRun({
+              genId,
+              status: 'failed',
+              error: {
+                message:
+                  streamState.errorMessage ??
+                  'Model tidak menghasilkan jawaban akhir. Coba lagi.',
+                code: 'ERR-001',
+              },
+            })
+            if (won) {
+              await db
+                .update(generationRuns)
+                .set({ reasoningContent: accumulatedReasoning || null })
+                .where(eq(generationRuns.id, genId))
+              await refundCredits({
+                userId,
+                generationRunId: genId,
+                modelId,
+                amount: costs[i],
+              })
+            }
+          }
 
-          if (!hasValidFinalAnswer || hasError) {
+          if (settlement !== 'completed') {
             controller.enqueue({
               generationId: genId,
               modelId,
@@ -1247,6 +1258,7 @@ export async function sendCompareMessageCore({
             } as StreamEvent)
           }
           controller.close()
+          controllers.delete(genId)
         } catch (err) {
           const msg = (err as Error).message
           // If abort, mark cancelled else failed
