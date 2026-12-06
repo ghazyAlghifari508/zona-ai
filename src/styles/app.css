@@ -90,6 +90,29 @@
   --hljs-tag: #7ee787;
 }
 
+/* Admin palette: scoped to .admin-theme so chat and public pages keep the global tokens. */
+.admin-theme {
+  --admin-canvas: #ffffff;
+  --admin-sidebar: #fafafa;
+  --admin-surface: #ffffff;
+  --admin-border: #e5e5e5;
+  --admin-text: #171717;
+  --admin-text-muted: #737373;
+  --admin-nav-active: #eaeaea;
+  --admin-accent: #0075de;
+}
+
+.dark .admin-theme {
+  --admin-canvas: #121212;
+  --admin-sidebar: #161616;
+  --admin-surface: #1a1a1a;
+  --admin-border: rgba(255, 255, 255, 0.09);
+  --admin-text: #e9e9e7;
+  --admin-text-muted: #98958f;
+  --admin-nav-active: #27272a;
+  --admin-accent: #6babf2;
+}
+
 @theme inline {
   /* Colors — Notion style (DESIGN.md) */
   --color-notion-blue: var(--notion-blue);
@@ -110,6 +133,15 @@
   --color-on-tint: var(--on-tint);
   --color-hairline: var(--hairline);
   --color-hairline-strong: var(--hairline-strong);
+
+  --color-admin-canvas: var(--admin-canvas);
+  --color-admin-sidebar: var(--admin-sidebar);
+  --color-admin-surface: var(--admin-surface);
+  --color-admin-border: var(--admin-border);
+  --color-admin-text: var(--admin-text);
+  --color-admin-muted: var(--admin-text-muted);
+  --color-admin-nav-active: var(--admin-nav-active);
+  --color-admin-accent: var(--admin-accent);
 
   /* Semantic accents */
   --color-danger-soft: var(--danger-soft);
