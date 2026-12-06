@@ -131,7 +131,7 @@ test('compare mode blocks agent-skill submit with clear validation', async ({
     'aria-checked',
     'true',
   )
-  await expect(page.getByTestId('topbar-compare-label')).toBeVisible()
+  await expect(page.getByTestId('compare-trigger-label')).toBeVisible()
   await page.keyboard.press('Escape')
 
   await openSkillSelector(page)

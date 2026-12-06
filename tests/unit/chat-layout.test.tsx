@@ -14,9 +14,7 @@ describe('Chat Layout Structure & Composer Positioning', () => {
           data-testid="chat-messages-scroll-area"
           className="zona-scroll flex h-full min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
         >
-          <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between bg-pure-white px-4 lg:px-6">
-            <span data-testid="topbar-compare-label">Mode banding</span>
-          </header>
+          <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-end bg-pure-white px-4 lg:px-6" />
           <div data-testid="message-list-mock">Messages here</div>
         </div>
         <div

@@ -337,7 +337,7 @@ test('compare selector toggles multi-model contract on a real route', async ({
   await expect(compareSwitch).toBeVisible()
   await compareSwitch.click()
   await expect(compareSwitch).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByTestId('topbar-compare-label')).toBeVisible()
+  await expect(page.getByTestId('compare-trigger-label')).toBeVisible()
   await page.keyboard.press('Escape')
 
   await expect(async () => {
@@ -346,7 +346,7 @@ test('compare selector toggles multi-model contract on a real route', async ({
   }).toPass({ timeout: 10_000 })
   await compareSwitch.click()
   await expect(compareSwitch).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByTestId('topbar-compare-label')).toBeHidden()
+  await expect(page.getByTestId('compare-trigger-label')).toBeHidden()
 })
 
 test('compare exposes four independent successful artifact cards', async ({
