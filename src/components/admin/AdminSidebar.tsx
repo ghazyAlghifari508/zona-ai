@@ -9,11 +9,10 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
+import { BrandLogo } from '../ui/BrandLogo'
 
 interface AdminSidebarProps {
   onClose?: () => void
-  className?: string
-  layout?: 'top' | 'drawer'
 }
 
 export interface NavItem {
@@ -64,121 +63,72 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   },
 ]
 
-export function AdminSidebar({
-  onClose,
-  className = '',
-  layout = 'top',
-}: AdminSidebarProps) {
+const linkBaseClassName =
+  'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors'
+
+export function AdminSidebar({ onClose }: AdminSidebarProps) {
   const handleNavClick = () => {
-    if (onClose) {
-      onClose()
-    }
-  }
-
-  if (layout === 'drawer') {
-    return (
-      <div
-        data-testid="admin-sidebar"
-        className={`flex h-full flex-col bg-pure-white select-none dark:bg-[#161616] ${className}`}
-      >
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {ADMIN_NAV_ITEMS.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              preload="intent"
-              data-testid={item.testId}
-              onClick={handleNavClick}
-              activeOptions={{ exact: item.exact }}
-              activeProps={{
-                className:
-                  'bg-paper text-ink font-semibold border border-hairline dark:bg-zinc-800',
-              }}
-              inactiveProps={{
-                className:
-                  'text-stone border border-transparent hover:bg-paper/60 hover:text-ink',
-              }}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 font-medium text-[13px] transition-colors"
-            >
-              <HugeiconsIcon
-                icon={item.icon}
-                size={18}
-                strokeWidth={1.75}
-                aria-hidden="true"
-                className="shrink-0"
-              />
-              <span>{item.name}</span>
-            </Link>
-          ))}
-        </nav>
-
-        <div className="border-t border-hairline p-3">
-          <Link
-            to="/"
-            data-testid="admin-back-workspace"
-            onClick={handleNavClick}
-            className="flex items-center gap-2.5 rounded-lg border border-hairline bg-paper px-3 py-2.5 font-medium text-[13px] text-stone transition-colors hover:text-ink dark:bg-zinc-900"
-          >
-            <HugeiconsIcon
-              icon={ArrowLeft01Icon}
-              size={16}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className="shrink-0"
-            />
-            <span>Kembali ke Workspace</span>
-          </Link>
-        </div>
-      </div>
-    )
+    onClose?.()
   }
 
   return (
-    <header
+    <div
       data-testid="admin-sidebar"
-      className={`sticky top-0 z-40 w-full border-b border-hairline bg-pure-white/95 select-none backdrop-blur-md dark:bg-[#141414]/95 ${className}`}
+      className="flex h-full min-h-0 w-full flex-col bg-admin-sidebar select-none"
     >
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <nav className="no-scrollbar hidden min-w-0 items-center gap-0.5 overflow-x-auto md:flex">
-          {ADMIN_NAV_ITEMS.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              preload="intent"
-              data-testid={item.testId}
-              onClick={handleNavClick}
-              activeOptions={{ exact: item.exact }}
-              activeProps={{
-                className:
-                  'bg-paper text-ink font-semibold border border-hairline dark:bg-zinc-800',
-              }}
-              inactiveProps={{
-                className:
-                  'text-stone border border-transparent hover:bg-paper/70 hover:text-ink dark:hover:bg-zinc-800/50',
-              }}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium text-[13px] transition-colors lg:px-3"
-            >
-              <HugeiconsIcon
-                icon={item.icon}
-                size={16}
-                strokeWidth={1.75}
-                aria-hidden="true"
-                className="shrink-0"
-              />
-              <span>{item.name}</span>
-            </Link>
-          ))}
-        </nav>
+      <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+        <BrandLogo alt="" size={24} />
+        <span className="text-[15px] font-semibold tracking-[-0.02em] text-admin-text">
+          ZonaAI
+        </span>
+      </div>
 
+      <nav
+        aria-label="Navigasi admin"
+        className="zona-scroll min-h-0 flex-1 overflow-y-auto p-2"
+      >
+        <ul className="flex flex-col gap-0.5">
+          {ADMIN_NAV_ITEMS.map((item) => (
+            <li key={item.to}>
+              <Link
+                to={item.to}
+                preload="intent"
+                data-testid={item.testId}
+                onClick={handleNavClick}
+                activeOptions={{ exact: item.exact }}
+                activeProps={{
+                  className: 'bg-admin-nav-active text-admin-text',
+                }}
+                inactiveProps={{
+                  className:
+                    'text-admin-muted hover:bg-admin-nav-active/60 hover:text-admin-text',
+                }}
+                className={linkBaseClassName}
+              >
+                <HugeiconsIcon
+                  icon={item.icon}
+                  size={16}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="shrink-0"
+                />
+                <span>{item.name}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="shrink-0 border-t border-admin-border p-2">
         <Link
           to="/"
           data-testid="admin-back-workspace"
           onClick={handleNavClick}
-          className="ml-auto inline-flex shrink-0 items-center gap-2 rounded-md border border-hairline bg-pure-white px-3 py-1.5 font-medium text-[13px] text-stone transition-colors hover:bg-stone/5 hover:text-ink dark:bg-[#1a1a1a]"
+          className={`${linkBaseClassName} text-admin-muted hover:bg-admin-nav-active/60 hover:text-admin-text`}
         >
           <HugeiconsIcon
             icon={ArrowLeft01Icon}
-            size={15}
+            size={16}
             strokeWidth={1.75}
             aria-hidden="true"
             className="shrink-0"
@@ -186,6 +136,6 @@ export function AdminSidebar({
           <span>Kembali ke Workspace</span>
         </Link>
       </div>
-    </header>
+    </div>
   )
 }
