@@ -38,7 +38,7 @@ export const p3Manifest = {
   })),
   added: [
     ['nous/tencent/hy4-flash:free', 'HY4 Flash'],
-    ['cor-prod/deepseek-v4-1-flash-1017', 'DeepSeek V4.1 Flash'],
+    ['cor-prod/deepseek-v4-1-flash-1017', 'DeepSeek V4.1 Flash 1017'],
     ['cent-ai/qwen3.8-flash', 'Qwen 3.8 Flash'],
     ['ic-prod/mercury-3', 'Mercury 3'],
     ['zro-prod/zro/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
