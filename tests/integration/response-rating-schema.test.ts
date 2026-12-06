@@ -5,6 +5,7 @@ import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { conversations, generationFeedback } from '../../src/lib/db/schema'
 import {
+  assertIsolatedTestDatabase,
   createFixtureConversation,
   createFixtureGeneration,
   createFixtureUser,
@@ -12,7 +13,7 @@ import {
   type ResponseRatingDatabase,
 } from './response-rating-fixtures'
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL
+const testDatabaseUrl = process.env.ZONA_P3_TEST_DATABASE_URL ?? ''
 const appDatabaseUrl = process.env.DATABASE_URL
 
 function postgresErrorCode(error: unknown): string | undefined {
@@ -30,11 +31,12 @@ async function errorCodeOf(operation: Promise<unknown>) {
   }
 }
 
-describe.skipIf(!testDatabaseUrl)('generation_feedback schema', () => {
+describe.skipIf(testDatabaseUrl === '')('generation_feedback schema', () => {
   let database: ResponseRatingDatabase
   const fixtureUserIds: string[] = []
 
   beforeAll(async () => {
+    assertIsolatedTestDatabase(testDatabaseUrl, appDatabaseUrl)
     process.env.DATABASE_URL = testDatabaseUrl
     const databaseModule = await import('../../src/lib/db/index')
     database = databaseModule.db

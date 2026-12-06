@@ -10,6 +10,21 @@ import {
 
 export type ResponseRatingDatabase = typeof appDatabase
 
+export function assertIsolatedTestDatabase(
+  testDatabaseUrl: string,
+  applicationDatabaseUrl: string | undefined,
+) {
+  if (
+    applicationDatabaseUrl !== undefined &&
+    new URL(testDatabaseUrl).pathname ===
+      new URL(applicationDatabaseUrl).pathname
+  ) {
+    throw new Error(
+      'ZONA_P3_TEST_DATABASE_URL must not point at the application database',
+    )
+  }
+}
+
 export async function createFixtureUser(database: ResponseRatingDatabase) {
   const id = `rr-${randomUUID()}`
   await database.insert(users).values({ id, email: `${id}@example.test` })
