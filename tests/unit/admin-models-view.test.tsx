@@ -295,6 +295,36 @@ describe('Admin model management actions', () => {
     expect(within(row).getByText('Vision')).toBeTruthy()
   })
 
+  it('reports an unverified vision result as a failed test, not as untested', () => {
+    const unverifiedModel: ModelCatalogItem = {
+      ...activeModel,
+      id: 'cx/unverified-route',
+      name: 'Unverified Route',
+      visionStatus: 'unverified',
+    }
+    renderView(makeResponse([unverifiedModel]))
+
+    const row = screen.getByTestId(`model-row-${unverifiedModel.id}`)
+
+    expect(within(row).getByText('Tidak lolos uji')).toBeTruthy()
+    expect(within(row).queryByText('Belum diuji')).toBeNull()
+  })
+
+  it('describes the virtual auto router by the model it routes to', () => {
+    const autoModel: ModelCatalogItem = {
+      ...activeModel,
+      id: 'auto',
+      name: 'Auto',
+      visionStatus: 'unverified',
+    }
+    renderView(makeResponse([autoModel]))
+
+    const row = screen.getByTestId(`model-row-${autoModel.id}`)
+
+    expect(within(row).getByText('Tergantung model')).toBeTruthy()
+    expect(within(row).queryByText('Tidak lolos uji')).toBeNull()
+  })
+
   it('blocks availability changes for unevaluated models', () => {
     renderView()
     expect(

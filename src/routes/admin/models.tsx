@@ -191,6 +191,7 @@ function visionLabel(status: VisionStatus | undefined): string {
     case 'inconclusive':
       return 'Belum pasti'
     case 'unverified':
+      return 'Tidak lolos uji'
     case 'not-tested':
     case undefined:
       return 'Belum diuji'
@@ -668,7 +669,8 @@ export function AdminModelsView({
           </TableCell>
           <TableCell className="whitespace-nowrap">
             <span className="inline-flex items-center gap-1.5 text-[13px] text-admin-text">
-              {model.visionStatus === 'supported' ? (
+              {model.visionStatus === 'supported' &&
+              model.id !== RESERVED_MODEL_ID ? (
                 <HugeiconsIcon
                   icon={EyeIcon}
                   size={14}
@@ -683,7 +685,9 @@ export function AdminModelsView({
                     : 'text-admin-muted'
                 }
               >
-                {visionLabel(model.visionStatus)}
+                {model.id === RESERVED_MODEL_ID
+                  ? 'Tergantung model'
+                  : visionLabel(model.visionStatus)}
               </span>
             </span>
           </TableCell>
