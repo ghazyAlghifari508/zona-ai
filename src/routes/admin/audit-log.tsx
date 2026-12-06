@@ -1,7 +1,22 @@
-import { Copy01Icon, EyeIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { Copy01Icon, EyeIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { AdminButton } from '../../components/admin/AdminButton'
+import {
+  AdminDialogContent,
+  AdminDialogDescription,
+  AdminDialogTitle,
+} from '../../components/admin/AdminDialog'
+import { AdminSelect } from '../../components/admin/AdminFormControls'
+import { AdminNotice } from '../../components/admin/AdminNotice'
+import { AdminPageHeader } from '../../components/admin/AdminPageHeader'
+import { AdminTableState } from '../../components/admin/AdminTableState'
+import {
+  AdminSearchField,
+  AdminToolbar,
+  AdminToolbarGroup,
+} from '../../components/admin/AdminToolbar'
 import { TablePagination } from '../../components/admin/TablePagination'
 import {
   Accordion,
@@ -12,16 +27,10 @@ import {
 import {
   Dialog,
   DialogClose,
-  DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle,
 } from '../../components/ui/dialog'
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from '../../components/ui/native-select'
+import { NativeSelectOption } from '../../components/ui/native-select'
 import {
   Table,
   TableBody,
@@ -36,6 +45,7 @@ import {
   type AuditActionFilterValue,
   presentAuditActivity,
 } from '../../lib/admin/audit-activity'
+import { formatAdminDateTime } from '../../lib/admin/format'
 import type { AuditLogItem } from '../../server/core/admin-audit'
 import { listAuditLogsFn } from '../../server/functions/admin-audit'
 
@@ -60,19 +70,6 @@ export interface AdminAuditLogViewProps {
       totalPages: number
     }
   }
-}
-
-function formatDate(date: Date | string | null): string {
-  if (!date) return '-'
-  const d = typeof date === 'string' ? new Date(date) : date
-  return new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(d)
 }
 
 function presentLog(log: AuditLogItem) {
@@ -174,45 +171,95 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
     Math.max(1, pagination.totalPages),
   )
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-bold tracking-tight text-ink">
-          Log Aktivitas
-        </h1>
-        <p className="mt-1 text-[13px] text-stone">
-          Riwayat perubahan yang dilakukan administrator.
-        </p>
-      </div>
+  const renderRows = () => {
+    if (logs.length === 0) {
+      return (
+        <AdminTableState
+          colSpan={5}
+          testId={error === null ? 'admin-audit-empty' : undefined}
+          title={
+            isLoading
+              ? 'Memuat aktivitas...'
+              : 'Tidak ada aktivitas yang ditemukan.'
+          }
+        />
+      )
+    }
 
-      <div className="flex flex-col gap-3 rounded-lg border border-hairline bg-pure-white p-4 shadow-xs md:flex-row md:items-center md:justify-between">
-        <form onSubmit={handleSearchSubmit} className="relative flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={16}
-            strokeWidth={1.75}
-            className="absolute top-1/2 left-3 -translate-y-1/2 text-stone"
-          />
-          <input
+    return logs.map((log) => {
+      const presentation = presentLog(log)
+      return (
+        <TableRow key={log.id} data-testid="admin-audit-row">
+          <TableCell className="whitespace-nowrap text-[12px] tabular-nums text-admin-muted">
+            {formatAdminDateTime(log.createdAt)}
+          </TableCell>
+          <TableCell>
+            <div className="flex min-w-0 items-center gap-2">
+              <UserAvatar
+                user={{
+                  name: presentation.actorLabel,
+                  image: log.adminImage,
+                }}
+                className="h-6 w-6 text-[10px]"
+              />
+              <span className="block max-w-40 truncate text-[13px] text-admin-text">
+                {presentation.actorLabel}
+              </span>
+            </div>
+          </TableCell>
+          <TableCell>
+            <span className="text-[13px] font-medium text-admin-text">
+              {presentation.actionLabel}
+            </span>
+          </TableCell>
+          <TableCell>
+            <span className="block max-w-64 truncate text-[13px] text-admin-muted">
+              {presentation.targetLabel}
+            </span>
+          </TableCell>
+          <TableCell className="text-right">
+            <AdminButton
+              variant="ghost"
+              size="sm"
+              aria-label="Lihat detail"
+              data-testid="admin-audit-detail-button"
+              disabled={isLoading}
+              className="w-8 px-0"
+              onClick={() => {
+                setSelectedLog(log)
+                setCopied(false)
+              }}
+            >
+              <HugeiconsIcon
+                icon={EyeIcon}
+                size={16}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            </AdminButton>
+          </TableCell>
+        </TableRow>
+      )
+    })
+  }
+
+  return (
+    <div className="space-y-5">
+      <AdminPageHeader title="Log Aktivitas" />
+
+      <AdminToolbar>
+        <form onSubmit={handleSearchSubmit} className="min-w-0 md:flex-1">
+          <AdminSearchField
             data-testid="admin-audit-search"
             aria-label="Cari administrator atau target"
-            type="search"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
             placeholder="Cari administrator atau target..."
-            className="h-9 w-full rounded-md border border-hairline bg-paper pr-3 pl-9 text-[13px] text-ink placeholder:text-stone focus:border-hairline-strong focus:bg-pure-white focus:outline-none"
           />
         </form>
-
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="admin-audit-action-filter"
-            className="text-[12px] text-stone"
-          >
-            Aktivitas:
-          </label>
-          <NativeSelect
-            id="admin-audit-action-filter"
+        <AdminToolbarGroup>
+          <AdminSelect
+            aria-label="Filter aktivitas"
             data-testid="admin-audit-action-filter"
             value={actionFilter}
             disabled={isLoading}
@@ -223,123 +270,51 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
                 {option.label}
               </NativeSelectOption>
             ))}
-          </NativeSelect>
-        </div>
-      </div>
-
-      {error !== null && (
-        <div
-          data-testid="admin-audit-error"
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-hairline bg-paper px-4 py-3 text-[13px] text-ink"
-        >
-          <span>{error}</span>
-          <button
-            data-testid="admin-audit-retry"
-            type="button"
-            onClick={handleRetry}
-            className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[12px] font-medium text-ink hover:bg-stone/5"
-          >
-            Coba lagi
-          </button>
-        </div>
-      )}
+          </AdminSelect>
+        </AdminToolbarGroup>
+      </AdminToolbar>
 
       <div
         data-testid="admin-audit-table"
         aria-busy={isLoading}
-        className="overflow-hidden rounded-lg border border-hairline bg-pure-white shadow-xs"
+        className="overflow-hidden rounded-lg border border-admin-border"
       >
         <Table>
-          <TableHeader className="bg-paper">
-            <TableRow>
-              <TableHead className="w-36">Waktu</TableHead>
-              <TableHead className="w-40">Administrator</TableHead>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-40">Waktu</TableHead>
+              <TableHead className="w-48">Administrator</TableHead>
               <TableHead>Aktivitas</TableHead>
               <TableHead>Target</TableHead>
-              <TableHead className="w-24 text-right">Detail</TableHead>
+              <TableHead className="w-16 text-right">
+                <span className="sr-only">Detail</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {logs.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5}>
-                  <div
-                    data-testid={
-                      error === null ? 'admin-audit-empty' : undefined
-                    }
-                    className="py-8 text-center text-[13px] text-stone"
-                  >
-                    {isLoading
-                      ? 'Memuat aktivitas...'
-                      : 'Tidak ada aktivitas yang ditemukan.'}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : (
-              logs.map((log) => {
-                const presentation = presentLog(log)
-                return (
-                  <TableRow
-                    key={log.id}
-                    data-testid="admin-audit-row"
-                    className="hover:bg-paper/40"
-                  >
-                    <TableCell className="whitespace-nowrap text-[12px] text-stone">
-                      {formatDate(log.createdAt)}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <UserAvatar
-                          user={{
-                            name: presentation.actorLabel,
-                            image: log.adminImage,
-                          }}
-                          className="h-6 w-6 text-[10px]"
-                        />
-                        <span className="block max-w-40 truncate text-[12px] font-medium text-ink">
-                          {presentation.actorLabel}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="text-[13px] font-medium text-ink">
-                        {presentation.actionLabel}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="max-w-64 truncate text-[12px] text-ink">
-                        {presentation.targetLabel}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <button
-                        data-testid="admin-audit-detail-button"
-                        type="button"
-                        aria-label="Lihat detail"
-                        disabled={isLoading}
-                        onClick={() => {
-                          setSelectedLog(log)
-                          setCopied(false)
-                        }}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-hairline text-stone transition-colors hover:bg-paper hover:text-ink focus:outline-none focus:ring-2 focus:ring-notion-blue disabled:opacity-40"
-                      >
-                        <HugeiconsIcon
-                          icon={EyeIcon}
-                          size={17}
-                          strokeWidth={1.75}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </TableCell>
-                  </TableRow>
-                )
-              })
-            )}
-          </TableBody>
+          <TableBody>{renderRows()}</TableBody>
         </Table>
 
-        <div className="border-t border-hairline bg-paper">
+        {error !== null && (
+          <AdminNotice
+            tone="error"
+            role="alert"
+            testId="admin-audit-error"
+            action={
+              <AdminButton
+                variant="ghost"
+                size="sm"
+                data-testid="admin-audit-retry"
+                onClick={handleRetry}
+              >
+                Coba lagi
+              </AdminButton>
+            }
+          >
+            {error}
+          </AdminNotice>
+        )}
+
+        <div className="border-t border-admin-border">
           <TablePagination
             ariaLabel="Navigasi aktivitas"
             page={page}
@@ -361,44 +336,45 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
           }
         }}
       >
-        <DialogContent data-testid="admin-audit-dialog" className="max-w-lg">
+        <AdminDialogContent
+          data-testid="admin-audit-dialog"
+          className="max-w-lg"
+        >
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Detail aktivitas
-            </DialogTitle>
-            <DialogDescription className="text-[12px] text-stone">
+            <AdminDialogTitle>Detail aktivitas</AdminDialogTitle>
+            <AdminDialogDescription>
               {selectedPresentation?.actionLabel} ·{' '}
-              {formatDate(selectedLog?.createdAt ?? null)}
-            </DialogDescription>
+              {formatAdminDateTime(selectedLog?.createdAt ?? null)}
+            </AdminDialogDescription>
           </DialogHeader>
 
           {selectedPresentation !== null && (
             <div className="space-y-4">
               <dl className="space-y-3 text-[13px]">
                 <div>
-                  <dt className="text-stone">Administrator</dt>
+                  <dt className="text-admin-muted">Administrator</dt>
                   <dd
                     data-testid="admin-audit-detail-value"
-                    className="font-medium text-ink"
+                    className="font-medium text-admin-text"
                   >
                     {selectedPresentation.actorLabel}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-stone">Target</dt>
+                  <dt className="text-admin-muted">Target</dt>
                   <dd
                     data-testid="admin-audit-detail-value"
-                    className="font-medium text-ink"
+                    className="font-medium text-admin-text"
                   >
                     {selectedPresentation.targetLabel}
                   </dd>
                 </div>
                 {selectedPresentation.details.map((item) => (
                   <div key={item.label}>
-                    <dt className="text-stone">{item.label}</dt>
+                    <dt className="text-admin-muted">{item.label}</dt>
                     <dd
                       data-testid="admin-audit-detail-value"
-                      className="font-medium text-ink"
+                      className="font-medium text-admin-text"
                     >
                       {item.value}
                     </dd>
@@ -407,7 +383,7 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
               </dl>
 
               {selectedLog?.metadataUnreadable === true && (
-                <p className="text-[12px] text-stone">
+                <p className="text-[12px] text-admin-muted">
                   Metadata tidak dapat dibaca.
                 </p>
               )}
@@ -423,7 +399,7 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
                   <AccordionPanel>
                     <pre
                       data-testid="admin-audit-technical-json"
-                      className="max-h-64 overflow-auto rounded-md border border-hairline bg-paper p-3 font-mono text-[11px] text-ink"
+                      className="max-h-64 overflow-auto rounded-md border border-admin-border bg-admin-sidebar p-3 font-mono text-[11px] text-admin-text"
                     >
                       {JSON.stringify(selectedPresentation.technical, null, 2)}
                     </pre>
@@ -434,25 +410,19 @@ export function AdminAuditLogView({ initialData }: AdminAuditLogViewProps) {
           )}
 
           <DialogFooter className="gap-2">
-            <button
+            <AdminButton
+              variant="secondary"
               data-testid="admin-audit-copy"
-              type="button"
               onClick={() => void handleCopy()}
-              className="flex items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-stone/5"
             >
               <HugeiconsIcon icon={Copy01Icon} size={14} strokeWidth={1.75} />
               {copied ? 'Tersalin' : 'Salin informasi teknis'}
-            </button>
+            </AdminButton>
             <DialogClose asChild>
-              <button
-                type="button"
-                className="rounded-md bg-paper px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-stone/10"
-              >
-                Tutup
-              </button>
+              <AdminButton variant="secondary">Tutup</AdminButton>
             </DialogClose>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
     </div>
   )
