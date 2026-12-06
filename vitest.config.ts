@@ -16,5 +16,6 @@ export default defineConfig({
       'src/**/*.test.ts',
     ],
     globals: false,
+    maxWorkers: 6,
   },
 })
