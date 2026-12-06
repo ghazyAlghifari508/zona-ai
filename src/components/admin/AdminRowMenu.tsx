@@ -13,6 +13,7 @@ import {
 interface AdminRowMenuProps {
   label: string
   testId?: string
+  title?: string
   disabled?: boolean
   children: ReactNode
 }
@@ -20,6 +21,7 @@ interface AdminRowMenuProps {
 export function AdminRowMenu({
   label,
   testId,
+  title,
   disabled = false,
   children,
 }: AdminRowMenuProps) {
@@ -30,6 +32,7 @@ export function AdminRowMenu({
           type="button"
           aria-label={label}
           data-testid={testId}
+          title={title}
           className="inline-flex h-8 w-8 items-center justify-center rounded-md text-admin-muted transition-colors hover:bg-admin-nav-active hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-accent/35 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <HugeiconsIcon

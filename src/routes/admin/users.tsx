@@ -1,29 +1,52 @@
-import {
-  Alert01Icon,
-  Delete02Icon,
-  Loading03Icon,
-  Search01Icon,
-} from '@hugeicons/core-free-icons'
+import { Loading03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import { AdminButton } from '../../components/admin/AdminButton'
+import {
+  AdminDialogContent,
+  AdminDialogDescription,
+  AdminDialogTitle,
+} from '../../components/admin/AdminDialog'
+import {
+  AdminField,
+  AdminInput,
+  AdminSelect,
+  AdminTextarea,
+} from '../../components/admin/AdminFormControls'
+import { AdminNotice } from '../../components/admin/AdminNotice'
+import { AdminPageHeader } from '../../components/admin/AdminPageHeader'
+import {
+  AdminRowMenu,
+  AdminRowMenuItem,
+  AdminRowMenuSeparator,
+} from '../../components/admin/AdminRowMenu'
+import { AdminTableState } from '../../components/admin/AdminTableState'
+import {
+  AdminSearchField,
+  AdminToolbar,
+  AdminToolbarGroup,
+} from '../../components/admin/AdminToolbar'
 import { TablePagination } from '../../components/admin/TablePagination'
 import {
   Dialog,
   DialogClose,
-  DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle,
 } from '../../components/ui/dialog'
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from '../../components/ui/native-select'
 import { StatusText } from '../../components/ui/StatusText'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../components/ui/table'
 import { UserAvatar } from '../../components/ui/UserAvatar'
+import { formatAdminDate, formatAdminNumber } from '../../lib/admin/format'
 import { formatUserBlocked, formatUserRole } from '../../lib/admin/presentation'
+import { resolveUserListState } from '../../lib/admin/user-list-state'
 import { verifyAdminAccessFn } from '../../server/functions/admin-auth'
 import {
   banUserFn,
@@ -80,15 +103,8 @@ export interface AdminUsersViewProps {
   currentAdminEmail?: string
 }
 
-function formatDate(date: Date | string | null): string {
-  if (!date) return '-'
-  const d = typeof date === 'string' ? new Date(date) : date
-  return new Intl.DateTimeFormat('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(d)
-}
+type RoleFilter = 'all' | 'admin' | 'user'
+type StatusFilter = 'all' | 'active' | 'banned'
 
 export function AdminUsersView({
   initialData,
@@ -101,26 +117,22 @@ export function AdminUsersView({
   const limit = initialData.limit
 
   const [search, setSearch] = useState('')
-  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'user'>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'banned'>(
-    'all',
-  )
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [isLoading, setIsLoading] = useState(false)
+  const [listError, setListError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  // Ban Dialog state
   const [banTargetUser, setBanTargetUser] = useState<AdminUserItem | null>(null)
   const [banReason, setBanReason] = useState('')
   const [banExpires, setBanExpires] = useState('')
   const [isSubmittingBan, setIsSubmittingBan] = useState(false)
 
-  // Unban confirmation state
   const [unbanTargetUser, setUnbanTargetUser] = useState<AdminUserItem | null>(
     null,
   )
   const [isSubmittingUnban, setIsSubmittingUnban] = useState(false)
 
-  // Delete confirmation state
   const [deleteTargetUser, setDeleteTargetUser] =
     useState<AdminUserItem | null>(null)
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false)
@@ -128,11 +140,11 @@ export function AdminUsersView({
   const fetchUsers = async (
     targetPage: number,
     targetSearch: string,
-    targetRole: 'all' | 'admin' | 'user',
-    targetStatus: 'all' | 'active' | 'banned',
+    targetRole: RoleFilter,
+    targetStatus: StatusFilter,
   ) => {
     setIsLoading(true)
-    setActionError(null)
+    setListError(null)
     try {
       const res = await listUsersFn({
         data: {
@@ -147,7 +159,7 @@ export function AdminUsersView({
       setTotal(res.total)
       setPage(res.page)
     } catch {
-      setActionError('Gagal memuat daftar pengguna.')
+      setListError('Gagal memuat daftar pengguna.')
     } finally {
       setIsLoading(false)
     }
@@ -158,14 +170,21 @@ export function AdminUsersView({
     void fetchUsers(1, search, roleFilter, statusFilter)
   }
 
-  const handleRoleChange = (newRole: 'all' | 'admin' | 'user') => {
+  const handleRoleChange = (newRole: RoleFilter) => {
     setRoleFilter(newRole)
     void fetchUsers(1, search, newRole, statusFilter)
   }
 
-  const handleStatusChange = (newStatus: 'all' | 'active' | 'banned') => {
+  const handleStatusChange = (newStatus: StatusFilter) => {
     setStatusFilter(newStatus)
     void fetchUsers(1, search, roleFilter, newStatus)
+  }
+
+  const handleResetFilters = () => {
+    setSearch('')
+    setRoleFilter('all')
+    setStatusFilter('all')
+    void fetchUsers(1, '', 'all', 'all')
   }
 
   const handleBanConfirm = async () => {
@@ -248,229 +267,229 @@ export function AdminUsersView({
   }
 
   const totalPages = Math.max(1, Math.ceil(total / limit))
+  const hasActiveFilters =
+    search.trim() !== '' || roleFilter !== 'all' || statusFilter !== 'all'
+  const listState = resolveUserListState({
+    rowCount: users.length,
+    isLoading,
+    hasError: listError !== null,
+    hasActiveFilters,
+  })
+
+  const renderBody = () => {
+    if (listState === 'loading') {
+      return <AdminTableState colSpan={6} title="Memuat data pengguna..." />
+    }
+    if (listState === 'error') {
+      return (
+        <AdminTableState
+          colSpan={6}
+          role="alert"
+          testId="admin-users-error"
+          title="Gagal memuat daftar pengguna."
+          description="Periksa koneksi, lalu coba lagi."
+          action={
+            <AdminButton
+              variant="secondary"
+              size="sm"
+              data-testid="admin-users-retry"
+              onClick={() =>
+                void fetchUsers(page, search, roleFilter, statusFilter)
+              }
+            >
+              Coba lagi
+            </AdminButton>
+          }
+        />
+      )
+    }
+    if (listState === 'no-match') {
+      return (
+        <AdminTableState
+          colSpan={6}
+          title="Tidak ada pengguna yang cocok"
+          description="Coba kata kunci lain atau hapus filter."
+          action={
+            <AdminButton
+              variant="secondary"
+              size="sm"
+              data-testid="admin-users-reset-filters"
+              onClick={handleResetFilters}
+            >
+              Hapus filter
+            </AdminButton>
+          }
+        />
+      )
+    }
+    if (listState === 'empty') {
+      return <AdminTableState colSpan={6} title="Belum ada pengguna" />
+    }
+    return users.map((user) => {
+      const isSelfOrPrimary = isProtectedAdmin(user)
+      const displayName = user.name || 'Tanpa Nama'
+      return (
+        <TableRow key={user.id}>
+          <TableCell>
+            <div className="flex items-center gap-3">
+              <UserAvatar
+                user={{
+                  name: user.name || user.email,
+                  image: user.image,
+                }}
+                className="h-8 w-8 text-[11px]"
+              />
+              <div className="min-w-0">
+                <p className="truncate font-medium text-admin-text">
+                  {displayName}
+                </p>
+                <p className="truncate text-[12px] text-admin-muted">
+                  {user.email}
+                </p>
+              </div>
+            </div>
+          </TableCell>
+          <TableCell className="whitespace-nowrap">
+            <StatusText tone="default">{formatUserRole(user.role)}</StatusText>
+          </TableCell>
+          <TableCell className="whitespace-nowrap">
+            <StatusText tone={user.banned ? 'danger' : 'neutral'}>
+              {formatUserBlocked(user.banned)}
+            </StatusText>
+          </TableCell>
+          <TableCell className="text-right whitespace-nowrap tabular-nums text-admin-text">
+            {formatAdminNumber(user.credits ?? 0)}
+          </TableCell>
+          <TableCell className="whitespace-nowrap text-[12px] text-admin-muted">
+            {formatAdminDate(user.createdAt)}
+          </TableCell>
+          <TableCell className="w-12 text-right">
+            <AdminRowMenu
+              label={`Aksi untuk ${displayName}`}
+              testId={`user-actions-${user.id}`}
+              disabled={isSelfOrPrimary}
+              title={
+                isSelfOrPrimary
+                  ? 'Akun sendiri dan admin utama tidak dapat diblokir atau dihapus.'
+                  : undefined
+              }
+            >
+              {user.banned ? (
+                <AdminRowMenuItem
+                  data-testid={`unban-user-btn-${user.id}`}
+                  onSelect={() => setUnbanTargetUser(user)}
+                >
+                  Buka blokir
+                </AdminRowMenuItem>
+              ) : (
+                <AdminRowMenuItem
+                  data-testid={`ban-user-btn-${user.id}`}
+                  onSelect={() => setBanTargetUser(user)}
+                >
+                  Blokir akun
+                </AdminRowMenuItem>
+              )}
+              <AdminRowMenuSeparator />
+              <AdminRowMenuItem
+                destructive
+                data-testid={`delete-user-btn-${user.id}`}
+                onSelect={() => setDeleteTargetUser(user)}
+              >
+                Hapus pengguna
+              </AdminRowMenuItem>
+            </AdminRowMenu>
+          </TableCell>
+        </TableRow>
+      )
+    })
+  }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-[22px] font-bold tracking-tight text-ink">
-          Manajemen Pengguna
-        </h1>
-        <p className="mt-1 text-[13px] text-stone">
-          Kelola hak akses pengguna, periksa riwayat akun, dan terapkan
-          pemblokiran jika diperlukan.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <AdminPageHeader title="Pengguna" />
 
       {actionError && (
-        <div className="flex items-center gap-2 rounded-lg border border-coral/20 bg-danger-soft p-3 text-[13px] text-coral">
-          <HugeiconsIcon icon={Alert01Icon} size={16} strokeWidth={1.75} />
-          <span>{actionError}</span>
-        </div>
+        <AdminNotice tone="error" role="alert">
+          {actionError}
+        </AdminNotice>
       )}
 
-      {/* Filter and Search Controls */}
-      <div className="flex flex-col gap-3 rounded-lg border border-hairline bg-pure-white p-4 shadow-xs md:flex-row md:items-center md:justify-between">
-        <form onSubmit={handleSearchSubmit} className="relative flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={16}
-            strokeWidth={1.75}
-            className="absolute top-1/2 left-3 -translate-y-1/2 text-stone"
-          />
-          <input
-            type="text"
+      <AdminToolbar>
+        <form onSubmit={handleSearchSubmit} className="min-w-0 md:flex-1">
+          <AdminSearchField
             data-testid="admin-users-search"
+            aria-label="Cari pengguna"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama atau email pengguna..."
-            className="h-9 w-full rounded-md border border-hairline bg-paper pr-3 pl-9 text-[13px] text-ink transition-colors placeholder:text-stone focus:border-hairline-strong focus:bg-pure-white focus:outline-none focus:ring-1 focus:ring-ink/20"
+            placeholder="Cari nama atau email..."
           />
         </form>
+        <AdminToolbarGroup>
+          <AdminSelect
+            aria-label="Filter peran"
+            data-testid="admin-users-role-filter"
+            value={roleFilter}
+            onChange={(e) => handleRoleChange(e.target.value as RoleFilter)}
+          >
+            <option value="all">Semua peran</option>
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+          </AdminSelect>
+          <AdminSelect
+            aria-label="Filter status"
+            data-testid="admin-users-status-filter"
+            value={statusFilter}
+            onChange={(e) => handleStatusChange(e.target.value as StatusFilter)}
+          >
+            <option value="all">Semua status</option>
+            <option value="active">Aktif</option>
+            <option value="banned">Diblokir</option>
+          </AdminSelect>
+        </AdminToolbarGroup>
+      </AdminToolbar>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="admin-users-role-filter"
-              className="text-[12px] text-stone"
-            >
-              Peran:
-            </label>
-            <NativeSelect
-              id="admin-users-role-filter"
-              data-testid="admin-users-role-filter"
-              value={roleFilter}
-              onChange={(e) =>
-                handleRoleChange(e.target.value as 'all' | 'admin' | 'user')
-              }
-            >
-              <NativeSelectOption value="all">Semua peran</NativeSelectOption>
-              <NativeSelectOption value="user">User</NativeSelectOption>
-              <NativeSelectOption value="admin">Admin</NativeSelectOption>
-            </NativeSelect>
-          </div>
+      <div
+        aria-busy={isLoading}
+        className="overflow-hidden rounded-lg border border-admin-border"
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Pengguna</TableHead>
+              <TableHead>Peran</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Saldo kredit</TableHead>
+              <TableHead>Bergabung</TableHead>
+              <TableHead className="w-12 text-right">
+                <span className="sr-only">Aksi</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>{renderBody()}</TableBody>
+        </Table>
 
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="admin-users-status-filter"
-              className="text-[12px] text-stone"
-            >
-              Status:
-            </label>
-            <NativeSelect
-              id="admin-users-status-filter"
-              data-testid="admin-users-status-filter"
-              value={statusFilter}
-              onChange={(e) =>
-                handleStatusChange(
-                  e.target.value as 'all' | 'active' | 'banned',
-                )
-              }
-            >
-              <NativeSelectOption value="all">Semua status</NativeSelectOption>
-              <NativeSelectOption value="active">Aktif</NativeSelectOption>
-              <NativeSelectOption value="banned">Diblokir</NativeSelectOption>
-            </NativeSelect>
-          </div>
-        </div>
-      </div>
+        {listError && listState === 'rows' ? (
+          <AdminNotice
+            tone="error"
+            role="alert"
+            action={
+              <AdminButton
+                variant="ghost"
+                size="sm"
+                data-testid="admin-users-retry"
+                onClick={() =>
+                  void fetchUsers(page, search, roleFilter, statusFilter)
+                }
+              >
+                Coba lagi
+              </AdminButton>
+            }
+          >
+            {listError}
+          </AdminNotice>
+        ) : null}
 
-      {/* Users Table */}
-      <div className="overflow-hidden rounded-lg border border-hairline bg-pure-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[13px]">
-            <thead className="border-b border-hairline bg-paper text-[11px] font-semibold tracking-wider text-stone uppercase">
-              <tr>
-                <th className="px-4 py-3">Pengguna</th>
-                <th className="px-4 py-3">Peran</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Saldo Kredit</th>
-                <th className="px-4 py-3">Bergabung</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {users.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-stone">
-                    {isLoading
-                      ? 'Memuat data pengguna...'
-                      : 'Tidak ada pengguna yang cocok dengan kriteria.'}
-                  </td>
-                </tr>
-              ) : (
-                users.map((user) => {
-                  const isSelfOrPrimary = isProtectedAdmin(user)
-                  return (
-                    <tr
-                      key={user.id}
-                      className="transition-colors hover:bg-paper/40"
-                    >
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <UserAvatar
-                            user={{
-                              name: user.name || user.email,
-                              image: user.image,
-                            }}
-                            className="h-8 w-8 text-[11px]"
-                          />
-                          <div className="min-w-0">
-                            <p className="font-medium text-ink truncate">
-                              {user.name || 'Tanpa Nama'}
-                            </p>
-                            <p className="text-[12px] text-stone truncate">
-                              {user.email}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusText>{formatUserRole(user.role)}</StatusText>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusText tone={user.banned ? 'danger' : 'neutral'}>
-                          {formatUserBlocked(user.banned)}
-                        </StatusText>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-medium text-ink">
-                        {user.credits ?? 0}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-stone text-[12px]">
-                        {formatDate(user.createdAt)}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {user.banned ? (
-                            <button
-                              type="button"
-                              data-testid={`unban-user-btn-${user.id}`}
-                              onClick={() => setUnbanTargetUser(user)}
-                              className="rounded-md border border-hairline bg-pure-white px-2.5 py-1 text-[12px] font-medium text-ink transition-colors hover:bg-stone/10"
-                            >
-                              Buka Blokir
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              data-testid={`ban-user-btn-${user.id}`}
-                              disabled={isSelfOrPrimary}
-                              onClick={() => {
-                                if (!isSelfOrPrimary) {
-                                  setBanTargetUser(user)
-                                }
-                              }}
-                              title={
-                                isSelfOrPrimary
-                                  ? 'Tidak dapat memblokir akun sendiri atau admin utama'
-                                  : 'Blokir akun pengguna ini'
-                              }
-                              className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                                isSelfOrPrimary
-                                  ? 'cursor-not-allowed border border-hairline bg-paper text-stone/50'
-                                  : 'border border-hairline text-coral hover:bg-ink/5'
-                              }`}
-                            >
-                              Blokir
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            data-testid={`delete-user-btn-${user.id}`}
-                            disabled={isSelfOrPrimary}
-                            onClick={() => {
-                              if (!isSelfOrPrimary) {
-                                setDeleteTargetUser(user)
-                              }
-                            }}
-                            title={
-                              isSelfOrPrimary
-                                ? 'Tidak dapat menghapus akun sendiri atau admin utama'
-                                : 'Hapus akun pengguna ini'
-                            }
-                            className={`rounded-md p-1 transition-colors ${
-                              isSelfOrPrimary
-                                ? 'cursor-not-allowed text-stone/30'
-                                : 'text-stone hover:bg-danger-soft hover:text-coral'
-                            }`}
-                            aria-label={`Hapus ${user.name ?? user.email}`}
-                          >
-                            <HugeiconsIcon
-                              icon={Delete02Icon}
-                              size={15}
-                              strokeWidth={1.75}
-                            />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="border-t border-hairline bg-paper">
+        <div className="border-t border-admin-border">
           <TablePagination
             ariaLabel="Navigasi pengguna"
             page={page}
@@ -485,7 +504,6 @@ export function AdminUsersView({
         </div>
       </div>
 
-      {/* Ban Dialog */}
       <Dialog
         open={banTargetUser !== null}
         onOpenChange={(open) => {
@@ -496,78 +514,50 @@ export function AdminUsersView({
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <AdminDialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Blokir Akun Pengguna
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
-              Tindakan ini akan mencabut akses akun untuk masuk dan menggunakan
-              layanan Zona.ai.
-            </DialogDescription>
+            <AdminDialogTitle>Blokir akun pengguna</AdminDialogTitle>
+            <AdminDialogDescription>
+              Pengguna tidak dapat masuk atau menggunakan Zona.ai selama
+              diblokir.
+            </AdminDialogDescription>
           </DialogHeader>
 
           {banTargetUser && (
-            <div className="space-y-4 py-2 text-[13px]">
-              <div className="rounded-md border border-hairline bg-paper p-3">
-                <p className="font-semibold text-ink">
-                  {banTargetUser.name || 'Tanpa Nama'}
-                </p>
-                <p className="text-[12px] text-stone">{banTargetUser.email}</p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="ban-reason-input"
-                  className="block text-[12px] font-medium text-ink"
-                >
-                  Alasan Pemblokiran
-                </label>
-                <textarea
+            <div className="space-y-4 text-[13px]">
+              <UserSummary user={banTargetUser} />
+              <AdminField label="Alasan pemblokiran" htmlFor="ban-reason-input">
+                <AdminTextarea
                   id="ban-reason-input"
                   value={banReason}
                   onChange={(e) => setBanReason(e.target.value)}
-                  placeholder="Misal: Pelanggaran ketentuan penggunaan..."
+                  placeholder="Misal: Pelanggaran ketentuan penggunaan"
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-hairline bg-pure-white p-2.5 text-[13px] text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="ban-expires-input"
-                  className="block text-[12px] font-medium text-ink"
-                >
-                  Batas Waktu (Opsional)
-                </label>
-                <input
+              </AdminField>
+              <AdminField
+                label="Batas waktu (opsional)"
+                htmlFor="ban-expires-input"
+                hint="Kosongkan jika pemblokiran bersifat permanen."
+              >
+                <AdminInput
                   id="ban-expires-input"
                   type="datetime-local"
                   value={banExpires}
                   onChange={(e) => setBanExpires(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-hairline bg-pure-white p-2 text-[13px] text-ink focus:border-hairline-strong focus:outline-none"
                 />
-                <span className="mt-1 block text-[11px] text-stone">
-                  Kosongkan jika pemblokiran bersifat permanen.
-                </span>
-              </div>
+              </AdminField>
             </div>
           )}
 
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-stone/5"
-              >
-                Batal
-              </button>
+              <AdminButton variant="secondary">Batal</AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="danger"
               disabled={isSubmittingBan}
               onClick={handleBanConfirm}
-              className="flex items-center gap-1.5 rounded-md bg-coral px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {isSubmittingBan && (
                 <HugeiconsIcon
@@ -576,52 +566,36 @@ export function AdminUsersView({
                   className="animate-spin"
                 />
               )}
-              <span>Konfirmasi Blokir</span>
-            </button>
+              <span>Blokir akun</span>
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
 
-      {/* Unban Dialog */}
       <Dialog
         open={unbanTargetUser !== null}
         onOpenChange={(open) => {
           if (!open) setUnbanTargetUser(null)
         }}
       >
-        <DialogContent className="max-w-md">
+        <AdminDialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Buka Blokir Pengguna
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
-              Apakah Anda yakin ingin memulihkan akses akun ini?
-            </DialogDescription>
+            <AdminDialogTitle>Buka blokir pengguna</AdminDialogTitle>
+            <AdminDialogDescription>
+              Pengguna dapat kembali masuk dan menggunakan Zona.ai.
+            </AdminDialogDescription>
           </DialogHeader>
 
-          {unbanTargetUser && (
-            <div className="rounded-md border border-hairline bg-paper p-3 text-[13px]">
-              <p className="font-semibold text-ink">
-                {unbanTargetUser.name || 'Tanpa Nama'}
-              </p>
-              <p className="text-[12px] text-stone">{unbanTargetUser.email}</p>
-            </div>
-          )}
+          {unbanTargetUser && <UserSummary user={unbanTargetUser} />}
 
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-stone/5"
-              >
-                Batal
-              </button>
+              <AdminButton variant="secondary">Batal</AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="primary"
               disabled={isSubmittingUnban}
               onClick={handleUnbanConfirm}
-              className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {isSubmittingUnban && (
                 <HugeiconsIcon
@@ -630,61 +604,49 @@ export function AdminUsersView({
                   className="animate-spin"
                 />
               )}
-              <span>Buka Blokir</span>
-            </button>
+              <span>Buka blokir</span>
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
 
-      {/* Delete User Dialog */}
       <Dialog
         open={deleteTargetUser !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteTargetUser(null)
         }}
       >
-        <DialogContent
+        <AdminDialogContent
           data-testid="admin-delete-user-modal"
-          className="max-w-md bg-pure-white"
+          className="max-w-md"
         >
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-coral">
-              Hapus Pengguna Permanen
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
-              Apakah Anda yakin ingin menghapus akun ini secara permanen?
-            </DialogDescription>
+            <AdminDialogTitle>Hapus pengguna permanen</AdminDialogTitle>
+            <AdminDialogDescription>
+              Akun ini akan dihapus dari Zona.ai. Tindakan ini tidak dapat
+              dibatalkan.
+            </AdminDialogDescription>
           </DialogHeader>
 
           {deleteTargetUser && (
-            <div className="rounded-md border border-coral/20 bg-danger-soft p-3 text-[13px]">
-              <p className="font-semibold text-ink">
-                {deleteTargetUser.name || 'Tanpa Nama'}
-              </p>
-              <p className="text-[12px] text-stone">{deleteTargetUser.email}</p>
-              <p className="mt-2 text-[11px] text-coral">
-                Peringatan: Seluruh riwayat percakapan, sesi, dan data akun akan
-                dihapus permanen dari basis data. Tindakan ini tidak dapat
-                dibatalkan.
+            <div className="space-y-2">
+              <UserSummary user={deleteTargetUser} />
+              <p className="text-[12px] text-coral">
+                Seluruh riwayat percakapan, sesi, dan data akun akan dihapus
+                permanen dari basis data.
               </p>
             </div>
           )}
 
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-stone/5"
-              >
-                Batal
-              </button>
+              <AdminButton variant="secondary">Batal</AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="danger"
               data-testid="confirm-delete-user-btn"
               disabled={isSubmittingDelete}
               onClick={handleDeleteConfirm}
-              className="flex items-center gap-1.5 rounded-md bg-coral px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {isSubmittingDelete && (
                 <HugeiconsIcon
@@ -693,11 +655,20 @@ export function AdminUsersView({
                   className="animate-spin"
                 />
               )}
-              <span>Hapus Pengguna</span>
-            </button>
+              <span>Hapus pengguna</span>
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+function UserSummary({ user }: { user: AdminUserItem }) {
+  return (
+    <div className="rounded-md border border-admin-border bg-admin-sidebar p-3">
+      <p className="font-medium text-admin-text">{user.name || 'Tanpa Nama'}</p>
+      <p className="text-[12px] text-admin-muted">{user.email}</p>
     </div>
   )
 }
