@@ -53,7 +53,10 @@ import {
 } from '@/lib/chat/compare-card-width'
 import { isCompareSelectionValid } from '@/lib/chat/compare-selection'
 import {
+  applyPendingResponseRatings,
+  applyResponseRatingToMessages,
   conversationMessagesQueryKey,
+  findResponseRating,
   getConversationViewState,
   hasActiveGeneration,
   reconcileConversationMessages,
@@ -65,6 +68,14 @@ import {
   type PendingMessage,
   takePendingMessageForConversation,
 } from '@/lib/chat/guest-draft'
+import {
+  isSameResponseRating,
+  type ResponseRatingState,
+} from '@/lib/chat/response-rating'
+import {
+  createResponseRatingSync,
+  type ResponseRatingSync,
+} from '@/lib/chat/response-rating-sync'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { artifactKindForSkill, buildArtifactAck } from '@/lib/chat/skills'
 import { getDefaultModelPreference } from '@/lib/models/preference'
@@ -89,6 +100,7 @@ import {
 } from '@/server/functions/conversations'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getMessages } from '@/server/functions/messages'
+import { setResponseRatingFn } from '@/server/functions/response-rating'
 import { getCurrentSession } from '@/server/functions/session'
 import type { RouterContext } from '../__root'
 
@@ -178,6 +190,37 @@ function ChatThread() {
   const activeConversationRef = useRef(conversationId)
   const forceMessageRefreshRef = useRef(false)
   const messageQueryKey = conversationMessagesQueryKey(conversationId, user.id)
+  const [responseRatingNotice, setResponseRatingNotice] = useState<
+    string | null
+  >(null)
+  const [responseRatingSync] = useState<ResponseRatingSync>(() =>
+    createResponseRatingSync({
+      send: async (generationRunId, state) => {
+        const saved = await setResponseRatingFn({
+          data: {
+            generationRunId,
+            rating: state.rating,
+            reason: state.reason,
+          },
+        })
+        return { rating: saved.rating, reason: saved.reason }
+      },
+      apply: (generationRunId, state) => {
+        queryClient.setQueryData<ChatMessage[]>(messageQueryKey, (current) =>
+          applyResponseRatingToMessages(current ?? [], generationRunId, state),
+        )
+      },
+      onFailure: () => {
+        setResponseRatingNotice('Penilaian belum tersimpan. Coba lagi.')
+        void queryClient.invalidateQueries({ queryKey: messageQueryKey })
+      },
+    }),
+  )
+  useEffect(() => {
+    if (!responseRatingNotice) return
+    const timer = setTimeout(() => setResponseRatingNotice(null), 4000)
+    return () => clearTimeout(timer)
+  }, [responseRatingNotice])
   const messagesQuery = useQuery<ChatMessage[]>({
     queryKey: messageQueryKey,
     queryFn: async () => {
@@ -202,9 +245,10 @@ function ChatThread() {
         return []
       }
       const current = queryClient.getQueryData<ChatMessage[]>(messageQueryKey)
-      return current
-        ? reconcileConversationMessages(hydrated, current)
-        : hydrated
+      return applyPendingResponseRatings(
+        current ? reconcileConversationMessages(hydrated, current) : hydrated,
+        responseRatingSync.pendingStates(),
+      )
     },
     initialData: () =>
       queryClient.getQueryData<ChatMessage[]>(messageQueryKey) ??
@@ -223,6 +267,17 @@ function ChatThread() {
     queryClient.setQueryData<ChatMessage[]>(messageQueryKey, (current) =>
       typeof update === 'function' ? update(current ?? []) : update,
     )
+  }
+  const handleRateResponse = (
+    generationRunId: string,
+    next: ResponseRatingState,
+  ) => {
+    const current = findResponseRating(
+      queryClient.getQueryData<ChatMessage[]>(messageQueryKey),
+      generationRunId,
+    )
+    if (isSameResponseRating(current, next)) return
+    responseRatingSync.request(generationRunId, next, current)
   }
   const [artifactWorkspace, setArtifactWorkspace] = useState(() =>
     createInitialArtifactWorkspace(),
@@ -2258,6 +2313,7 @@ function ChatThread() {
                   <MessageList
                     messages={messages}
                     onRetryGeneration={handleRetry}
+                    onRateResponse={handleRateResponse}
                     onStopGeneration={handleStopPerModel}
                     onRetryArtifact={handleRetryArtifact}
                     onOpenArtifact={handleOpenArtifact}
@@ -2281,6 +2337,15 @@ function ChatThread() {
                       : 'max-w-[860px]'
                   }`}
                 >
+                  {responseRatingNotice && (
+                    <p
+                      role="status"
+                      data-testid="response-rating-notice"
+                      className="mb-2 text-center text-[12px] text-stone"
+                    >
+                      {responseRatingNotice}
+                    </p>
+                  )}
                   <Composer
                     onSend={handleSend}
                     onSendCompare={handleSendCompare}

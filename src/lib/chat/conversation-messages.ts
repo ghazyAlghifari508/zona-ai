@@ -163,3 +163,21 @@ export function findResponseRating(
   }
   return NEUTRAL_RESPONSE_RATING
 }
+
+export function applyPendingResponseRatings(
+  messages: ChatMessage[],
+  pending: ReadonlyArray<{
+    generationRunId: string
+    state: ResponseRatingState
+  }>,
+): ChatMessage[] {
+  return pending.reduce(
+    (current, rating) =>
+      applyResponseRatingToMessages(
+        current,
+        rating.generationRunId,
+        rating.state,
+      ),
+    messages,
+  )
+}
