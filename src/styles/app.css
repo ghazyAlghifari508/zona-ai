@@ -113,6 +113,11 @@
   --admin-accent: #6babf2;
 }
 
+.admin-theme select option {
+  background-color: var(--admin-surface);
+  color: var(--admin-text);
+}
+
 @theme inline {
   /* Colors — Notion style (DESIGN.md) */
   --color-notion-blue: var(--notion-blue);
