@@ -23,7 +23,10 @@ import {
   COMPARE_GUTTER_CLASS,
   COMPARE_MAX_WIDTH_CLASS,
 } from '@/lib/chat/compare-card-width'
-import type { ResponseRatingState } from '@/lib/chat/response-rating'
+import {
+  NEUTRAL_RESPONSE_RATING,
+  type ResponseRatingState,
+} from '@/lib/chat/response-rating'
 import type { ArtifactKind } from '@/lib/chat/skills'
 import { getModelProviderName } from '@/lib/models/filter'
 import { ArtifactMentionTokens } from '../artifacts/ArtifactMentionTokens'
@@ -35,6 +38,7 @@ import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
+import { ResponseRatingControls } from './ResponseRatingControls'
 import { TypingDots } from './TypingDots'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
@@ -142,6 +146,7 @@ export function MessageList(props: ComponentProps<typeof MessageListView>) {
 function MessageListView({
   messages,
   onRetryGeneration,
+  onRateResponse,
   onStopGeneration,
   onRetryArtifact,
   onOpenArtifact,
@@ -151,6 +156,7 @@ function MessageListView({
 }: {
   messages: ChatMessage[]
   onRetryGeneration?: (generationId: string) => void
+  onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
   onStopGeneration?: (generationId: string) => void
   onRetryArtifact?: (generationId: string) => void
   onOpenArtifact?: (
@@ -251,6 +257,7 @@ function MessageListView({
                 >
                   <MessageItem
                     message={message}
+                    onRateResponse={onRateResponse}
                     catalog={catalog}
                     onRetryGeneration={onRetryGeneration}
                     onStopGeneration={onStopGeneration}
@@ -269,6 +276,7 @@ function MessageListView({
               <MessageItem
                 key={message.id}
                 message={message}
+                onRateResponse={onRateResponse}
                 catalog={catalog}
                 onRetryGeneration={onRetryGeneration}
                 onStopGeneration={onStopGeneration}
@@ -288,6 +296,7 @@ function MessageListView({
 const MessageItem = memo(function MessageItem({
   message,
   catalog,
+  onRateResponse,
   onRetryGeneration,
   onStopGeneration,
   onRetryArtifact,
@@ -297,6 +306,7 @@ const MessageItem = memo(function MessageItem({
 }: {
   message: ChatMessage
   catalog: ReturnType<typeof useModelCatalog>
+  onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
   onRetryGeneration?: (generationId: string) => void
   onStopGeneration?: (generationId: string) => void
   onRetryArtifact?: (generationId: string) => void
@@ -375,6 +385,7 @@ const MessageItem = memo(function MessageItem({
     )
   }
 
+  const responseRatingRunId = message.generationRunId
   const providerName = getModelProviderName(entry, message.modelId)
   const hasVisibleContent = Boolean(
     message.content && message.content.trim().length > 0,
@@ -481,6 +492,19 @@ const MessageItem = memo(function MessageItem({
                 label
                 testId={`copy-${message.id}`}
               />
+              {onRateResponse &&
+                responseRatingRunId &&
+                !message.errorCode &&
+                !message.artifactStatus && (
+                  <ResponseRatingControls
+                    testId={`response-rating-${responseRatingRunId}`}
+                    state={message.responseRating ?? NEUTRAL_RESPONSE_RATING}
+                    onChange={(next) =>
+                      onRateResponse(responseRatingRunId, next)
+                    }
+                    className="h-8 w-8"
+                  />
+                )}
             </div>
           )}
         </div>
