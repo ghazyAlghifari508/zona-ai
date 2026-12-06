@@ -2,7 +2,14 @@ import { Toggle } from '@base-ui-components/react/toggle'
 import { Tooltip } from '@base-ui-components/react/tooltip'
 import { ThumbsDownIcon, ThumbsUpIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { createContext, type ReactNode, useContext, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useRef,
+  useState,
+} from 'react'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import {
   DISLIKE_REASON_LABELS,
@@ -46,6 +53,7 @@ export function ResponseRatingControls({
   className,
 }: Props) {
   const [reasonMenuOpen, setReasonMenuOpen] = useState(false)
+  const dislikeButtonRef = useRef<HTMLButtonElement>(null)
   const pendingRatingIds = useContext(ResponseRatingPendingContext)
   const isSaving = pendingRatingIds.has(generationRunId)
   const isLiked = state.rating === 'like'
@@ -79,6 +87,7 @@ export function ResponseRatingControls({
               pressed={isDisliked}
               pending={isSaving}
               icon={ThumbsDownIcon}
+              buttonRef={dislikeButtonRef}
               className={className}
               onPressedChange={() => {
                 const next = getNextResponseRating(state, 'dislike')
@@ -91,6 +100,10 @@ export function ResponseRatingControls({
         <PopoverContent
           align="end"
           sideOffset={6}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            dislikeButtonRef.current?.focus()
+          }}
           className="w-52 p-2"
           data-testid={`${testId}-reasons`}
         >
@@ -127,6 +140,7 @@ function RatingToggle({
   pending,
   icon,
   className,
+  buttonRef,
   onPressedChange,
 }: {
   testId: string
@@ -136,6 +150,7 @@ function RatingToggle({
   pending: boolean
   icon: typeof ThumbsUpIcon
   className?: string
+  buttonRef?: Ref<HTMLButtonElement>
   onPressedChange: () => void
 }) {
   return (
@@ -147,6 +162,7 @@ function RatingToggle({
             onPressedChange={onPressedChange}
             aria-label={label}
             aria-busy={pending || undefined}
+            ref={buttonRef}
             data-testid={testId}
             className={cn(
               'inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-stone transition-colors hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue data-[pressed]:bg-ink/5 data-[pressed]:text-ink',
