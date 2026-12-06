@@ -1,14 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { requireAdminSession } from '../../src/lib/auth/admin-guard'
-import { listAuditLogsFn } from '../../src/server/functions/admin-audit'
-import type { AdminDashboardMetrics } from '../../src/server/core/admin-dashboard'
-import { getAdminDashboardMetricsFn } from '../../src/server/functions/admin-dashboard'
-import type { ListAuditLogsResponse } from '../../src/server/core/admin-audit'
 import { AppError } from '../../src/lib/utils/errors'
+import type { ListAuditLogsResponse } from '../../src/server/core/admin-audit'
+import type { AdminDashboardMetrics } from '../../src/server/core/admin-dashboard'
+import { listAuditLogsFn } from '../../src/server/functions/admin-audit'
+import { getAdminDashboardMetricsFn } from '../../src/server/functions/admin-dashboard'
 
 vi.mock('../../src/lib/auth/admin-guard', () => ({
   requireAdminSession: vi.fn(),
@@ -70,12 +76,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
       activeOptions?: unknown
       activeProps?: unknown
       inactiveProps?: unknown
-    }) =>
-      React.createElement(
-        'a',
-        { href: to, onClick, ...props },
-        children,
-      ),
+    }) => React.createElement('a', { href: to, onClick, ...props }, children),
     Outlet: () =>
       React.createElement(
         'div',
@@ -249,7 +250,11 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(
           AdminShell,
           null,
-          React.createElement('div', { 'data-testid': 'test-child' }, 'Child Content'),
+          React.createElement(
+            'div',
+            { 'data-testid': 'test-child' },
+            'Child Content',
+          ),
         ),
       )
 
@@ -374,6 +379,7 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(AdminDashboardOverview, {
           data: mockData,
           initialAudit: auditPage(1),
+          catalogModelCount: 18,
         }),
       )
 
@@ -399,6 +405,7 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(AdminDashboardOverview, {
           data: mockData,
           initialAudit: auditPage(1),
+          catalogModelCount: 18,
         }),
       )
 
@@ -425,17 +432,18 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(AdminDashboardOverview, {
           data: mockData,
           initialAudit: auditPage(1),
+          catalogModelCount: 18,
         }),
       )
 
       fireEvent.click(screen.getByTestId('admin-chart-filter-14d'))
-      expect(screen.getByText(/Total Periode \(14 Hari\)/)).toBeDefined()
+      expect(screen.getByText(/Total 14 hari/)).toBeDefined()
 
       fireEvent.click(screen.getByRole('button', { name: 'Berikutnya' }))
       await waitFor(() => {
         expect(screen.getByTestId('admin-activity-row-log-2-1')).toBeDefined()
       })
-      expect(screen.getByText(/Total Periode \(14 Hari\)/)).toBeDefined()
+      expect(screen.getByText(/Total 14 hari/)).toBeDefined()
       expect(screen.getByTestId('admin-metric-total-users')).toBeDefined()
       expect(vi.mocked(getAdminDashboardMetricsFn)).not.toHaveBeenCalled()
     })
@@ -449,6 +457,7 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(AdminDashboardOverview, {
           data: mockData,
           initialAudit: auditPage(1),
+          catalogModelCount: 18,
         }),
       )
       vi.mocked(listAuditLogsFn).mockReturnValueOnce(gate.promise)
