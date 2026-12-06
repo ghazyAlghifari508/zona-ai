@@ -5,18 +5,19 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import type {
+  AdminModelListItem,
+  AdminModelListResponse,
+} from '../../src/lib/admin/model-list-contract'
 import {
   AdminModelsView,
   type ModelCatalogItem,
   type ModelSettingItem,
 } from '../../src/routes/admin/models'
-import type {
-  AdminModelListItem,
-  AdminModelListResponse,
-} from '../../src/lib/admin/model-list-contract'
 import { getAdminModelsFn } from '../../src/server/functions/admin-models'
 
 const discover = vi.fn()
@@ -79,7 +80,7 @@ function toListItem(model: ModelCatalogItem): AdminModelListItem {
     creditTier: 'balanced',
     capabilities: {
       text: true,
-      vision: false,
+      vision: model.visionStatus === 'supported',
       files: false,
       tools: false,
       reasoning: false,
@@ -88,7 +89,7 @@ function toListItem(model: ModelCatalogItem): AdminModelListItem {
     searchAliases: [],
     aliasIds: [],
     evaluationStatus: model.evaluationStatus ?? 'pending',
-    visionStatus: 'unverified',
+    visionStatus: model.visionStatus ?? 'unverified',
     isDefault: false,
     isActive: true,
     status: model.status ?? 'active',
@@ -125,7 +126,9 @@ function makeResponse(
 
 const callSchema = z.object({ data: z.record(z.string(), z.unknown()) })
 
-function calledData(mock: { mock: { calls: unknown[][] } }): Record<string, unknown> {
+function calledData(mock: {
+  mock: { calls: unknown[][] }
+}): Record<string, unknown> {
   return callSchema.parse(mock.mock.calls[0]?.[0]).data
 }
 
@@ -136,10 +139,7 @@ function renderView(response = makeResponse()) {
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <AdminModelsView
-        initialData={response}
-        initialSettings={settings}
-      />
+      <AdminModelsView initialData={response} initialSettings={settings} />
     </QueryClientProvider>,
   )
 }
@@ -281,6 +281,20 @@ describe('Admin model management actions', () => {
     expect(calledData(retireModel).modelId).toBe(activeModel.id)
   })
 
+  it('names vision support on the model row', () => {
+    const visionModel: ModelCatalogItem = {
+      ...activeModel,
+      id: 'cx/vision-route',
+      name: 'Vision Route',
+      visionStatus: 'supported',
+    }
+    renderView(makeResponse([visionModel]))
+
+    const row = screen.getByTestId(`model-row-${visionModel.id}`)
+
+    expect(within(row).getByText('Vision')).toBeTruthy()
+  })
+
   it('blocks availability changes for unevaluated models', () => {
     renderView()
     expect(
@@ -415,8 +429,11 @@ describe('Admin model list pagination', () => {
     )
     await waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: 'Berikutnya' }) as HTMLButtonElement)
-          .disabled,
+        (
+          screen.getByRole('button', {
+            name: 'Berikutnya',
+          }) as HTMLButtonElement
+        ).disabled,
       ).toBe(true),
     )
   })
@@ -436,7 +453,9 @@ describe('Admin model list pagination', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Berikutnya' }))
     expect(screen.getByText('Halaman 1 dari 2')).toBeDefined()
     expect(
-      screen.getByTestId(`model-row-${activeModel.id}`).getAttribute('data-page'),
+      screen
+        .getByTestId(`model-row-${activeModel.id}`)
+        .getAttribute('data-page'),
     ).toBe('1')
 
     gate.resolve(
@@ -520,7 +539,11 @@ describe('Admin model list pagination', () => {
       )
     })
     expect(screen.getByTestId(`model-row-${activeModel.id}`)).toBeDefined()
-    expect(screen.getByTestId(`model-row-${activeModel.id}`).getAttribute('data-page')).toBe('1')
+    expect(
+      screen
+        .getByTestId(`model-row-${activeModel.id}`)
+        .getAttribute('data-page'),
+    ).toBe('1')
 
     fireEvent.click(screen.getByTestId('model-list-retry'))
     await waitFor(() => {

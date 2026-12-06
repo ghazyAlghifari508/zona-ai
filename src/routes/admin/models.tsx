@@ -1,11 +1,10 @@
 import {
-  Alert01Icon,
-  CheckmarkCircle02Icon,
+  Add01Icon,
   Delete02Icon,
+  EyeIcon,
   Link01Icon,
   Loading03Icon,
   PencilEdit01Icon,
-  Search01Icon,
   ToggleOffIcon,
   ToggleOnIcon,
 } from '@hugeicons/core-free-icons'
@@ -13,30 +12,51 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AdminButton } from '../../components/admin/AdminButton'
+import {
+  AdminDialogContent,
+  AdminDialogDescription,
+  AdminDialogTitle,
+} from '../../components/admin/AdminDialog'
+import {
+  AdminField,
+  AdminInput,
+  AdminSelect,
+  AdminTextarea,
+} from '../../components/admin/AdminFormControls'
+import { AdminNotice } from '../../components/admin/AdminNotice'
+import { AdminPageHeader } from '../../components/admin/AdminPageHeader'
+import {
+  AdminRowMenu,
+  AdminRowMenuItem,
+  AdminRowMenuSeparator,
+} from '../../components/admin/AdminRowMenu'
+import { AdminTableState } from '../../components/admin/AdminTableState'
+import {
+  AdminSearchField,
+  AdminToolbar,
+  AdminToolbarGroup,
+} from '../../components/admin/AdminToolbar'
 import { TablePagination } from '../../components/admin/TablePagination'
 import { modelCatalogQueryKey } from '../../components/chat/useModelCatalog'
 import {
   Dialog,
   DialogClose,
-  DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogTitle,
 } from '../../components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../../components/ui/dropdown-menu'
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from '../../components/ui/native-select'
+import { NativeSelectOption } from '../../components/ui/native-select'
 import { ProviderIcon } from '../../components/ui/ProviderIcons'
 import { StatusText } from '../../components/ui/StatusText'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../../components/ui/table'
+import { formatAdminNumber } from '../../lib/admin/format'
 import type {
   AdminModelListItem,
   AdminModelListResponse,
@@ -84,6 +104,8 @@ export type EvaluationStatus =
   | 'failed'
   | 'inconclusive'
 
+type VisionStatus = AdminModelListItem['visionStatus']
+
 export interface ModelCatalogItem {
   id: string
   name: string
@@ -92,6 +114,7 @@ export interface ModelCatalogItem {
   cost: number | null
   contextWindow: number | null
   evaluationStatus?: EvaluationStatus
+  visionStatus?: VisionStatus
   status?: 'active' | 'inactive' | 'retired'
   description?: string
   lastCheckedAt?: string | null
@@ -126,6 +149,7 @@ function toModelCatalogItem(entry: AdminModelListItem): ModelCatalogItem {
           : entry.creditCost.max,
     contextWindow: entry.metadata.contextWindow,
     evaluationStatus: entry.evaluationStatus,
+    visionStatus: entry.visionStatus,
     status: entry.status,
     description: entry.description,
     lastCheckedAt: entry.lastCheckedAt,
@@ -156,6 +180,21 @@ function errorMessage(error: unknown, fallback: string): string {
 
 function isEvaluated(status: EvaluationStatus | undefined): boolean {
   return status === undefined || status === 'legacy' || status === 'verified'
+}
+
+function visionLabel(status: VisionStatus | undefined): string {
+  switch (status) {
+    case 'supported':
+      return 'Vision'
+    case 'unsupported':
+      return 'Tanpa vision'
+    case 'inconclusive':
+      return 'Belum pasti'
+    case 'unverified':
+    case 'not-tested':
+    case undefined:
+      return 'Belum diuji'
+  }
 }
 
 function outcomeLabel(outcome: ConnectionProbe['outcome']): string {
@@ -563,77 +602,233 @@ export function AdminModelsView({
     }
   }
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-ink">
-            Model AI
-          </h1>
-          <p className="mt-1 text-[13px] text-stone">
-            Kelola model yang tersedia di Zona.ai.
-          </p>
-        </div>
-        <button
-          type="button"
-          data-testid="add-model-trigger"
-          onClick={() => {
-            resetAddDialog()
-            setAddOpen(true)
-          }}
-          className="h-9 rounded-md bg-accent px-3 text-[13px] font-medium text-white transition-opacity hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
+  const hasActiveFilters =
+    search.trim() !== '' || providerFilter !== 'all' || statusFilter !== 'all'
+
+  const renderRows = () => {
+    if (models.length === 0) {
+      return (
+        <AdminTableState
+          colSpan={7}
+          title="0 model"
+          description="Tidak ada model yang cocok"
+          action={
+            hasActiveFilters ? (
+              <AdminButton variant="secondary" size="sm" onClick={resetFilters}>
+                Hapus filter
+              </AdminButton>
+            ) : undefined
+          }
+        />
+      )
+    }
+
+    return models.map((model) => {
+      const active = isModelActive(model.id)
+      const reason = getModelDisabledReason(model.id)
+      const evaluated = isEvaluated(model.evaluationStatus)
+      return (
+        <TableRow
+          key={model.id}
+          data-testid={`model-row-${model.id}`}
+          data-page={pagination.page}
         >
-          + Tambah model
-        </button>
-      </div>
+          <TableCell>
+            <div className="flex items-center gap-2.5">
+              <ProviderIcon
+                provider={model.provider || model.vendor || ''}
+                size={20}
+              />
+              <div className="min-w-0">
+                <p
+                  className="truncate font-medium text-admin-text"
+                  title={model.name}
+                >
+                  {model.name}
+                </p>
+                <p
+                  className="truncate font-mono text-[11px] text-admin-muted"
+                  title={model.id}
+                >
+                  {model.id}
+                </p>
+              </div>
+            </div>
+          </TableCell>
+          <TableCell className="whitespace-nowrap">
+            <StatusText tone="default">
+              {model.vendor || model.provider}
+            </StatusText>
+          </TableCell>
+          <TableCell className="text-right whitespace-nowrap tabular-nums text-admin-text">
+            {model.cost === null ? '—' : formatAdminNumber(model.cost)}
+          </TableCell>
+          <TableCell className="whitespace-nowrap text-admin-muted">
+            {formatContextWindowTokens(model.contextWindow)}
+          </TableCell>
+          <TableCell className="whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 text-[13px] text-admin-text">
+              {model.visionStatus === 'supported' ? (
+                <HugeiconsIcon
+                  icon={EyeIcon}
+                  size={14}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ) : null}
+              <span
+                className={
+                  model.visionStatus === 'supported'
+                    ? 'text-admin-text'
+                    : 'text-admin-muted'
+                }
+              >
+                {visionLabel(model.visionStatus)}
+              </span>
+            </span>
+          </TableCell>
+          <TableCell>
+            {!evaluated ? (
+              <span data-testid={`model-evaluation-${model.id}`}>
+                <StatusText>Belum dievaluasi</StatusText>
+              </span>
+            ) : active ? (
+              <StatusText tone="success">Aktif</StatusText>
+            ) : (
+              <div className="flex flex-col gap-0.5">
+                <StatusText tone="danger">Nonaktif</StatusText>
+                {reason && (
+                  <span
+                    className="max-w-[240px] text-[12px] leading-snug break-words text-admin-muted"
+                    title={reason}
+                  >
+                    {reason}
+                  </span>
+                )}
+              </div>
+            )}
+          </TableCell>
+          <TableCell className="w-12 text-right">
+            {model.id === RESERVED_MODEL_ID ? null : (
+              <AdminRowMenu
+                label={`Aksi untuk ${model.name}`}
+                testId={`model-actions-${model.id}`}
+                disabled={isSubmitting}
+              >
+                {evaluated && (
+                  <>
+                    <AdminRowMenuItem
+                      data-testid={`model-toggle-${model.id}`}
+                      onSelect={() => {
+                        if (active) {
+                          setTargetModelToDisable(model)
+                        } else {
+                          void handleUpdateStatus(model.id, true, null)
+                        }
+                      }}
+                    >
+                      <HugeiconsIcon
+                        icon={active ? ToggleOffIcon : ToggleOnIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      {active ? 'Nonaktifkan model' : 'Aktifkan model'}
+                    </AdminRowMenuItem>
+                    <AdminRowMenuSeparator />
+                  </>
+                )}
+                <AdminRowMenuItem
+                  data-testid={`model-edit-${model.id}`}
+                  onSelect={() => openEdit(model)}
+                >
+                  <HugeiconsIcon
+                    icon={PencilEdit01Icon}
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  Edit model
+                </AdminRowMenuItem>
+                <AdminRowMenuItem
+                  data-testid={`model-probe-${model.id}`}
+                  onSelect={() => void handleProbeModel(model)}
+                >
+                  <HugeiconsIcon
+                    icon={Link01Icon}
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  Uji koneksi
+                </AdminRowMenuItem>
+                <AdminRowMenuSeparator />
+                <AdminRowMenuItem
+                  destructive
+                  data-testid={`model-delete-${model.id}`}
+                  onSelect={() => setDeleteTarget(model)}
+                >
+                  <HugeiconsIcon
+                    icon={Delete02Icon}
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  Hapus model
+                </AdminRowMenuItem>
+              </AdminRowMenu>
+            )}
+          </TableCell>
+        </TableRow>
+      )
+    })
+  }
+
+  return (
+    <div className="space-y-5">
+      <AdminPageHeader
+        title="Model AI"
+        actions={
+          <AdminButton
+            variant="primary"
+            data-testid="add-model-trigger"
+            onClick={() => {
+              resetAddDialog()
+              setAddOpen(true)
+            }}
+          >
+            <HugeiconsIcon
+              icon={Add01Icon}
+              size={14}
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            Tambah model
+          </AdminButton>
+        }
+      />
 
       {statusMessage && (
-        <div
+        <AdminNotice
+          tone={statusMessage.type === 'success' ? 'success' : 'error'}
           role="status"
-          className={`flex items-center gap-2 rounded-lg border p-3 text-[13px] ${
-            statusMessage.type === 'success'
-              ? 'border-success/30 bg-success/10 text-success'
-              : 'border-coral/30 bg-danger-soft text-coral'
-          }`}
         >
-          <HugeiconsIcon
-            icon={
-              statusMessage.type === 'success'
-                ? CheckmarkCircle02Icon
-                : Alert01Icon
-            }
-            size={16}
-            strokeWidth={1.75}
-          />
-          <span>{statusMessage.text}</span>
-        </div>
+          {statusMessage.text}
+        </AdminNotice>
       )}
 
-      <div className="flex flex-col gap-3 rounded-lg border border-hairline bg-pure-white p-4 shadow-xs md:flex-row md:items-center md:justify-between">
-        <div className="relative flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={16}
-            strokeWidth={1.75}
-            className="absolute top-1/2 left-3 -translate-y-1/2 text-stone"
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Cari model"
-            placeholder="Cari model berdasarkan nama atau ID..."
-            data-testid="model-search"
-            className="h-9 w-full rounded-md border border-hairline bg-paper pr-3 pl-9 text-[13px] text-ink transition-colors placeholder:text-stone focus:border-hairline-strong focus:bg-pure-white focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <label htmlFor="provider-filter" className="text-[12px] text-stone">
-            Provider:
-          </label>
-          <NativeSelect
-            id="provider-filter"
+      <AdminToolbar>
+        <AdminSearchField
+          aria-label="Cari model"
+          placeholder="Cari model..."
+          data-testid="model-search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="md:max-w-xs"
+        />
+        <AdminToolbarGroup>
+          <AdminSelect
+            aria-label="Filter provider"
             data-testid="model-provider-filter"
             value={providerFilter}
             onChange={(e) => setProviderFilter(e.target.value)}
@@ -644,12 +839,9 @@ export function AdminModelsView({
                 {p}
               </NativeSelectOption>
             ))}
-          </NativeSelect>
-          <label htmlFor="status-filter" className="text-[12px] text-stone">
-            Status:
-          </label>
-          <NativeSelect
-            id="status-filter"
+          </AdminSelect>
+          <AdminSelect
+            aria-label="Filter status"
             data-testid="model-status-filter"
             value={statusFilter}
             onChange={(e) => {
@@ -660,234 +852,51 @@ export function AdminModelsView({
             <NativeSelectOption value="all">Semua status</NativeSelectOption>
             <NativeSelectOption value="active">Aktif</NativeSelectOption>
             <NativeSelectOption value="inactive">Nonaktif</NativeSelectOption>
-          </NativeSelect>
-        </div>
-      </div>
+          </AdminSelect>
+        </AdminToolbarGroup>
+      </AdminToolbar>
 
       <div
         data-testid="admin-models-table"
-        className="overflow-hidden rounded-lg border border-hairline bg-pure-white shadow-xs"
+        className="overflow-hidden rounded-lg border border-admin-border"
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[13px]">
-            <thead className="border-b border-hairline bg-paper text-[11px] font-semibold tracking-wider text-stone uppercase">
-              <tr>
-                <th className="px-4 py-3">Model</th>
-                <th className="px-4 py-3">Provider</th>
-                <th className="px-4 py-3">Kredit / permintaan</th>
-                <th className="px-4 py-3">Kapasitas konteks</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline">
-              {models.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center">
-                    <p className="font-medium text-ink">0 model</p>
-                    <p className="mt-1 text-[13px] text-stone">
-                      Tidak ada model yang cocok
-                    </p>
-                    {(search.trim() !== '' ||
-                      providerFilter !== 'all' ||
-                      statusFilter !== 'all') && (
-                      <button
-                        type="button"
-                        onClick={resetFilters}
-                        className="mt-3 text-[13px] font-medium text-notion-blue hover:underline"
-                      >
-                        Hapus filter
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                models.map((model) => {
-                  const active = isModelActive(model.id)
-                  const reason = getModelDisabledReason(model.id)
-                  const evaluated = isEvaluated(model.evaluationStatus)
-                  return (
-                    <tr
-                      key={model.id}
-                      data-testid={`model-row-${model.id}`}
-                      data-page={pagination.page}
-                      className="transition-colors hover:bg-paper/40"
-                    >
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-hairline bg-pure-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                            <ProviderIcon
-                              provider={model.provider || model.vendor || ''}
-                              size={18}
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <p
-                              className="font-medium text-ink"
-                              title={model.name}
-                            >
-                              {model.name}
-                            </p>
-                            <p
-                              className="font-mono text-[11px] text-stone break-all"
-                              title={model.id}
-                            >
-                              {model.id}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <StatusText>
-                          {model.vendor || model.provider}
-                        </StatusText>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-medium text-ink">
-                        {model.cost ?? '—'}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-stone">
-                        {formatContextWindowTokens(model.contextWindow)}
-                      </td>
-                      <td className="px-4 py-3">
-                        {!evaluated ? (
-                          <span data-testid={`model-evaluation-${model.id}`}>
-                            <StatusText>Belum dievaluasi</StatusText>
-                          </span>
-                        ) : active ? (
-                          <StatusText>Aktif</StatusText>
-                        ) : (
-                          <div className="flex flex-col gap-0.5">
-                            <StatusText tone="danger">Nonaktif</StatusText>
-                            {reason && (
-                              <span
-                                className="max-w-[240px] text-[11px] leading-snug text-stone break-words"
-                                title={reason}
-                              >
-                                {reason}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-2">
-                          {model.id === RESERVED_MODEL_ID ? null : (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-label={`Aksi untuk ${model.name}`}
-                                  data-testid={`model-actions-${model.id}`}
-                                  disabled={isSubmitting}
-                                  className="flex h-8 w-8 items-center justify-center rounded-md border border-hairline text-stone transition-colors hover:bg-paper focus:outline-none focus:ring-2 focus:ring-notion-blue disabled:opacity-50"
-                                >
-                                  <span aria-hidden="true">⋮</span>
-                                </button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                {evaluated && (
-                                  <>
-                                    <DropdownMenuItem
-                                      data-testid={`model-toggle-${model.id}`}
-                                      onSelect={() => {
-                                        if (active) {
-                                          setTargetModelToDisable(model)
-                                        } else {
-                                          void handleUpdateStatus(
-                                            model.id,
-                                            true,
-                                            null,
-                                          )
-                                        }
-                                      }}
-                                    >
-                                      <HugeiconsIcon
-                                        icon={
-                                          active ? ToggleOffIcon : ToggleOnIcon
-                                        }
-                                        size={14}
-                                        strokeWidth={1.75}
-                                        className="mr-2"
-                                        aria-hidden="true"
-                                      />
-                                      {active
-                                        ? 'Nonaktifkan model'
-                                        : 'Aktifkan model'}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                  </>
-                                )}
-                                <DropdownMenuItem
-                                  data-testid={`model-edit-${model.id}`}
-                                  onSelect={() => openEdit(model)}
-                                >
-                                  <HugeiconsIcon
-                                    icon={PencilEdit01Icon}
-                                    size={14}
-                                    strokeWidth={1.75}
-                                    className="mr-2"
-                                    aria-hidden="true"
-                                  />
-                                  Edit model
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  data-testid={`model-probe-${model.id}`}
-                                  onSelect={() => void handleProbeModel(model)}
-                                >
-                                  <HugeiconsIcon
-                                    icon={Link01Icon}
-                                    size={14}
-                                    strokeWidth={1.75}
-                                    className="mr-2"
-                                    aria-hidden="true"
-                                  />
-                                  Uji koneksi
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  data-testid={`model-delete-${model.id}`}
-                                  className="text-coral focus:bg-danger-soft focus:text-coral"
-                                  onSelect={() => setDeleteTarget(model)}
-                                >
-                                  <HugeiconsIcon
-                                    icon={Delete02Icon}
-                                    size={14}
-                                    strokeWidth={1.75}
-                                    className="mr-2"
-                                    aria-hidden="true"
-                                  />
-                                  Hapus model
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Model</TableHead>
+              <TableHead>Provider</TableHead>
+              <TableHead className="text-right">Kredit</TableHead>
+              <TableHead>Konteks</TableHead>
+              <TableHead>Vision</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="w-12 text-right">
+                <span className="sr-only">Aksi</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>{renderRows()}</TableBody>
+        </Table>
+
         {listError && (
-          <div
-            data-testid="model-list-error"
+          <AdminNotice
+            tone="error"
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-danger-soft px-4 py-2.5 text-[13px] text-coral"
+            testId="model-list-error"
+            action={
+              <AdminButton
+                variant="ghost"
+                size="sm"
+                data-testid="model-list-retry"
+                onClick={() => void refreshList()}
+              >
+                Coba lagi
+              </AdminButton>
+            }
           >
-            <span>{listError}</span>
-            <button
-              type="button"
-              data-testid="model-list-retry"
-              onClick={() => void refreshList()}
-              className="font-medium underline"
-            >
-              Coba lagi
-            </button>
-          </div>
+            {listError}
+          </AdminNotice>
         )}
-        <div className="border-t border-hairline">
+        <div className="border-t border-admin-border">
           <TablePagination
             ariaLabel="Navigasi halaman model"
             page={pagination.page}
@@ -919,41 +928,32 @@ export function AdminModelsView({
           if (!open && !isSubmitting && !checking) setAddOpen(false)
         }}
       >
-        <DialogContent className="max-w-lg">
+        <AdminDialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Tambah model AI
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
+            <AdminDialogTitle>Tambah model AI</AdminDialogTitle>
+            <AdminDialogDescription>
               Masukkan ID model yang tersedia di 9Router.
-            </DialogDescription>
+            </AdminDialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2 text-[13px]">
-            <div>
-              <label
-                htmlFor="model-id-input"
-                className="block text-[12px] font-medium text-ink"
-              >
-                Model ID
-              </label>
-              <input
+          <div className="space-y-4 text-[13px]">
+            <AdminField label="Model ID" htmlFor="model-id-input">
+              <AdminInput
                 id="model-id-input"
                 value={modelIdInput}
                 onChange={(event) => setModelIdInput(event.target.value)}
                 disabled={addStep === 2 || checking || isSubmitting}
                 placeholder="exact/provider/model:free"
-                className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 font-mono text-[12px] text-ink focus:border-hairline-strong focus:outline-none disabled:bg-paper"
+                className="font-mono text-[12px]"
               />
-            </div>
+            </AdminField>
 
             {addStep === 1 ? (
-              <button
-                type="button"
+              <AdminButton
+                variant="secondary"
                 data-testid="check-model-trigger"
                 onClick={() => void handleCheckModel()}
                 disabled={checking || modelIdInput.trim().length === 0}
-                className="flex h-9 items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 font-medium text-ink transition-colors hover:bg-paper focus:outline-none focus:ring-2 focus:ring-notion-blue disabled:opacity-50"
               >
                 {checking && (
                   <HugeiconsIcon
@@ -963,38 +963,38 @@ export function AdminModelsView({
                   />
                 )}
                 Periksa model
-              </button>
+              </AdminButton>
             ) : (
               <>
                 <div
                   data-testid="probe-result"
-                  className="rounded-md border border-hairline bg-paper p-3"
+                  className="space-y-1 rounded-md border border-admin-border bg-admin-sidebar p-3"
                 >
-                  <p className="font-medium text-ink">
+                  <p className="font-medium text-admin-text">
                     Koneksi:{' '}
                     {probeResult ? outcomeLabel(probeResult.outcome) : '—'}
                   </p>
                   {probeResult && (
-                    <p className="mt-1 text-[12px] text-stone">
+                    <p className="text-[12px] text-admin-muted">
                       {probeResult.message}
                     </p>
                   )}
-                  <p className="mt-1 text-[12px] text-stone">
+                  <p className="text-[12px] text-admin-muted">
                     Kapasitas konteks:{' '}
                     {formatContextWindowTokens(
                       discovered?.contextWindow ?? null,
                     )}
                   </p>
-                  <p className="mt-1 text-[12px] text-stone">
+                  <p className="text-[12px] text-admin-muted">
                     Evaluasi: Belum dievaluasi (model belum tersedia di
                     workspace)
                   </p>
                 </div>
 
                 <div className="grid gap-3 md:grid-cols-2">
-                  <label className="block text-[12px] font-medium text-ink">
-                    Nama tampilan
-                    <input
+                  <AdminField label="Nama tampilan" htmlFor="add-display-name">
+                    <AdminInput
+                      id="add-display-name"
                       data-testid="add-display-name"
                       value={addForm.displayName}
                       onChange={(event) =>
@@ -1003,12 +1003,11 @@ export function AdminModelsView({
                           displayName: event.target.value,
                         }))
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                     />
-                  </label>
-                  <label className="block text-[12px] font-medium text-ink">
-                    Vendor
-                    <input
+                  </AdminField>
+                  <AdminField label="Vendor" htmlFor="add-vendor">
+                    <AdminInput
+                      id="add-vendor"
                       data-testid="add-vendor"
                       value={addForm.vendor}
                       onChange={(event) =>
@@ -1017,12 +1016,11 @@ export function AdminModelsView({
                           vendor: event.target.value,
                         }))
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                     />
-                  </label>
-                  <label className="block text-[12px] font-medium text-ink">
-                    Provider
-                    <input
+                  </AdminField>
+                  <AdminField label="Provider" htmlFor="add-provider">
+                    <AdminInput
+                      id="add-provider"
                       data-testid="add-provider"
                       value={addForm.provider}
                       onChange={(event) =>
@@ -1031,12 +1029,11 @@ export function AdminModelsView({
                           provider: event.target.value,
                         }))
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                     />
-                  </label>
-                  <label className="block text-[12px] font-medium text-ink">
-                    Search aliases
-                    <input
+                  </AdminField>
+                  <AdminField label="Search aliases" htmlFor="add-aliases">
+                    <AdminInput
+                      id="add-aliases"
                       data-testid="add-aliases"
                       value={addForm.searchAliases}
                       onChange={(event) =>
@@ -1045,13 +1042,12 @@ export function AdminModelsView({
                           searchAliases: event.target.value,
                         }))
                       }
-                      className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                     />
-                  </label>
+                  </AdminField>
                 </div>
-                <label className="block text-[12px] font-medium text-ink">
-                  Deskripsi
-                  <textarea
+                <AdminField label="Deskripsi" htmlFor="add-description">
+                  <AdminTextarea
+                    id="add-description"
                     data-testid="add-description"
                     value={addForm.description}
                     onChange={(event) =>
@@ -1061,32 +1057,30 @@ export function AdminModelsView({
                       }))
                     }
                     rows={2}
-                    className="mt-1 w-full rounded-md border border-hairline bg-pure-white p-2.5 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                   />
-                </label>
+                </AdminField>
               </>
             )}
 
             {probeError && (
-              <p role="alert" className="text-[12px] text-coral">
+              <AdminNotice tone="error" role="alert">
                 {probeError}
-              </p>
+              </AdminNotice>
             )}
           </div>
 
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
+              <AdminButton
+                variant="secondary"
                 disabled={isSubmitting || checking}
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-paper disabled:opacity-50"
               >
                 Batal
-              </button>
+              </AdminButton>
             </DialogClose>
             {addStep === 2 && (
-              <button
-                type="button"
+              <AdminButton
+                variant="primary"
                 data-testid="submit-add-model"
                 disabled={
                   isSubmitting ||
@@ -1095,7 +1089,6 @@ export function AdminModelsView({
                   addForm.provider.trim().length === 0
                 }
                 onClick={() => void handleImportModel()}
-                className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 {isSubmitting && (
                   <HugeiconsIcon
@@ -1105,10 +1098,10 @@ export function AdminModelsView({
                   />
                 )}
                 Tambah model
-              </button>
+              </AdminButton>
             )}
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
 
       <Dialog
@@ -1117,21 +1110,19 @@ export function AdminModelsView({
           if (!open && !isSubmitting) setEditTarget(null)
         }}
       >
-        <DialogContent className="max-w-lg">
+        <AdminDialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Edit model
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
-              Identity route tidak dapat diubah. Import entry baru bila route
+            <AdminDialogTitle>Edit model</AdminDialogTitle>
+            <AdminDialogDescription>
+              ID model tidak dapat diubah. Tambahkan model baru jika ID-nya
               berbeda.
-            </DialogDescription>
+            </AdminDialogDescription>
           </DialogHeader>
           {editTarget && (
-            <div className="grid gap-3 py-2 text-[13px] md:grid-cols-2">
-              <label className="block text-[12px] font-medium text-ink">
-                Nama tampilan
-                <input
+            <div className="grid gap-3 text-[13px] md:grid-cols-2">
+              <AdminField label="Nama tampilan" htmlFor="edit-display-name">
+                <AdminInput
+                  id="edit-display-name"
                   data-testid="edit-display-name"
                   value={editForm.displayName}
                   onChange={(event) =>
@@ -1140,12 +1131,11 @@ export function AdminModelsView({
                       displayName: event.target.value,
                     }))
                   }
-                  className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </label>
-              <label className="block text-[12px] font-medium text-ink">
-                Vendor
-                <input
+              </AdminField>
+              <AdminField label="Vendor" htmlFor="edit-vendor">
+                <AdminInput
+                  id="edit-vendor"
                   data-testid="edit-vendor"
                   value={editForm.vendor}
                   onChange={(event) =>
@@ -1154,12 +1144,11 @@ export function AdminModelsView({
                       vendor: event.target.value,
                     }))
                   }
-                  className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </label>
-              <label className="block text-[12px] font-medium text-ink">
-                Provider
-                <input
+              </AdminField>
+              <AdminField label="Provider" htmlFor="edit-provider">
+                <AdminInput
+                  id="edit-provider"
                   data-testid="edit-provider"
                   value={editForm.provider}
                   onChange={(event) =>
@@ -1168,12 +1157,11 @@ export function AdminModelsView({
                       provider: event.target.value,
                     }))
                   }
-                  className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </label>
-              <label className="block text-[12px] font-medium text-ink">
-                Search aliases
-                <input
+              </AdminField>
+              <AdminField label="Search aliases" htmlFor="edit-aliases">
+                <AdminInput
+                  id="edit-aliases"
                   data-testid="edit-aliases"
                   value={editForm.searchAliases}
                   onChange={(event) =>
@@ -1182,49 +1170,44 @@ export function AdminModelsView({
                       searchAliases: event.target.value,
                     }))
                   }
-                  className="mt-1 h-9 w-full rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </label>
-              <label className="block text-[12px] font-medium text-ink md:col-span-2">
-                Deskripsi
-                <textarea
-                  data-testid="edit-description"
-                  value={editForm.description}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      description: event.target.value,
-                    }))
-                  }
-                  rows={2}
-                  className="mt-1 w-full rounded-md border border-hairline bg-pure-white p-2.5 text-[13px] font-normal text-ink focus:border-hairline-strong focus:outline-none"
-                />
-              </label>
+              </AdminField>
+              <div className="md:col-span-2">
+                <AdminField label="Deskripsi" htmlFor="edit-description">
+                  <AdminTextarea
+                    id="edit-description"
+                    data-testid="edit-description"
+                    value={editForm.description}
+                    onChange={(event) =>
+                      setEditForm((current) => ({
+                        ...current,
+                        description: event.target.value,
+                      }))
+                    }
+                    rows={2}
+                  />
+                </AdminField>
+              </div>
             </div>
           )}
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-paper disabled:opacity-50"
-              >
+              <AdminButton variant="secondary" disabled={isSubmitting}>
                 Batal
-              </button>
+              </AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="primary"
               data-testid="submit-edit-model"
               disabled={
                 isSubmitting || editForm.displayName.trim().length === 0
               }
               onClick={() => void handleUpdateModel()}
-              className="rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               Simpan perubahan
-            </button>
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
 
       <Dialog
@@ -1233,32 +1216,25 @@ export function AdminModelsView({
           if (!open && !isSubmitting) setDeleteTarget(null)
         }}
       >
-        <DialogContent className="max-w-md">
+        <AdminDialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Hapus model?
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
+            <AdminDialogTitle>Hapus model?</AdminDialogTitle>
+            <AdminDialogDescription>
               {deleteTarget?.name} akan dihapus dari pilihan model di Zona.ai.
               Percakapan dan riwayat penggunaan sebelumnya tetap tersimpan.
-            </DialogDescription>
+            </AdminDialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-paper disabled:opacity-50"
-              >
+              <AdminButton variant="secondary" disabled={isSubmitting}>
                 Batal
-              </button>
+              </AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="danger"
               data-testid="confirm-retire-model"
               disabled={isSubmitting}
               onClick={() => void handleRetireModel()}
-              className="flex items-center gap-1.5 rounded-md bg-coral px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {isSubmitting && (
                 <HugeiconsIcon
@@ -1268,9 +1244,9 @@ export function AdminModelsView({
                 />
               )}
               Hapus model
-            </button>
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
 
       <Dialog
@@ -1282,70 +1258,58 @@ export function AdminModelsView({
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <AdminDialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-[17px] font-bold text-ink">
-              Nonaktifkan Model AI
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-stone">
+            <AdminDialogTitle>Nonaktifkan model AI</AdminDialogTitle>
+            <AdminDialogDescription>
               Model ini tidak akan dapat dipilih atau dipanggil oleh pengguna di
               chat workspace selama dinonaktifkan.
-            </DialogDescription>
+            </AdminDialogDescription>
           </DialogHeader>
 
           {targetModelToDisable && (
-            <div className="space-y-4 py-2 text-[13px]">
-              <div className="flex items-center gap-3 rounded-md border border-hairline bg-paper p-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-hairline bg-pure-white text-ink shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                  <ProviderIcon
-                    provider={
-                      targetModelToDisable.provider ||
-                      targetModelToDisable.vendor ||
-                      ''
-                    }
-                    size={18}
-                  />
-                </div>
+            <div className="space-y-4 text-[13px]">
+              <div className="flex items-center gap-3 rounded-md border border-admin-border bg-admin-sidebar p-3">
+                <ProviderIcon
+                  provider={
+                    targetModelToDisable.provider ||
+                    targetModelToDisable.vendor ||
+                    ''
+                  }
+                  size={20}
+                />
                 <div className="min-w-0">
-                  <p className="font-semibold text-ink">
+                  <p className="font-medium text-admin-text">
                     {targetModelToDisable.name}
                   </p>
-                  <p className="font-mono text-[11px] text-stone">
+                  <p className="font-mono text-[11px] text-admin-muted">
                     {targetModelToDisable.id}
                   </p>
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="disabled-reason-input"
-                  className="block text-[12px] font-medium text-ink"
-                >
-                  Alasan Penonaktifan / Pemeliharaan
-                </label>
-                <textarea
+              <AdminField
+                label="Alasan penonaktifan / pemeliharaan"
+                htmlFor="disabled-reason-input"
+              >
+                <AdminTextarea
                   id="disabled-reason-input"
                   value={disabledReason}
                   onChange={(e) => setDisabledReason(e.target.value)}
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-hairline bg-pure-white p-2.5 text-[13px] text-ink focus:border-hairline-strong focus:outline-none"
                 />
-              </div>
+              </AdminField>
             </div>
           )}
 
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                className="rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-stone hover:bg-paper disabled:opacity-50"
-              >
+              <AdminButton variant="secondary" disabled={isSubmitting}>
                 Batal
-              </button>
+              </AdminButton>
             </DialogClose>
-            <button
-              type="button"
+            <AdminButton
+              variant="danger"
               disabled={isSubmitting}
               onClick={() => {
                 if (targetModelToDisable) {
@@ -1356,7 +1320,6 @@ export function AdminModelsView({
                   )
                 }
               }}
-              className="flex items-center gap-1.5 rounded-md bg-coral px-3 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {isSubmitting && (
                 <HugeiconsIcon
@@ -1365,10 +1328,10 @@ export function AdminModelsView({
                   className="animate-spin"
                 />
               )}
-              <span>Nonaktifkan Model</span>
-            </button>
+              Nonaktifkan model
+            </AdminButton>
           </DialogFooter>
-        </DialogContent>
+        </AdminDialogContent>
       </Dialog>
     </div>
   )
