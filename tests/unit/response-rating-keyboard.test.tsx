@@ -74,6 +74,15 @@ describe('response rating keyboard operation', () => {
     expect(reasonControl('inaccurate').tagName).toBe('BUTTON')
   })
 
+  it('gives both rating controls an accessible name and a pressed state', () => {
+    render(<StatefulControls onChange={vi.fn()} />)
+
+    for (const control of [likeControl(), dislikeControl()]) {
+      expect(control.getAttribute('aria-label')).toBeTruthy()
+      expect(control.getAttribute('aria-pressed')).toBe('false')
+    }
+  })
+
   it('moves focus into the reason menu when a dislike is set', async () => {
     const onChange = vi.fn()
     render(<StatefulControls onChange={onChange} />)
