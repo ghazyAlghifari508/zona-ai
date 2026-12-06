@@ -26,37 +26,12 @@ import {
   createFixtureUser,
   deleteFixtureUsers,
   type ResponseRatingDatabase,
+  requestFor,
+  sessionFor,
 } from './response-rating-fixtures'
 
 const testDatabaseUrl = process.env.ZONA_P3_TEST_DATABASE_URL ?? ''
 const appDatabaseUrl = process.env.DATABASE_URL
-
-function sessionFor(userId: string) {
-  return {
-    session: {
-      id: `sess-${userId}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      userId,
-      expiresAt: new Date(Date.now() + 86_400_000),
-      token: `tok-${userId}`,
-    },
-    user: {
-      id: userId,
-      email: `${userId}@example.test`,
-      name: 'Pengguna Uji',
-      emailVerified: true,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      role: 'user',
-      banned: false,
-    },
-  }
-}
-
-function requestFor() {
-  return new Request('http://localhost/api/response-ratings')
-}
 
 describe.skipIf(testDatabaseUrl === '')(
   'response rating mutation on an isolated database',

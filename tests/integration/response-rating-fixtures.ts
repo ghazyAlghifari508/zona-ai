@@ -87,3 +87,30 @@ export async function deleteFixtureUsers(
     await database.delete(users).where(eq(users.id, userId))
   }
 }
+
+export function sessionFor(userId: string) {
+  return {
+    session: {
+      id: `sess-${userId}`,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      userId,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      token: `tok-${userId}`,
+    },
+    user: {
+      id: userId,
+      email: `${userId}@example.test`,
+      name: 'Pengguna Uji',
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      role: 'user',
+      banned: false,
+    },
+  }
+}
+
+export function requestFor() {
+  return new Request('http://localhost/api/response-ratings')
+}

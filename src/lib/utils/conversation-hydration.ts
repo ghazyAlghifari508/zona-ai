@@ -1,6 +1,11 @@
 import type { ChatMessage } from '../../components/chat/MessageList'
 import type { ArtifactDescriptor } from '../artifacts/contracts'
 import type { SafeArtifactMention } from '../artifacts/mentions'
+import type {
+  DislikeReason,
+  ResponseRating,
+  ResponseRatingState,
+} from '../chat/response-rating'
 import { artifactKindForSkill } from '../chat/skills'
 
 type PersistedMessage = {
@@ -31,6 +36,8 @@ type PersistedMessage = {
     latencyMs?: number | null
     timeToFirstTokenMs?: number | null
     error?: unknown
+    rating?: ResponseRating | null
+    ratingReason?: DislikeReason | null
     artifact?: ArtifactDescriptor
     webSources?: Array<{
       url: string
@@ -40,6 +47,14 @@ type PersistedMessage = {
       score?: number | null
     }>
   }>
+}
+
+function toResponseRatingState(run: {
+  rating?: ResponseRating | null
+  ratingReason?: DislikeReason | null
+}): ResponseRatingState | undefined {
+  if (!run.rating) return undefined
+  return { rating: run.rating, reason: run.ratingReason ?? null }
 }
 
 export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
@@ -83,6 +98,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
     const hasArtifact = hasSafeArtifact || hasAttachmentArtifact
 
     if (!compRunId) {
+      const responseRating = run ? toResponseRatingState(run) : undefined
       const rawContent = hasSafeArtifact
         ? (message.content ?? '')
         : (message.content ?? run?.content ?? '')
@@ -104,6 +120,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
             }
           : {}),
         ...(run?.id ? { generationRunId: run.id } : {}),
+        ...(responseRating ? { responseRating } : {}),
         ...(isFailed && !hasArtifact
           ? {
               errorCode:
@@ -170,6 +187,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
             }
           : r.error
 
+      const responseRating = toResponseRatingState(r)
       compareGenerations.push({
         id: r.id,
         serverGenerationId: r.id,
@@ -187,6 +205,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
         error: finalError,
         webSources: r.webSources,
         ...(hasRunArtifact && runArtifact ? { artifact: runArtifact } : {}),
+        ...(responseRating ? { responseRating } : {}),
       })
       i++
     }

@@ -14,6 +14,7 @@ import {
   artifactVersions,
   attachments,
   conversations,
+  generationFeedback,
   generationRuns,
   messageArtifactMentions,
   messages,
@@ -71,8 +72,17 @@ export async function getMessagesCore({
         startedAt: generationRuns.startedAt,
         completedAt: generationRuns.completedAt,
         error: generationRuns.error,
+        rating: generationFeedback.rating,
+        ratingReason: generationFeedback.reason,
       })
       .from(generationRuns)
+      .leftJoin(
+        generationFeedback,
+        and(
+          eq(generationFeedback.generationRunId, generationRuns.id),
+          eq(generationFeedback.userId, session.user.id),
+        ),
+      )
       .where(eq(generationRuns.conversationId, data.conversationId)),
     db
       .select()
