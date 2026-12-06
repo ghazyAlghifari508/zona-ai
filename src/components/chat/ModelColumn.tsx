@@ -7,6 +7,10 @@ import {
   getChecklistCopyText,
   resolveChecklistDisplay,
 } from '@/lib/chat/checklist'
+import {
+  NEUTRAL_RESPONSE_RATING,
+  type ResponseRatingState,
+} from '@/lib/chat/response-rating'
 import { getModelProviderName } from '@/lib/models/filter'
 import { cn } from '@/lib/utils'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
@@ -19,12 +23,15 @@ import { FileCard } from './FileCard'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
 import { ReasoningSection } from './ReasoningSection'
+import { ResponseRatingControls } from './ResponseRatingControls'
 import { TypingDots } from './TypingDots'
 import { useCompareCardOverflow } from './useCompareCardOverflow'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
   id: string
+  serverGenerationId?: string | null
+  responseRating?: ResponseRatingState
   modelId: string
   status: string
   content?: string | null
@@ -45,6 +52,7 @@ type Props = {
   onStop?: (generationId: string) => void
   onCopy?: (content: string) => void
   onOpenArtifact?: (artifact: ArtifactDescriptor) => void
+  onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
 }
 
 export const ModelColumn = memo(function ModelColumn({
@@ -53,6 +61,7 @@ export const ModelColumn = memo(function ModelColumn({
   onStop,
   onCopy,
   onOpenArtifact,
+  onRateResponse,
 }: Props) {
   const catalog = useModelCatalog()
   const entry = findCatalogEntry(catalog, generation.modelId)
@@ -108,6 +117,7 @@ export const ModelColumn = memo(function ModelColumn({
       ? 'Model tidak menghasilkan jawaban akhir. Coba lagi.'
       : null)
 
+  const ratableGenerationId = generation.serverGenerationId
   const displayError = humanizeGenerationError(errorToHumanize)
   const contentAsError =
     displayError.technicalDetail === null && generation.content?.trim()
@@ -143,7 +153,7 @@ export const ModelColumn = memo(function ModelColumn({
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {generation.status === 'streaming' && onStop && (
             <button
               type="button"
@@ -178,6 +188,17 @@ export const ModelColumn = memo(function ModelColumn({
               className="h-7 w-7 min-h-0 justify-center rounded-md p-0 text-stone"
             />
           )}
+          {onRateResponse &&
+            ratableGenerationId &&
+            generation.status === 'completed' &&
+            generation.content &&
+            !generation.artifact && (
+              <ResponseRatingControls
+                testId={`response-rating-${ratableGenerationId}`}
+                state={generation.responseRating ?? NEUTRAL_RESPONSE_RATING}
+                onChange={(next) => onRateResponse(ratableGenerationId, next)}
+              />
+            )}
         </div>
       </div>
 

@@ -342,6 +342,7 @@ const MessageItem = memo(function MessageItem({
           comparisonRun={null}
           generations={message.compareGenerations}
           onRetry={onRetryGeneration}
+          onRateResponse={onRateResponse}
           onStop={onStopGeneration}
           onOpenArtifact={onOpenArtifact}
           onOpenArtifacts={onOpenArtifacts}
@@ -369,6 +370,8 @@ const MessageItem = memo(function MessageItem({
         ? { message: message.errorMessage, code: message.errorCode }
         : undefined,
       webSources: message.webSources,
+      serverGenerationId: message.generationRunId,
+      responseRating: message.responseRating,
     }
 
     return (
@@ -377,6 +380,7 @@ const MessageItem = memo(function MessageItem({
           comparisonRun={null}
           generations={[singleGen]}
           onRetry={onRetryGeneration}
+          onRateResponse={onRateResponse}
           onStop={onStopGeneration}
           onOpenArtifact={onOpenArtifact}
           onOpenArtifacts={onOpenArtifacts}

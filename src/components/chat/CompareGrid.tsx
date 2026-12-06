@@ -2,11 +2,14 @@ import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
 import { getCompareGridClasses } from '@/lib/chat/compare-card-width'
+import type { ResponseRatingState } from '@/lib/chat/response-rating'
 import { ModelColumn } from './ModelColumn'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
   id: string
+  serverGenerationId?: string | null
+  responseRating?: ResponseRatingState
   modelId: string
   status: string
   content?: string | null
@@ -38,6 +41,7 @@ type Props = {
   comparisonRun?: ComparisonRun | null
   generations: Generation[]
   onRetry?: (generationId: string) => void
+  onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
   onStop?: (generationId: string) => void
   onOpenArtifact?: (artifact: ArtifactDescriptor) => void
   onOpenArtifacts?: (artifacts: ArtifactDescriptor[]) => void
@@ -48,6 +52,7 @@ export function CompareGrid({
   comparisonRun,
   generations,
   onRetry,
+  onRateResponse,
   onStop,
   onOpenArtifact,
   onOpenArtifacts,
@@ -122,6 +127,7 @@ export function CompareGrid({
                 onRetry={isDisabled ? undefined : onRetry}
                 onStop={onStop}
                 onOpenArtifact={onOpenArtifact}
+                onRateResponse={onRateResponse}
               />
             </div>
           )
