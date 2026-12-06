@@ -1,4 +1,8 @@
 import type { ChatMessage } from '@/components/chat/MessageList'
+import {
+  NEUTRAL_RESPONSE_RATING,
+  type ResponseRatingState,
+} from './response-rating'
 
 export type ConversationViewState = 'loading' | 'ready' | 'error'
 
@@ -113,4 +117,49 @@ export function reconcileConversationMessages(
       )
     }),
   ]
+}
+
+export function applyResponseRatingToMessages(
+  messages: ChatMessage[],
+  generationRunId: string,
+  state: ResponseRatingState,
+): ChatMessage[] {
+  return messages.map((message) => {
+    const isSingleResponse = message.generationRunId === generationRunId
+    const hasCompareResponse = Boolean(
+      message.compareGenerations?.some(
+        (generation) => generation.serverGenerationId === generationRunId,
+      ),
+    )
+    if (!isSingleResponse && !hasCompareResponse) return message
+    return {
+      ...message,
+      ...(isSingleResponse ? { responseRating: state } : {}),
+      ...(hasCompareResponse && message.compareGenerations
+        ? {
+            compareGenerations: message.compareGenerations.map((generation) =>
+              generation.serverGenerationId === generationRunId
+                ? { ...generation, responseRating: state }
+                : generation,
+            ),
+          }
+        : {}),
+    }
+  })
+}
+
+export function findResponseRating(
+  messages: ChatMessage[] | undefined,
+  generationRunId: string,
+): ResponseRatingState {
+  for (const message of messages ?? []) {
+    if (message.generationRunId === generationRunId) {
+      return message.responseRating ?? NEUTRAL_RESPONSE_RATING
+    }
+    const generation = message.compareGenerations?.find(
+      (item) => item.serverGenerationId === generationRunId,
+    )
+    if (generation) return generation.responseRating ?? NEUTRAL_RESPONSE_RATING
+  }
+  return NEUTRAL_RESPONSE_RATING
 }

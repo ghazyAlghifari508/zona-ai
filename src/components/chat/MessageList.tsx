@@ -23,6 +23,7 @@ import {
   COMPARE_GUTTER_CLASS,
   COMPARE_MAX_WIDTH_CLASS,
 } from '@/lib/chat/compare-card-width'
+import type { ResponseRatingState } from '@/lib/chat/response-rating'
 import type { ArtifactKind } from '@/lib/chat/skills'
 import { getModelProviderName } from '@/lib/models/filter'
 import { ArtifactMentionTokens } from '../artifacts/ArtifactMentionTokens'
@@ -65,10 +66,12 @@ export type ChatMessage = {
   artifactKind?: ArtifactKind
   artifactAck?: string
   generationRunId?: string
+  responseRating?: ResponseRatingState
   artifact?: ChatMessageArtifact
   compareGenerations?: Array<{
     id: string
     serverGenerationId?: string
+    responseRating?: ResponseRatingState
     modelId: string
     status: string
     content: string
