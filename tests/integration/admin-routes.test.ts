@@ -541,15 +541,21 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
       expect(screen.getByTestId('admin-users-role-filter')).toBeDefined()
       expect(screen.getByTestId('admin-users-status-filter')).toBeDefined()
 
-      const selfBanButton = screen.queryByTestId('ban-user-btn-admin-self')
-      if (selfBanButton) {
-        expect(selfBanButton.hasAttribute('disabled')).toBe(true)
-      } else {
-        expect(selfBanButton).toBeNull()
-      }
+      const selfActions = screen.getByRole('button', {
+        name: 'Aksi untuk Current Admin',
+      }) as HTMLButtonElement
+      expect(selfActions.disabled).toBe(true)
 
-      const targetBanButton = screen.getByTestId('ban-user-btn-user-target')
-      expect(targetBanButton.hasAttribute('disabled')).toBe(false)
+      const targetActions = screen.getByRole('button', {
+        name: 'Aksi untuk Regular Target',
+      }) as HTMLButtonElement
+      expect(targetActions.disabled).toBe(false)
+
+      fireEvent.pointerDown(targetActions, { button: 0, ctrlKey: false })
+      fireEvent.click(targetActions)
+      expect(
+        screen.getByRole('menuitem', { name: 'Blokir akun' }),
+      ).toBeDefined()
     })
   })
 
@@ -715,6 +721,8 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
       render(
         React.createElement(AdminCreditsView, {
           initialData: { users: mockUsers, total: 1, page: 1, limit: 20 },
+          summary: { totalCredits: 450, totalTransactions: 3 },
+          devResetEnabled: false,
         }),
       )
 
