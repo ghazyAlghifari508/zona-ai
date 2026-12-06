@@ -703,7 +703,7 @@ export function Composer({
           onDragLeave={handleDragLeave}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
-          className="relative flex flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
+          className="relative flex flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 dark:shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
         >
           {compareEnabled && compareModelIds.length >= 2 && (
             <div
