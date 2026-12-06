@@ -18,14 +18,22 @@ interface AdminShellProps {
 
 export function AdminShell({ children }: AdminShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   return (
     <div
       data-testid="admin-shell"
       className="admin-theme flex min-h-dvh bg-admin-canvas text-admin-text"
     >
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 border-r border-admin-border bg-admin-sidebar md:block">
-        <AdminSidebar />
+      <aside
+        className={`sticky top-0 hidden h-dvh shrink-0 overflow-hidden border-r border-admin-border bg-admin-sidebar transition-[width] duration-200 ease-out motion-reduce:transition-none md:block ${
+          sidebarCollapsed ? 'w-[76px]' : 'w-56'
+        }`}
+      >
+        <AdminSidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
+        />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
