@@ -10,17 +10,13 @@ import {
 
 export type ResponseRatingDatabase = typeof appDatabase
 
-export function assertIsolatedTestDatabase(
-  testDatabaseUrl: string,
-  applicationDatabaseUrl: string | undefined,
-) {
-  if (
-    applicationDatabaseUrl !== undefined &&
-    new URL(testDatabaseUrl).pathname ===
-      new URL(applicationDatabaseUrl).pathname
-  ) {
+const APPLICATION_DATABASE_NAME = 'zona_ai'
+
+export function assertIsolatedTestDatabase(testDatabaseUrl: string) {
+  const databaseName = new URL(testDatabaseUrl).pathname.replace(/^\//, '')
+  if (databaseName === APPLICATION_DATABASE_NAME) {
     throw new Error(
-      'ZONA_P3_TEST_DATABASE_URL must not point at the application database',
+      `ZONA_P3_TEST_DATABASE_URL must not point at the application database "${APPLICATION_DATABASE_NAME}"`,
     )
   }
 }

@@ -37,7 +37,7 @@ describe.skipIf(testDatabaseUrl === '')(
     const fixtureUserIds: string[] = []
 
     beforeAll(async () => {
-      assertIsolatedTestDatabase(testDatabaseUrl, appDatabaseUrl)
+      assertIsolatedTestDatabase(testDatabaseUrl)
       process.env.DATABASE_URL = testDatabaseUrl
       database = (await import('../../src/lib/db/index')).db
       messagesCore = await import('../../src/server/core/messages')

@@ -36,7 +36,7 @@ describe.skipIf(testDatabaseUrl === '')('generation_feedback schema', () => {
   const fixtureUserIds: string[] = []
 
   beforeAll(async () => {
-    assertIsolatedTestDatabase(testDatabaseUrl, appDatabaseUrl)
+    assertIsolatedTestDatabase(testDatabaseUrl)
     process.env.DATABASE_URL = testDatabaseUrl
     const databaseModule = await import('../../src/lib/db/index')
     database = databaseModule.db
