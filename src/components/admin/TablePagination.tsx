@@ -54,7 +54,7 @@ export function TablePagination({
             <div className="flex items-center gap-2">
               <label
                 htmlFor={`${controlId}-page-size`}
-                className="text-[12px] text-stone"
+                className="text-[12px] text-admin-muted"
               >
                 Baris per halaman
               </label>
@@ -62,8 +62,7 @@ export function TablePagination({
                 id={`${controlId}-page-size`}
                 data-testid={pageSizeTestId}
                 aria-label="Baris per halaman"
-                size="sm"
-                className="w-16"
+                className="w-16 border-admin-border bg-admin-surface"
                 value={pageSize}
                 disabled={disabled}
                 onChange={(event) =>
@@ -78,7 +77,7 @@ export function TablePagination({
               </NativeSelect>
             </div>
           )}
-          <span aria-live="polite" className="text-[12px] text-stone">
+          <span aria-live="polite" className="text-[12px] text-admin-muted">
             {rangeLabel}
           </span>
         </PaginationItem>
@@ -93,7 +92,9 @@ export function TablePagination({
               >
                 {page}
               </PaginationButton>
-              <span className="text-[12px] text-stone">dari {totalPages}</span>
+              <span className="text-[12px] text-admin-muted">
+                dari {totalPages}
+              </span>
               <span className="sr-only">
                 Halaman {page} dari {totalPages}
               </span>

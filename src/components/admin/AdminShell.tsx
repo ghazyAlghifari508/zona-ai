@@ -1,6 +1,15 @@
 import { Cancel01Icon, Menu01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
+import { BrandLogo } from '../ui/BrandLogo'
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from '../ui/sheet'
 import { AdminSidebar } from './AdminSidebar'
 
 interface AdminShellProps {
@@ -13,42 +22,45 @@ export function AdminShell({ children }: AdminShellProps) {
   return (
     <div
       data-testid="admin-shell"
-      className="flex min-h-screen min-h-dvh flex-col bg-[#fcfbf9] text-ink dark:bg-[#121212]"
+      className="admin-theme flex min-h-dvh bg-admin-canvas text-admin-text"
     >
-      <AdminSidebar />
+      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 border-r border-admin-border bg-admin-sidebar md:block">
+        <AdminSidebar />
+      </aside>
 
-      {/* Floating Mobile Menu Button */}
-      <div className="fixed right-4 bottom-4 z-30 md:hidden">
-        <button
-          type="button"
-          data-testid="admin-mobile-menu-toggle"
-          onClick={() => setMobileMenuOpen(true)}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-hairline bg-pure-white text-ink shadow-md transition-colors hover:bg-paper focus:outline-none focus:ring-2 focus:ring-notion-blue dark:bg-zinc-900"
-          aria-label="Buka menu navigasi admin"
-        >
-          <HugeiconsIcon icon={Menu01Icon} size={20} strokeWidth={1.75} />
-        </button>
-      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-admin-border bg-admin-canvas px-4 md:hidden">
+            <SheetTrigger asChild>
+              <button
+                type="button"
+                data-testid="admin-mobile-menu-toggle"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-admin-text transition-colors hover:bg-admin-nav-active"
+                aria-label="Buka menu navigasi admin"
+              >
+                <HugeiconsIcon icon={Menu01Icon} size={20} strokeWidth={1.75} />
+              </button>
+            </SheetTrigger>
+            <BrandLogo alt="" size={22} />
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-admin-text">
+              ZonaAI
+            </span>
+          </header>
 
-      {/* Mobile Drawer Overlay */}
-      {mobileMenuOpen && (
-        <div
-          data-testid="admin-mobile-drawer"
-          className="fixed inset-0 z-50 flex md:hidden"
-        >
-          <button
-            type="button"
-            aria-label="Tutup overlay navigasi"
-            className="fixed inset-0 bg-ink/30 backdrop-blur-xs transition-opacity"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative flex w-72 max-w-[85vw] flex-1 flex-col border-r border-hairline bg-pure-white shadow-lg dark:bg-[#161616]">
-            <div className="absolute top-3 right-3 z-10">
+          <SheetContent
+            side="left"
+            data-testid="admin-mobile-drawer"
+            className="admin-theme w-60 max-w-[85vw] border-admin-border bg-admin-sidebar text-admin-text"
+          >
+            <SheetTitle className="sr-only">Menu navigasi admin</SheetTitle>
+            <SheetDescription className="sr-only">
+              Pilih halaman admin yang ingin dibuka.
+            </SheetDescription>
+            <SheetClose asChild>
               <button
                 type="button"
                 data-testid="admin-mobile-drawer-close"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-hairline bg-paper text-stone transition-colors hover:text-ink dark:bg-zinc-800"
+                className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-md text-admin-muted transition-colors hover:bg-admin-nav-active hover:text-admin-text"
                 aria-label="Tutup menu navigasi"
               >
                 <HugeiconsIcon
@@ -57,19 +69,15 @@ export function AdminShell({ children }: AdminShellProps) {
                   strokeWidth={1.75}
                 />
               </button>
-            </div>
-            <AdminSidebar
-              layout="drawer"
-              onClose={() => setMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+            </SheetClose>
+            <AdminSidebar onClose={() => setMobileMenuOpen(false)} />
+          </SheetContent>
+        </Sheet>
 
-      {/* Main Expansive Content Workspace */}
-      <main className="flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-        <div className="mx-auto max-w-7xl">{children}</div>
-      </main>
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 md:py-8 xl:px-8">
+          {children}
+        </main>
+      </div>
     </div>
   )
 }

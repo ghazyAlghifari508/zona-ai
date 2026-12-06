@@ -56,7 +56,7 @@ function PaginationButton({
           variant: isActive ? 'outline' : 'ghost',
           size: 'icon',
         }),
-        'h-7 w-7 text-[12px]',
+        'h-9 w-9 text-[12px]',
         className,
       )}
       {...props}
