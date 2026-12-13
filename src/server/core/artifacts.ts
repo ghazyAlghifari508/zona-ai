@@ -1,6 +1,7 @@
 import type { ModelMessage } from 'ai'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
+import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { artifactKindForSkill } from '../../lib/chat/skills'
@@ -12,6 +13,7 @@ import {
   RATE_LIMIT_WINDOW_MS,
 } from '../../lib/utils/constants'
 import { AppError, throwZonaError } from '../../lib/utils/errors'
+import { logServerFailure } from '../../lib/utils/server-log'
 import type { ArtifactInput } from '../../lib/utils/validation'
 import {
   executeArtifactGeneration,
@@ -53,8 +55,8 @@ export async function runFinalizeWithCompensation({
   } catch (dbError) {
     try {
       await deleteR2()
-    } catch (cleanupError) {
-      console.error('Artifact R2 compensation failed', cleanupError)
+    } catch {
+      logServerFailure('artifact.storage_cleanup_failed')
     }
     throw dbError
   }
@@ -147,7 +149,17 @@ export async function retryArtifactGenerationCore({
   if (!kind)
     throw new AppError('Skill artifact tidak didukung.', 400, 'ERR-003')
   const profile = ARTIFACT_PROFILES[kind]
+  return withInferenceCapacity(request, 1, (signal) =>
+    retryArtifactWithinCapacity(gen, userId, profile, signal),
+  )
+}
 
+async function retryArtifactWithinCapacity(
+  gen: typeof generationRuns.$inferSelect,
+  userId: string,
+  profile: (typeof ARTIFACT_PROFILES)[keyof typeof ARTIFACT_PROFILES],
+  signal: AbortSignal,
+) {
   const { instruction, requestId } = await loadCreateInstruction(
     gen.conversationId,
     gen.requestMessageId,
@@ -249,6 +261,7 @@ export async function retryArtifactGenerationCore({
       sourceArtifactId: revisionSource?.sourceArtifactId ?? null,
       sourceVersionId: revisionSource?.sourceVersionId ?? null,
     })
+    signal.throwIfAborted()
     await reserveGenerationBatchCredits(tx, {
       userId,
       reservations: [
@@ -259,6 +272,7 @@ export async function retryArtifactGenerationCore({
   })
 
   return executeArtifactGeneration({
+    signal,
     profile,
     operation: isRevision ? 'revise' : 'create',
     userId,

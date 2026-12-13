@@ -10,6 +10,10 @@ import {
 } from '../../lib/ai/credits'
 import { settleGeneration } from '../../lib/ai/generation-settlement'
 import { imagePart } from '../../lib/ai/image-part'
+import {
+  acquireInferenceCapacity,
+  withInferenceCapacity,
+} from '../../lib/ai/inference-capacity'
 import { createMultiplexStream, type StreamEvent } from '../../lib/ai/multiplex'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
@@ -29,6 +33,7 @@ import {
   usageRecords,
   webSources,
 } from '../../lib/db/schema'
+import { env } from '../../lib/env.server'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { searchProvider } from '../../lib/tavily/client'
@@ -40,9 +45,11 @@ import {
 } from '../../lib/utils/constants'
 import {
   AppError,
+  getZonaError,
   throwZonaError,
   type UsageLike,
 } from '../../lib/utils/errors'
+import { logServerFailure } from '../../lib/utils/server-log'
 import { generateTitle } from '../../lib/utils/title'
 import { type chatSchema, compareSchema } from '../../lib/utils/validation'
 import { buildArtifactCatalogContext } from './artifact-catalog-context'
@@ -65,7 +72,15 @@ export async function autoTitleConversation(
   prompt: string,
 ): Promise<void> {
   try {
-    const aiTitle = await generateAiTitle({ prompt })
+    const release = acquireInferenceCapacity()
+    let aiTitle: string | null = null
+    if (release) {
+      try {
+        aiTitle = await generateAiTitle({ prompt })
+      } finally {
+        release()
+      }
+    }
     const title = aiTitle ?? generateTitle(prompt)
     await db
       .update(conversations)
@@ -87,6 +102,38 @@ if (typeof window !== 'undefined') {
 
 export const controllers = new Map<string, AbortController>()
 
+async function failChatGeneration({
+  genId,
+  userId,
+  modelId,
+  amount,
+  signal,
+}: {
+  genId: string
+  userId: string
+  modelId: string
+  amount: number
+  signal: AbortSignal
+}) {
+  const timedOut =
+    signal.reason instanceof DOMException &&
+    signal.reason.name === 'TimeoutError'
+  const code = timedOut ? 'ERR-004' : 'ERR-001'
+  try {
+    const won = await finalizeTerminalRun({
+      genId,
+      status: signal.aborted && !timedOut ? 'cancelled' : 'failed',
+      error: { code, message: getZonaError(code).message },
+    })
+    if (won)
+      await refundCredits({ userId, generationRunId: genId, modelId, amount })
+  } catch {
+    logServerFailure('inference.settlement_failed')
+  } finally {
+    controllers.delete(genId)
+  }
+}
+
 function getRows<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[]
   return (result as { rows: T[] }).rows
@@ -94,7 +141,7 @@ function getRows<T>(result: unknown): T[] {
 
 async function waitForOneCompareGenerationTerminal(
   genId: string,
-  timeoutMs = 30000,
+  timeoutMs = env.GENERATION_TIMEOUT_MS + 10_000,
 ): Promise<string> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -111,7 +158,7 @@ async function waitForOneCompareGenerationTerminal(
 export async function settleComparisonRunBarrier(
   comparisonRunId: string,
   generationIds: string[],
-  timeoutMs = 30000,
+  timeoutMs = env.GENERATION_TIMEOUT_MS + 10_000,
 ): Promise<string> {
   await Promise.allSettled(
     generationIds.map((genId) =>
@@ -168,7 +215,16 @@ export async function sendMessageCore({
       'ERR-003',
     )
   }
+  return withInferenceCapacity(request, 1, (signal) =>
+    sendMessageWithinCapacity(data, userId, signal),
+  )
+}
 
+async function sendMessageWithinCapacity(
+  data: z.infer<typeof chatSchema>,
+  userId: string,
+  signal: AbortSignal,
+) {
   const creditRes = await db.execute(
     sql`SELECT credits FROM users WHERE id=${userId}`,
   )
@@ -308,7 +364,7 @@ export async function sendMessageCore({
         .where(
           and(
             eq(attachments.id, id),
-            eq(attachments.userId, session.user.id),
+            eq(attachments.userId, userId),
             eq(attachments.conversationId, convId),
             isNull(attachments.messageId),
           ),
@@ -335,6 +391,7 @@ export async function sendMessageCore({
   })
 
   try {
+    signal.throwIfAborted()
     await deductCredits({
       userId,
       generationRunId: genId,
@@ -375,8 +432,8 @@ export async function sendMessageCore({
         query: input.content,
       })
     }
-  } catch (e) {
-    console.error('retrieve failed', e)
+  } catch {
+    logServerFailure('document.retrieval_failed')
   }
   let ragSuffix = ''
   if (ragContext.length) {
@@ -398,8 +455,8 @@ export async function sendMessageCore({
         searchDepth: 'basic',
         maxResults: TAVILY_MAX_RESULTS,
       })
-    } catch (e) {
-      console.error('Tavily ERR-015', e)
+    } catch {
+      logServerFailure('search.request_failed')
       webResults = []
       webSearchFailed = true
     }
@@ -447,11 +504,20 @@ export async function sendMessageCore({
   }
 
   try {
+    signal.throwIfAborted()
     const result = streamText({
       model: nineRouter(routerModelId),
       system: systemPrompt,
       messages: aiMessages,
-      abortSignal: abortController.signal,
+      abortSignal: AbortSignal.any([signal, abortController.signal]),
+      onAbort: () =>
+        failChatGeneration({
+          genId,
+          userId,
+          modelId: input.modelId,
+          amount: cost,
+          signal,
+        }),
       onChunk: () => {
         if (firstTokenAt === null) firstTokenAt = Date.now()
       },
@@ -516,18 +582,22 @@ export async function sendMessageCore({
               amount: cost,
             })
           }
-        } catch (e) {
-          console.error('onFinish update failed', e)
+        } catch {
+          logServerFailure('inference.settlement_failed')
         } finally {
           controllers.delete(genId)
         }
       },
-      onError: async ({ error }) => {
+      onError: async () => {
+        logServerFailure('inference.single_failed')
         try {
           const won = await finalizeTerminalRun({
             genId,
             status: 'failed',
-            error: { message: (error as Error).message },
+            error: {
+              message: getZonaError('ERR-001').message,
+              code: 'ERR-001',
+            },
           })
           if (won) {
             await refundCredits({
@@ -537,8 +607,8 @@ export async function sendMessageCore({
               amount: cost,
             })
           }
-        } catch (e) {
-          console.error('onError single chat failed', e)
+        } catch {
+          logServerFailure('inference.settlement_failed')
         } finally {
           controllers.delete(genId)
         }
@@ -584,17 +654,16 @@ export async function sendMessageCore({
     }
 
     return response
-  } catch (err) {
-    controllers.delete(genId)
-    await db
-      .update(generationRuns)
-      .set({
-        status: 'failed',
-        error: { message: (err as Error).message },
-        completedAt: new Date(),
-      })
-      .where(eq(generationRuns.id, genId))
-    throw err
+  } catch {
+    logServerFailure('inference.single_failed')
+    await failChatGeneration({
+      genId,
+      userId,
+      modelId: input.modelId,
+      amount: cost,
+      signal,
+    })
+    throwZonaError(signal.aborted ? 'ERR-004' : 'ERR-001')
   }
 }
 
@@ -626,7 +695,16 @@ export async function sendCompareMessageCore({
       'ERR-003',
     )
   }
+  return withInferenceCapacity(request, data.modelIds.length, (signal) =>
+    sendCompareWithinCapacity(data, userId, signal),
+  )
+}
 
+async function sendCompareWithinCapacity(
+  data: z.infer<typeof compareSchema>,
+  userId: string,
+  signal: AbortSignal,
+) {
   // Validate catalog eligibility and collect costs/routerIds
   const creditRes = await db.execute(
     sql`SELECT credits FROM users WHERE id=${userId}`,
@@ -812,6 +890,7 @@ export async function sendCompareMessageCore({
   }
 
   try {
+    signal.throwIfAborted()
     await deductCompareCredits({
       userId,
       generationRunIds: genIds,
@@ -874,8 +953,8 @@ export async function sendCompareMessageCore({
         query: data.content,
       })
     }
-  } catch (e) {
-    console.error('retrieve failed', e)
+  } catch {
+    logServerFailure('document.retrieval_failed')
   }
   let ragSuffix = ''
   if (ragContext.length) {
@@ -896,8 +975,8 @@ export async function sendCompareMessageCore({
       webResultsCompare = await searchProvider.search(data.content, {
         maxResults: TAVILY_MAX_RESULTS,
       })
-    } catch (e) {
-      console.error('Tavily ERR-015', e)
+    } catch {
+      logServerFailure('search.request_failed')
       webResultsCompare = []
       webSearchFailedCompare = true
     }
@@ -974,6 +1053,7 @@ export async function sendCompareMessageCore({
     const routerId = routerModelIds[i]
     const assistantMsg = assistantMessages[i]
     const abortController = new AbortController()
+    const generationSignal = AbortSignal.any([signal, abortController.signal])
     controllers.set(genId, abortController)
     startTimes.set(genId, Date.now())
 
@@ -993,11 +1073,20 @@ export async function sendCompareMessageCore({
         const eventTypes = new Set<string>(['generation-start'])
 
         try {
+          generationSignal.throwIfAborted()
           const result = streamText({
             model: nineRouter(routerId),
             system: systemPrompt,
             messages: aiMessages,
-            abortSignal: abortController.signal,
+            abortSignal: generationSignal,
+            onAbort: () =>
+              failChatGeneration({
+                genId,
+                userId,
+                modelId,
+                amount: costs[i],
+                signal: generationSignal,
+              }),
             onChunk: () => {
               if (!firstTokenAts.has(genId))
                 firstTokenAts.set(genId, Date.now())
@@ -1085,14 +1174,15 @@ export async function sendCompareMessageCore({
                     amount: costs[i],
                   })
                 }
-              } catch (e) {
-                console.error('onFinish compare failed', e)
+              } catch {
+                logServerFailure('inference.settlement_failed')
               } finally {
                 controllers.delete(genId)
               }
             },
-            onError: ({ error }) => {
-              streamState.errorMessage = (error as Error).message
+            onError: () => {
+              logServerFailure('inference.compare_failed')
+              streamState.errorMessage = getZonaError('ERR-001').message
             },
           })
 
@@ -1210,6 +1300,7 @@ export async function sendCompareMessageCore({
             }),
             () => null,
           )
+          generationSignal.throwIfAborted()
           const settlement = settleGeneration(sdkFinish)
 
           console.info(
@@ -1259,41 +1350,17 @@ export async function sendCompareMessageCore({
           }
           controller.close()
           controllers.delete(genId)
-        } catch (err) {
-          const msg = (err as Error).message
-          // If abort, mark cancelled else failed
-          const isAbort =
-            (err as Error).name === 'AbortError' ||
-            abortController.signal.aborted
-          if (isAbort) {
-            try {
-              await db
-                .update(generationRuns)
-                .set({
-                  status: 'cancelled',
-                  reasoningContent: accumulatedReasoning || null,
-                  completedAt: new Date(),
-                })
-                .where(eq(generationRuns.id, genId))
-            } catch {}
-          } else {
-            try {
-              await db
-                .update(generationRuns)
-                .set({
-                  status: 'failed',
-                  reasoningContent: accumulatedReasoning || null,
-                  error: { message: msg },
-                  completedAt: new Date(),
-                })
-                .where(eq(generationRuns.id, genId))
-              await refundCredits({
-                userId,
-                generationRunId: genId,
-                modelId,
-                amount: costs[i],
-              })
-            } catch {}
+        } catch {
+          const msg = getZonaError('ERR-001').message
+          await failChatGeneration({
+            genId,
+            userId,
+            modelId,
+            amount: costs[i],
+            signal: generationSignal,
+          })
+          if (!generationSignal.aborted) {
+            logServerFailure('inference.compare_failed')
             controller.enqueue({
               generationId: genId,
               modelId,
@@ -1410,9 +1477,18 @@ export async function retryGenerationCore({
   if (isArtifactSkill(gen.skillId ?? 'none')) {
     return retryArtifactGenerationCore({ generationId, request })
   }
+  return withInferenceCapacity(request, 1, (signal) =>
+    retryChatWithinCapacity(gen, session.user.id, signal),
+  )
+}
 
+async function retryChatWithinCapacity(
+  gen: typeof generationRuns.$inferSelect,
+  userId: string,
+  signal: AbortSignal,
+) {
   const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${session.user.id}`,
+    sql`SELECT credits FROM users WHERE id=${userId}`,
   )
   const rows = getRows<{ credits: number }>(creditRes)
   const cur = rows[0]?.credits ?? 0
@@ -1445,7 +1521,7 @@ export async function retryGenerationCore({
 
     if (mentionRows.length > 0) {
       const resolved = await resolveArtifactMentions({
-        userId: session.user.id,
+        userId,
         conversationId: gen.conversationId,
         mentions: mentionRows,
       })
@@ -1483,12 +1559,19 @@ export async function retryGenerationCore({
     status: 'streaming',
     startedAt: new Date(),
   })
-  await deductCredits({
-    userId: session.user.id,
-    generationRunId: newGenId,
-    modelId: gen.modelId,
-    amount: cost,
-  })
+  try {
+    signal.throwIfAborted()
+    await deductCredits({
+      userId,
+      generationRunId: newGenId,
+      modelId: gen.modelId,
+      amount: cost,
+    })
+  } catch (error) {
+    await db.delete(generationRuns).where(eq(generationRuns.id, newGenId))
+    await db.delete(messages).where(eq(messages.id, newMsg.id))
+    throw error
+  }
   const abortController = new AbortController()
   controllers.set(newGenId, abortController)
   const startTime = Date.now()
@@ -1497,7 +1580,15 @@ export async function retryGenerationCore({
     model: nineRouter(gen.routerModelId),
     system: buildSystemPrompt({ skillId: gen.skillId ?? 'none' }),
     messages: aiMessages,
-    abortSignal: abortController.signal,
+    abortSignal: AbortSignal.any([signal, abortController.signal]),
+    onAbort: () =>
+      failChatGeneration({
+        genId: newGenId,
+        userId,
+        modelId: gen.modelId,
+        amount: cost,
+        signal: AbortSignal.any([signal, abortController.signal]),
+      }),
     onChunk: () => {
       if (firstTokenAt === null) firstTokenAt = Date.now()
     },
@@ -1527,7 +1618,7 @@ export async function retryGenerationCore({
           .where(eq(messages.id, newMsg.id))
         if (usage) {
           await db.insert(usageRecords).values({
-            userId: session.user.id,
+            userId,
             generationRunId: newGenId,
             modelId: gen.modelId,
             promptTokens: u.inputTokens ?? 0,
@@ -1553,7 +1644,7 @@ export async function retryGenerationCore({
           .where(eq(generationRuns.id, newGenId))
         try {
           await refundCredits({
-            userId: session.user.id,
+            userId,
             generationRunId: newGenId,
             modelId: gen.modelId,
             amount: cost,
@@ -1562,24 +1653,15 @@ export async function retryGenerationCore({
       }
       controllers.delete(newGenId)
     },
-    onError: async ({ error }) => {
-      await db
-        .update(generationRuns)
-        .set({
-          status: 'failed',
-          error: { message: (error as Error).message },
-          completedAt: new Date(),
-        })
-        .where(eq(generationRuns.id, newGenId))
-      try {
-        await refundCredits({
-          userId: session.user.id,
-          generationRunId: newGenId,
-          modelId: gen.modelId,
-          amount: cost,
-        })
-      } catch {}
-      controllers.delete(newGenId)
+    onError: async () => {
+      logServerFailure('inference.retry_failed')
+      await failChatGeneration({
+        genId: newGenId,
+        userId,
+        modelId: gen.modelId,
+        amount: cost,
+        signal,
+      })
     },
   })
   // cast boundary: AI SDK StreamTextResult version variance

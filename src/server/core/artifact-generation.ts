@@ -11,7 +11,9 @@ import {
   refundCredits,
   reserveGenerationBatchCredits,
 } from '../../lib/ai/credits'
+import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
 import type { ArtifactKind } from '../../lib/artifacts/contracts'
+import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import {
   artifactKindForSkill,
@@ -25,6 +27,7 @@ import {
   generationRuns,
   messages,
 } from '../../lib/db/schema'
+import { env } from '../../lib/env.server'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { RATE_LIMIT_WINDOW_MS } from '../../lib/utils/constants'
@@ -33,6 +36,7 @@ import {
   throwZonaError,
   type UsageLike,
 } from '../../lib/utils/errors'
+import { logServerFailure } from '../../lib/utils/server-log'
 import type {
   ArtifactOperation,
   CompareArtifactInput,
@@ -161,6 +165,9 @@ async function refundOnce({
 }
 
 export type ArtifactWorkerInput = {
+  signal?: AbortSignal
+  turn?: Promise<void>
+  onSettled?: () => void
   profile: ArtifactProfile
   operation: 'create' | 'revise' | 'fork'
   userId: string
@@ -220,6 +227,9 @@ export async function executeArtifactGeneration(
   } = input
 
   const abortController = new AbortController()
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, abortController.signal])
+    : abortController.signal
   controllers.set(genId, abortController)
 
   const encoder = new TextEncoder()
@@ -264,7 +274,7 @@ export async function executeArtifactGeneration(
         finishReason?: string | null
       }) => {
         console.warn(
-          `[ARTIFACT_DIAG] stage=${reason.phase} kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} finishReason=${reason.finishReason ?? 'n/a'} contentLength=${reason.contentLength}${reason.issues ? ` issues=${reason.issues.join(',')}` : ''}`,
+          `[ARTIFACT_DIAG] stage=${reason.phase} kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} finishReason=${reason.finishReason ?? 'n/a'} contentLength=${reason.contentLength}`,
         )
         return (async () => {
           const message =
@@ -346,11 +356,13 @@ export async function executeArtifactGeneration(
       let firstDeltaLogged = false
 
       try {
+        await input.turn
+        signal.throwIfAborted()
         const result = streamText({
           model: nineRouter(routerModelId),
           system: systemPrompt,
           messages: aiMessages,
-          abortSignal: abortController.signal,
+          abortSignal: signal,
           onChunk: () => {
             if (firstTokenAt === null) firstTokenAt = Date.now()
           },
@@ -436,7 +448,7 @@ export async function executeArtifactGeneration(
           }
         }
 
-        if (abortController.signal.aborted) {
+        if (signal.aborted) {
           await refundOnce({
             userId,
             genId,
@@ -605,11 +617,8 @@ export async function executeArtifactGeneration(
                     ...baseFinalize,
                     finalizationMode: 'create',
                   })
-        } catch (finalizeErr) {
-          console.error(
-            `[ARTIFACT_DIAG] stage=finalize_failed kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} errorName=${finalizeErr instanceof Error ? finalizeErr.name : 'unknown'}`,
-          )
-          console.error('Artifact finalize failed:', finalizeErr)
+        } catch {
+          logServerFailure('artifact.finalization_failed')
           const wonFinalize = await finalizeTerminalRun({
             genId,
             status: 'failed',
@@ -734,11 +743,9 @@ export async function executeArtifactGeneration(
         })
       } catch (err) {
         const isAbort =
-          (err as Error).name === 'AbortError' || abortController.signal.aborted
+          (err instanceof Error && err.name === 'AbortError') || signal.aborted
         if (!isAbort) {
-          console.error(
-            `[ARTIFACT_DIAG] stage=stream_error kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} errorName=${err instanceof Error ? err.name : 'unknown'} errorMessage=${err instanceof Error ? err.message.slice(0, 200) : 'unknown'}`,
-          )
+          logServerFailure('inference.artifact_failed', profile.kind)
         }
         try {
           if (isAbort) {
@@ -764,8 +771,8 @@ export async function executeArtifactGeneration(
               })
             }
           }
-        } catch (dbErr) {
-          console.error('Error during artifact failure cleanup:', dbErr)
+        } catch {
+          logServerFailure('inference.artifact_settlement_failed')
         }
 
         logArtifactLifecycle({
@@ -833,6 +840,7 @@ export async function executeArtifactGeneration(
         }
       } finally {
         controllers.delete(genId)
+        input.onSettled?.()
         try {
           controller.close()
         } catch {}
@@ -949,14 +957,43 @@ export async function generateArtifactsCore({
   request: Request
 }): Promise<Response> {
   const session = await getAuthSession(request)
+  checkUserNotBanned(session.user)
   const userId = session.user.id
+  await assertArtifactConversation(data.conversationId, userId)
 
   const planned = await planArtifactOperations({
     userId,
     operation: data.operation,
     content: data.content,
   })
+  return withInferenceCapacity(request, planned.length, (signal) =>
+    generateArtifactsWithinCapacity(data, userId, planned, signal),
+  )
+}
 
+async function assertArtifactConversation(
+  conversationId: string | undefined,
+  userId: string,
+) {
+  if (!conversationId) return
+  const [conversation] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.id, conversationId),
+        eq(conversations.userId, userId),
+      ),
+    )
+  if (!conversation) throw new AppError('Forbidden', 403, 'ERR-003')
+}
+
+async function generateArtifactsWithinCapacity(
+  data: GenerateArtifactsInput,
+  userId: string,
+  planned: Awaited<ReturnType<typeof planArtifactOperations>>,
+  signal: AbortSignal,
+) {
   const mentionInputs = extractMentions(data.operation)
   let resolvedMentions: ResolvedArtifactMention[] = []
   if (mentionInputs.length > 0) {
@@ -1079,8 +1116,8 @@ export async function generateArtifactsCore({
         const truncated = joined.length > 4000 ? joined.slice(0, 4000) : joined
         createRagSuffix = `\n\nContext from documents:\n${truncated}`
       }
-    } catch (e) {
-      console.error('retrieve failed in artifact pipeline', e)
+    } catch {
+      logServerFailure('document.retrieval_failed')
     }
   }
 
@@ -1234,6 +1271,7 @@ export async function generateArtifactsCore({
       rows.push({ assistantMsgId: assistantMsg.id, genId, targetIndex: i })
     }
 
+    signal.throwIfAborted()
     await reserveGenerationBatchCredits(tx, { userId, reservations })
 
     return {
@@ -1352,7 +1390,9 @@ export async function generateArtifactsCore({
     }
 
     const responses = await Promise.all(
-      workerInputs.map((worker) => executeArtifactGeneration(worker)),
+      workerInputs.map((worker) =>
+        executeArtifactGeneration({ ...worker, signal }),
+      ),
     )
     return multiplexArtifactResponses(responses, preflight.convId)
   } catch (workerSetupError) {
@@ -1368,8 +1408,8 @@ export async function generateArtifactsCore({
           modelId: data.modelId,
           amount: cost,
         })
-      } catch (refundErr) {
-        console.error('Failed to compensate preflight row', refundErr)
+      } catch {
+        logServerFailure('inference.artifact_settlement_failed')
       }
     }
     throw workerSetupError
@@ -1396,7 +1436,7 @@ export function deriveCompareTerminalStatus(
 
 async function waitForOneGenerationTerminal(
   genId: string,
-  timeoutMs = 30000,
+  timeoutMs = env.GENERATION_TIMEOUT_MS + 10_000,
 ): Promise<string> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -1431,8 +1471,8 @@ async function settleCompareArtifactRuns(args: {
         .update(comparisonRuns)
         .set({ status, completedAt: new Date() })
         .where(eq(comparisonRuns.id, runId))
-    } catch (err) {
-      console.error('Compare artifact barrier update failed:', err)
+    } catch {
+      logServerFailure('inference.comparison_barrier_failed')
     }
   }
 }
@@ -1467,7 +1507,9 @@ export async function generateCompareArtifactsCore({
   request: Request
 }): Promise<Response> {
   const session = await getAuthSession(request)
+  checkUserNotBanned(session.user)
   const userId = session.user.id
+  await assertArtifactConversation(data.conversationId, userId)
 
   const comparePlan = await planCompareArtifactOperations({
     userId,
@@ -1475,6 +1517,48 @@ export async function generateCompareArtifactsCore({
     modelIds: data.modelIds,
     content: data.content,
   })
+  return withInferenceCapacity(request, data.modelIds.length, (signal) =>
+    generateCompareArtifactsWithinCapacity(data, userId, comparePlan, signal),
+  )
+}
+
+function startCompareWorkers(
+  workers: ArtifactWorkerInput[],
+  signal: AbortSignal,
+) {
+  const groups = Map.groupBy(workers, (worker) => worker.comparisonRunId)
+  let turn = Promise.resolve()
+  const jobs: { worker: ArtifactWorkerInput; response: Promise<Response> }[] =
+    []
+  for (const group of groups.values()) {
+    const nextTurn = Promise.withResolvers<void>()
+    let remaining = group.length
+    const onSettled = () => {
+      if (--remaining === 0) nextTurn.resolve()
+    }
+    for (const worker of group) {
+      const response = executeArtifactGeneration({
+        ...worker,
+        signal,
+        turn,
+        onSettled,
+      }).catch((error) => {
+        onSettled()
+        throw error
+      })
+      jobs.push({ worker, response })
+    }
+    turn = nextTurn.promise
+  }
+  return jobs
+}
+
+async function generateCompareArtifactsWithinCapacity(
+  data: CompareArtifactInput,
+  userId: string,
+  comparePlan: Awaited<ReturnType<typeof planCompareArtifactOperations>>,
+  signal: AbortSignal,
+) {
   const planned = comparePlan.targets
 
   const mentionInputs = extractMentions(data.operation)
@@ -1631,8 +1715,8 @@ export async function generateCompareArtifactsCore({
         const truncated = joined.length > 4000 ? joined.slice(0, 4000) : joined
         createRagSuffix = `\n\nContext from documents:\n${truncated}`
       }
-    } catch (e) {
-      console.error('retrieve failed in artifact compare pipeline', e)
+    } catch {
+      logServerFailure('document.retrieval_failed')
     }
   }
 
@@ -1809,6 +1893,7 @@ export async function generateCompareArtifactsCore({
       })
     }
 
+    signal.throwIfAborted()
     await reserveGenerationBatchCredits(tx, { userId, reservations })
 
     return {
@@ -1923,9 +2008,8 @@ export async function generateCompareArtifactsCore({
       })
     }
 
-    const settled = await Promise.allSettled(
-      workerInputs.map((worker) => executeArtifactGeneration(worker)),
-    )
+    const jobs = startCompareWorkers(workerInputs, signal)
+    const settled = await Promise.allSettled(jobs.map((job) => job.response))
     const responses: Response[] = []
     const generationIds = preflight.rows.map((r) => r.genId)
     for (let i = 0; i < settled.length; i++) {
@@ -1933,7 +2017,7 @@ export async function generateCompareArtifactsCore({
       if (result.status === 'fulfilled') {
         responses.push(result.value)
       } else {
-        const worker = workerInputs[i]
+        const worker = jobs[i].worker
         try {
           const won = await finalizeTerminalRun({
             genId: worker.genId,
@@ -1948,8 +2032,8 @@ export async function generateCompareArtifactsCore({
               amount: worker.cost,
             })
           }
-        } catch (err) {
-          console.error('Compare worker start cleanup failed:', err)
+        } catch {
+          logServerFailure('inference.artifact_settlement_failed')
         }
         logArtifactLifecycle({
           generationId: worker.genId,
@@ -1970,7 +2054,7 @@ export async function generateCompareArtifactsCore({
     void settleCompareArtifactRuns({
       comparisonRunIds: preflight.comparisonRunIds,
       generationIds,
-    }).catch((err) => console.error('Compare artifact barrier failed:', err))
+    }).catch(() => logServerFailure('inference.comparison_barrier_failed'))
 
     return multiplexCompareArtifactResponses(responses, {
       conversationId: preflight.convId,
@@ -1991,8 +2075,8 @@ export async function generateCompareArtifactsCore({
           modelId: row.modelId,
           amount: pricing?.cost ?? 0,
         })
-      } catch (refundErr) {
-        console.error('Failed to compensate preflight compare row', refundErr)
+      } catch {
+        logServerFailure('inference.artifact_settlement_failed')
       }
     }
     throw workerSetupError
