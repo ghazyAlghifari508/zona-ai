@@ -30,6 +30,8 @@ export function getApiBaseUrl(isProduction: boolean): string {
 }
 
 function getAuthorizationHeader(): string {
+  if (!env.MIDTRANS_SERVER_KEY)
+    throwPaymentProviderError('Payment configuration unavailable')
   return `Basic ${Buffer.from(`${env.MIDTRANS_SERVER_KEY}:`).toString('base64')}`
 }
 
@@ -54,12 +56,16 @@ async function fetchMidtrans(
   url: string,
   init: RequestInit,
   retryOn5xx: boolean,
+  signal?: AbortSignal,
 ): Promise<Response> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     try {
       const response = await fetch(url, {
         ...init,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        redirect: 'error',
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+          : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
 
       if (retryOn5xx && response.status >= 500 && attempt < MAX_ATTEMPTS - 1) {
@@ -68,7 +74,7 @@ async function fetchMidtrans(
 
       return response
     } catch {
-      if (attempt === MAX_ATTEMPTS - 1) {
+      if (signal?.aborted || attempt === MAX_ATTEMPTS - 1) {
         return throwPaymentProviderError('Midtrans request failed')
       }
     }
@@ -123,6 +129,7 @@ export async function createSnapTransaction(params: {
 
 export async function getTransactionStatus(
   orderId: string,
+  signal?: AbortSignal,
 ): Promise<MidtransStatus> {
   const url = `${getApiBaseUrl(env.MIDTRANS_IS_PRODUCTION === 'true')}/v2/${encodeURIComponent(orderId)}/status`
 
@@ -134,6 +141,7 @@ export async function getTransactionStatus(
         headers: getHeaders(),
       },
       true,
+      signal,
     )
 
     if (!response.ok) {

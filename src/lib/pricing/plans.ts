@@ -1,5 +1,7 @@
 ﻿export type PlanId = 'free' | 'pro' | 'ultra'
 
+import { COMPARE_MAX_MODELS } from '../utils/constants'
+
 export interface PricingPlan {
   id: PlanId
   name: string
@@ -38,12 +40,17 @@ export const pricingPlans: PricingPlan[] = [
       icon: 'bg-sky-tint text-notion-blue',
     },
     features: [
-      { text: '100 kredit per bulan', included: true, icon: 'credits' },
-      { text: 'Akses semua model AI', included: true, icon: 'models' },
-      { text: 'Compare Mode hingga 2 model', included: true, icon: 'compare' },
+      {
+        text: 'Akses model sesuai saldo kredit',
+        included: true,
+        icon: 'models',
+      },
+      {
+        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
+        included: true,
+        icon: 'compare',
+      },
       { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-      { text: 'Prioritas kecepatan', included: false, icon: 'speed' },
-      { text: 'Dukungan prioritas', included: false, icon: 'support' },
     ],
   },
   {
@@ -59,12 +66,17 @@ export const pricingPlans: PricingPlan[] = [
       icon: 'bg-sky-tint text-notion-blue',
     },
     features: [
-      { text: '2.000 kredit per bulan', included: true, icon: 'credits' },
-      { text: 'Akses semua model AI', included: true, icon: 'models' },
-      { text: 'Compare Mode hingga 4 model', included: true, icon: 'compare' },
+      {
+        text: 'Akses model sesuai saldo kredit',
+        included: true,
+        icon: 'models',
+      },
+      {
+        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
+        included: true,
+        icon: 'compare',
+      },
       { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-      { text: 'Prioritas kecepatan', included: true, icon: 'speed' },
-      { text: 'Dukungan prioritas', included: false, icon: 'support' },
     ],
   },
   {
@@ -80,12 +92,17 @@ export const pricingPlans: PricingPlan[] = [
       icon: 'bg-white/15 text-white',
     },
     features: [
-      { text: '10.000 kredit per bulan', included: true, icon: 'credits' },
-      { text: 'Akses semua model AI', included: true, icon: 'models' },
-      { text: 'Compare Mode hingga 4 model', included: true, icon: 'compare' },
+      {
+        text: 'Akses model sesuai saldo kredit',
+        included: true,
+        icon: 'models',
+      },
+      {
+        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
+        included: true,
+        icon: 'compare',
+      },
       { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-      { text: 'Prioritas kecepatan', included: true, icon: 'speed' },
-      { text: 'Dukungan prioritas', included: true, icon: 'support' },
     ],
   },
 ]

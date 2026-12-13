@@ -51,6 +51,7 @@ afterEach(() => {
 describe('Midtrans environment', () => {
   const validInput = {
     ...process.env,
+    PAYMENTS_ENABLED: 'true',
     MIDTRANS_SERVER_KEY: 'SB-Mid-server-test-key',
     MIDTRANS_CLIENT_KEY: 'SB-Mid-client-test-key',
   }
@@ -61,6 +62,11 @@ describe('Midtrans environment', () => {
 
     expect(envSchema.safeParse(withoutServerKey).success).toBe(false)
     expect(envSchema.safeParse(withoutClientKey).success).toBe(false)
+  })
+
+  it('accepts missing merchant keys when checkout is disabled', () => {
+    const { MIDTRANS_SERVER_KEY: _serverKey, MIDTRANS_CLIENT_KEY: _clientKey, ...withoutKeys } = validInput
+    expect(envSchema.parse({ ...withoutKeys, PAYMENTS_ENABLED: 'false' }).PAYMENTS_ENABLED).toBe('false')
   })
 
   it('defaults to sandbox and rejects invalid environment switches', () => {

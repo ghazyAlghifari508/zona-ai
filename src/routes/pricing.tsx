@@ -3,16 +3,20 @@ import { useEffect } from 'react'
 import { MarketingLayout } from '@/components/layout/MarketingLayout'
 import { PricingSection } from '@/components/pricing/PricingSection'
 import { authClient } from '@/lib/auth/auth-client'
-import { getPricingSummaryFn } from '@/server/functions/payments'
+import { formatPrice } from '@/lib/pricing/plans'
+import {
+  getCheckoutDetailsFn,
+  getPricingSummaryFn,
+} from '@/server/functions/payments'
 import { getOptionalSession } from '@/server/functions/session'
 
 export const Route = createFileRoute('/pricing')({
   staleTime: 60_000,
   loader: async () => {
     const session = await getOptionalSession()
-    if (!session) return { session: null, summary: null }
-    const summary = await getPricingSummaryFn()
-    return { session, summary }
+    const summary = session ? await getPricingSummaryFn() : null
+    const checkout = await getCheckoutDetailsFn()
+    return { session, summary, checkout }
   },
   component: PricingPage,
 })
@@ -47,7 +51,35 @@ function PricingPage() {
       <PricingSection
         activePlanId={summary?.activePlanId ?? 'free'}
         isAuthenticated={Boolean(activeSession?.user)}
+        paymentsEnabled={loaderData.checkout.enabled}
       />
+      {loaderData.checkout.history.length > 0 && (
+        <section className="mt-8 rounded-xl border border-hairline bg-pure-white p-6">
+          <h2 className="mb-3 font-semibold">Riwayat pembelian terbaru</h2>
+          <ul className="divide-y divide-hairline">
+            {loaderData.checkout.history.map((payment) => (
+              <li
+                key={payment.orderId}
+                className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
+              >
+                <span>
+                  {payment.planId.toUpperCase()} ·{' '}
+                  {formatPrice(payment.amountIdr)} ·{' '}
+                  {payment.creditsGranted.toLocaleString('id-ID')} kredit
+                </span>
+                <span>
+                  {payment.status === 'paid'
+                    ? 'Dibayar'
+                    : payment.status === 'pending' ||
+                        payment.status === 'creating'
+                      ? 'Menunggu pembayaran'
+                      : 'Tidak selesai'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </MarketingLayout>
   )
 }

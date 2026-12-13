@@ -30,7 +30,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: 'kredit',
     title: 'Berapa kredit yang saya dapatkan, dan kapan di-reset?',
     content:
-      'Akun gratis mendapatkan 100 kredit setiap awal bulan. Saldo kredit bulanan diperbarui otomatis setiap tanggal 1 dan tidak diakumulasikan ke bulan berikutnya.',
+      'Akun baru mendapat 100 kredit saat mendaftar. Saldo berkurang sesuai biaya model yang digunakan.',
   },
   {
     id: '2',
@@ -44,7 +44,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: 'kredit',
     title: 'Apa yang terjadi jika kredit saya habis?',
     content:
-      'Jika kuota kredit bulanan habis, kamu dapat menunggu pembaruan kuota di awal bulan berikutnya atau melakukan upgrade ke paket Pro maupun Ultra untuk menambah kapasitas kredit.',
+      'Saat pembelian tersedia, kamu bisa menambah saldo dengan paket Pro atau Ultra. Kredit diberikan sekaligus setelah pembayaran terverifikasi.',
   },
   {
     id: '4',

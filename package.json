@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "start": "bun .output/server/index.mjs",
+    "start": "bun --no-env-file .output/server/index.mjs",
     "db:migrate": "drizzle-kit migrate",
     "db:bootstrap": "bun src/lib/db/catalog-cli.ts bootstrap",
     "db:catalog:export": "bun src/lib/db/catalog-cli.ts export",

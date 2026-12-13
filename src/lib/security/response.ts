@@ -1,0 +1,40 @@
+export function securityHeaders(nonce: string, snapOrigin?: string): Headers {
+  const scripts = ["'self'", `'nonce-${nonce}'`, snapOrigin]
+    .filter(Boolean)
+    .join(' ')
+  return new Headers({
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      `script-src ${scripts}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      `connect-src 'self'${snapOrigin ? ` ${snapOrigin}` : ''}`,
+      `frame-src ${snapOrigin ?? "'none'"}`,
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join('; '),
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  })
+}
+
+export function isTrustedApiRequest(request: Request, origin: string): boolean {
+  const path = new URL(request.url).pathname
+  if (
+    !path.startsWith('/api/') ||
+    ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
+    path.startsWith('/api/auth/') ||
+    path === '/api/payments/midtrans/webhook'
+  )
+    return true
+  const header = request.headers.get('origin')
+  return header
+    ? header === origin
+    : request.headers.get('sec-fetch-site') === 'same-origin'
+}

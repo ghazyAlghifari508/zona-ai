@@ -17,7 +17,9 @@ import { Route as BantuanRouteImport } from './routes/bantuan'
 import { Route as ErrorRouteImport } from './routes/error'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FeedbackRouteImport } from './routes/feedback'
+import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as ReadyzRouteImport } from './routes/readyz'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAuditLogRouteImport } from './routes/admin/audit-log'
@@ -37,6 +39,7 @@ import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
 import { Route as ApiFeedbackAttachmentRouteImport } from './routes/api/feedback/attachment'
 import { Route as ApiFeedbackUploadRouteImport } from './routes/api/feedback/upload'
 import { Route as ApiFilesUploadRouteImport } from './routes/api/files/upload'
+import { Route as ApiPaymentsMidtransWebhookRouteImport } from './routes/api/payments/midtrans/webhook'
 import { Route as ApiArtifactsArtifactIdVersionsVersionIdRouteImport } from './routes/api/artifacts/$artifactId/versions/$versionId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -79,9 +82,19 @@ const FeedbackRoute = FeedbackRouteImport.update({
   path: '/feedback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HealthzRoute = HealthzRouteImport.update({
+  id: '/healthz',
+  path: '/healthz',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReadyzRoute = ReadyzRouteImport.update({
+  id: '/readyz',
+  path: '/readyz',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -180,6 +193,12 @@ const ApiFilesUploadRoute = ApiFilesUploadRouteImport.update({
   path: '/api/files/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPaymentsMidtransWebhookRoute =
+  ApiPaymentsMidtransWebhookRouteImport.update({
+    id: '/api/payments/midtrans/webhook',
+    path: '/api/payments/midtrans/webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiArtifactsArtifactIdVersionsVersionIdRoute =
   ApiArtifactsArtifactIdVersionsVersionIdRouteImport.update({
     id: '/api/artifacts/$artifactId/versions/$versionId',
@@ -196,7 +215,9 @@ export interface FileRoutesByFullPath {
   '/error': typeof ErrorRoute
   '/faq': typeof FaqRoute
   '/feedback': typeof FeedbackRoute
+  '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
   '/admin/credits': typeof AdminCreditsRoute
@@ -216,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
+  '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
 export interface FileRoutesByTo {
@@ -226,7 +248,9 @@ export interface FileRoutesByTo {
   '/error': typeof ErrorRoute
   '/faq': typeof FaqRoute
   '/feedback': typeof FeedbackRoute
+  '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
   '/admin/credits': typeof AdminCreditsRoute
@@ -246,6 +270,7 @@ export interface FileRoutesByTo {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments': typeof ApiAttachmentsIndexRoute
+  '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
 export interface FileRoutesById {
@@ -258,7 +283,9 @@ export interface FileRoutesById {
   '/error': typeof ErrorRoute
   '/faq': typeof FaqRoute
   '/feedback': typeof FeedbackRoute
+  '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
   '/admin/credits': typeof AdminCreditsRoute
@@ -278,6 +305,7 @@ export interface FileRoutesById {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
+  '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
 export interface FileRouteTypes {
@@ -291,7 +319,9 @@ export interface FileRouteTypes {
     | '/error'
     | '/faq'
     | '/feedback'
+    | '/healthz'
     | '/pricing'
+    | '/readyz'
     | '/settings'
     | '/admin/audit-log'
     | '/admin/credits'
@@ -311,6 +341,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments/'
+    | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -321,7 +352,9 @@ export interface FileRouteTypes {
     | '/error'
     | '/faq'
     | '/feedback'
+    | '/healthz'
     | '/pricing'
+    | '/readyz'
     | '/settings'
     | '/admin/audit-log'
     | '/admin/credits'
@@ -341,6 +374,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments'
+    | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   id:
     | '__root__'
@@ -352,7 +386,9 @@ export interface FileRouteTypes {
     | '/error'
     | '/faq'
     | '/feedback'
+    | '/healthz'
     | '/pricing'
+    | '/readyz'
     | '/settings'
     | '/admin/audit-log'
     | '/admin/credits'
@@ -372,6 +408,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments/'
+    | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   fileRoutesById: FileRoutesById
 }
@@ -384,7 +421,9 @@ export interface RootRouteChildren {
   ErrorRoute: typeof ErrorRoute
   FaqRoute: typeof FaqRoute
   FeedbackRoute: typeof FeedbackRoute
+  HealthzRoute: typeof HealthzRoute
   PricingRoute: typeof PricingRoute
+  ReadyzRoute: typeof ReadyzRoute
   SettingsRoute: typeof SettingsRoute
   AuthSignInRoute: typeof AuthSignInRoute
   AuthSignUpRoute: typeof AuthSignUpRoute
@@ -398,6 +437,7 @@ export interface RootRouteChildren {
   ApiFeedbackUploadRoute: typeof ApiFeedbackUploadRoute
   ApiFilesUploadRoute: typeof ApiFilesUploadRoute
   ApiAttachmentsIndexRoute: typeof ApiAttachmentsIndexRoute
+  ApiPaymentsMidtransWebhookRoute: typeof ApiPaymentsMidtransWebhookRoute
   ApiArtifactsArtifactIdVersionsVersionIdRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
 
@@ -459,11 +499,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FeedbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/healthz': {
+      id: '/healthz'
+      path: '/healthz'
+      fullPath: '/healthz'
+      preLoaderRoute: typeof HealthzRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pricing': {
       id: '/pricing'
       path: '/pricing'
       fullPath: '/pricing'
       preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/readyz': {
+      id: '/readyz'
+      path: '/readyz'
+      fullPath: '/readyz'
+      preLoaderRoute: typeof ReadyzRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -599,6 +653,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFilesUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/payments/midtrans/webhook': {
+      id: '/api/payments/midtrans/webhook'
+      path: '/api/payments/midtrans/webhook'
+      fullPath: '/api/payments/midtrans/webhook'
+      preLoaderRoute: typeof ApiPaymentsMidtransWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/artifacts/$artifactId/versions/$versionId': {
       id: '/api/artifacts/$artifactId/versions/$versionId'
       path: '/api/artifacts/$artifactId/versions/$versionId'
@@ -638,7 +699,9 @@ const rootRouteChildren: RootRouteChildren = {
   ErrorRoute: ErrorRoute,
   FaqRoute: FaqRoute,
   FeedbackRoute: FeedbackRoute,
+  HealthzRoute: HealthzRoute,
   PricingRoute: PricingRoute,
+  ReadyzRoute: ReadyzRoute,
   SettingsRoute: SettingsRoute,
   AuthSignInRoute: AuthSignInRoute,
   AuthSignUpRoute: AuthSignUpRoute,
@@ -652,6 +715,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFeedbackUploadRoute: ApiFeedbackUploadRoute,
   ApiFilesUploadRoute: ApiFilesUploadRoute,
   ApiAttachmentsIndexRoute: ApiAttachmentsIndexRoute,
+  ApiPaymentsMidtransWebhookRoute: ApiPaymentsMidtransWebhookRoute,
   ApiArtifactsArtifactIdVersionsVersionIdRoute:
     ApiArtifactsArtifactIdVersionsVersionIdRoute,
 }

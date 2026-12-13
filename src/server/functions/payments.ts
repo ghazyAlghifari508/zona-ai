@@ -5,14 +5,17 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { z } from 'zod'
+import { getOptionalAuthSession } from '@/lib/auth/session'
+import { env } from '@/lib/env.server'
 import {
   createPaymentCore,
+  getPaymentHistoryCore,
   getPaymentStatusCore,
   getPricingSummaryCore,
 } from '../core/payments'
 
 const createPaymentData = z.object({
-  planId: z.enum(['starter', 'pro', 'power']),
+  planId: z.enum(['pro', 'ultra']),
   billingPeriod: z.enum(['monthly', 'yearly']),
 })
 
@@ -34,5 +37,16 @@ export const getPricingSummaryFn = createServerFn({ method: 'GET' }).handler(
   async () => {
     const request = getRequest() as Request
     return getPricingSummaryCore({ request })
+  },
+)
+
+export const getCheckoutDetailsFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    const request = getRequest()
+    const session = await getOptionalAuthSession(request)
+    return {
+      enabled: env.PAYMENTS_ENABLED === 'true',
+      history: session ? await getPaymentHistoryCore(request) : [],
+    }
   },
 )

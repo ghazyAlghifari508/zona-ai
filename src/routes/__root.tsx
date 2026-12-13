@@ -5,6 +5,7 @@ import {
   HeadContent,
   Outlet,
   Scripts,
+  useRouter,
 } from '@tanstack/react-router'
 import { ErrorView } from '@/components/layout/ErrorView'
 import { NotFoundView } from '@/components/layout/NotFoundView'
@@ -50,13 +51,14 @@ const THEME_BOOTSTRAP = `(function(){try{if(localStorage.getItem('zona-ai:theme'
 
 function Root() {
   const { queryClient } = Route.useRouteContext()
+  const nonce = useRouter().options.ssr?.nonce
   return (
     <html lang="id" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {/* eslint-disable-next-line -- static string, no user content */}
-        <script>{THEME_BOOTSTRAP}</script>
+        <script nonce={nonce}>{THEME_BOOTSTRAP}</script>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           rel="preconnect"

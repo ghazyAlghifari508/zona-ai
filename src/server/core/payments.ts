@@ -5,6 +5,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { getCreditBalance } from '../../lib/ai/credits'
+import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
 import { creditTransactions, payments, users } from '../../lib/db/schema'
@@ -18,6 +19,7 @@ import { verifyStatusSignature } from '../../lib/midtrans/signature'
 import {
   type InternalPaymentStatus,
   mapMidtransStatus,
+  midtransNotificationSchema,
 } from '../../lib/midtrans/status-schema'
 import {
   isBillingPeriod,
@@ -33,6 +35,7 @@ import {
   RATE_LIMIT_WINDOW_MS,
 } from '../../lib/utils/constants'
 import { AppError, throwZonaError, ZonaApiError } from '../../lib/utils/errors'
+import { logServerFailure } from '../../lib/utils/server-log'
 
 export async function settlePaymentIfPending(params: {
   orderId: string
@@ -99,8 +102,16 @@ async function loadRow(orderId: string): Promise<PaymentRow | undefined> {
 }
 
 function grossAmountRepresentsIdr(raw: string, amountIdr: number): boolean {
-  const parsed = Number(raw)
-  return Number.isFinite(parsed) && parsed === amountIdr
+  return /^\d+(?:\.0{1,2})?$/.test(raw) && Number(raw) === amountIdr
+}
+
+function signatureSecret() {
+  return (
+    env.MIDTRANS_SIGNATURE_SECRET_KEY ??
+    (env.NODE_ENV === 'production' || env.MIDTRANS_IS_PRODUCTION === 'true'
+      ? undefined
+      : env.MIDTRANS_SERVER_KEY)
+  )
 }
 
 export async function createPaymentCore(params: {
@@ -115,6 +126,20 @@ export async function createPaymentCore(params: {
   creditsGranted: number
 }> {
   const session = await getAuthSession(params.request)
+  checkUserNotBanned(session.user)
+  const clientKey = env.MIDTRANS_CLIENT_KEY
+  if (
+    env.PAYMENTS_ENABLED !== 'true' ||
+    !clientKey ||
+    !env.MIDTRANS_SERVER_KEY
+  ) {
+    throw new ZonaApiError(
+      'Pembelian kredit sedang tidak tersedia.',
+      'ERR-020',
+      503,
+      false,
+    )
+  }
   enforceRateLimit({
     key: `payment:create:${session.user.id}`,
     limit: RATE_LIMIT_PAYMENT_PER_MINUTE,
@@ -153,16 +178,17 @@ export async function createPaymentCore(params: {
     await db
       .update(payments)
       .set({ status: 'pending', snapToken: snap.token })
-      .where(eq(payments.id, row.id))
+      .where(and(eq(payments.id, row.id), eq(payments.status, 'creating')))
     return {
       orderId,
       snapToken: snap.token,
-      clientKey: env.MIDTRANS_CLIENT_KEY,
+      clientKey,
       isProduction: env.MIDTRANS_IS_PRODUCTION === 'true',
       amountIdr: resolved.amountIdr,
       creditsGranted: resolved.creditsGranted,
     }
   } catch (error) {
+    logServerFailure('payment.checkout_failed')
     await db
       .update(payments)
       .set({ status: 'failed' })
@@ -171,16 +197,23 @@ export async function createPaymentCore(params: {
   }
 }
 
-async function applyMidtransStatus(row: PaymentRow): Promise<{
+async function applyMidtransStatus(
+  row: PaymentRow,
+  signal?: AbortSignal,
+): Promise<{
   row: PaymentRow
   settlement: { creditsGranted: number; balanceAfter: number } | null
 }> {
-  const status = await getTransactionStatus(row.orderId)
+  const status = signal
+    ? await getTransactionStatus(row.orderId, signal)
+    : await getTransactionStatus(row.orderId)
+  const secret = signatureSecret()
+  if (!secret) throwZonaError('ERR-021')
   const signatureValid = await verifyStatusSignature({
     orderId: status.order_id,
     statusCode: status.status_code,
     grossAmountRaw: status.gross_amount,
-    serverKey: env.MIDTRANS_SERVER_KEY,
+    serverKey: secret,
     signatureKey: status.signature_key,
   })
   if (!signatureValid) throwZonaError('ERR-021')
@@ -198,21 +231,26 @@ async function applyMidtransStatus(row: PaymentRow): Promise<{
     return { row, settlement: null }
   }
   if (mapped === 'paid') {
+    if (status.status_code !== '200') throwZonaError('ERR-021')
     if (status.fraud_status && status.fraud_status !== 'accept') {
       return { row, settlement: null }
     }
-    const settledAt = status.settlement_time
+    const providerTime = status.settlement_time
       ? new Date(`${status.settlement_time.replace(' ', 'T')}+07:00`)
       : new Date()
     const settlement = await settlePaymentIfPending({
       orderId: row.orderId,
       midtransTransactionId: status.transaction_id,
       paymentType: status.payment_type,
-      settledAt,
+      settledAt: Number.isNaN(providerTime.getTime())
+        ? new Date()
+        : providerTime,
     })
     const fresh = (await loadRow(row.orderId)) ?? row
     return { row: fresh, settlement }
   }
+  if (mapped === 'pending')
+    return { row: (await loadRow(row.orderId)) ?? row, settlement: null }
   const updated = await db
     .update(payments)
     .set({ status: mapped })
@@ -223,7 +261,43 @@ async function applyMidtransStatus(row: PaymentRow): Promise<{
       ),
     )
     .returning()
-  return { row: updated[0] ?? row, settlement: null }
+  return {
+    row: updated[0] ?? (await loadRow(row.orderId)) ?? row,
+    settlement: null,
+  }
+}
+
+export async function handleMidtransNotification(
+  input: unknown,
+  signal: AbortSignal,
+): Promise<void> {
+  const notification = midtransNotificationSchema.safeParse(input)
+  if (!notification.success) throw new AppError('Invalid notification', 400)
+  const payload = notification.data
+  const secret = signatureSecret()
+  if (!secret || !env.MIDTRANS_SERVER_KEY)
+    throw new AppError('Payment verification unavailable', 503)
+  if (
+    !(await verifyStatusSignature({
+      orderId: payload.order_id,
+      statusCode: payload.status_code,
+      grossAmountRaw: payload.gross_amount,
+      serverKey: secret,
+      signatureKey: payload.signature_key,
+    }))
+  )
+    throw new AppError('Invalid notification', 403)
+
+  const row = await loadRow(payload.order_id)
+  if (!row) throw new AppError('Unknown payment', 404)
+  if (
+    !grossAmountRepresentsIdr(payload.gross_amount, row.amountIdr) ||
+    (payload.currency !== undefined && payload.currency !== 'IDR')
+  ) {
+    throw new AppError('Invalid notification', 400)
+  }
+  if (TERMINAL_STATUSES.includes(row.status)) return
+  await applyMidtransStatus(row, signal)
 }
 
 export async function getPaymentStatusCore(params: {
@@ -249,6 +323,7 @@ export async function getPaymentStatusCore(params: {
   if (TERMINAL_STATUSES.includes(row.status)) {
     return { status: row.status }
   }
+  if (!env.MIDTRANS_SERVER_KEY) return { status: row.status }
   try {
     const applied = await applyMidtransStatus(row)
     if (applied.settlement) {
@@ -261,6 +336,7 @@ export async function getPaymentStatusCore(params: {
     }
     return { status: applied.row.status }
   } catch (error) {
+    logServerFailure('payment.status_failed')
     if (error instanceof ZonaApiError && error.code === 'ERR-021') throw error
     return { status: row.status }
   }
@@ -270,11 +346,15 @@ export async function reconcilePendingPaymentsCore(params: {
   request: Request
 }): Promise<{ reconciled: number }> {
   const session = await getAuthSession(params.request)
+  if (!env.MIDTRANS_SERVER_KEY) return { reconciled: 0 }
   const pending = await db
     .select()
     .from(payments)
     .where(
-      and(eq(payments.userId, session.user.id), eq(payments.status, 'pending')),
+      and(
+        eq(payments.userId, session.user.id),
+        inArray(payments.status, ['creating', 'pending']),
+      ),
     )
     .orderBy(desc(payments.createdAt))
     .limit(PAYMENT_RECONCILE_MAX_ROWS)
@@ -285,10 +365,27 @@ export async function reconcilePendingPaymentsCore(params: {
       const applied = await applyMidtransStatus(row)
       if (applied.row.status !== before) reconciled += 1
     } catch {
-      // isolated: one bad row never fails the rest
+      logServerFailure('payment.reconciliation_failed')
     }
   }
   return { reconciled }
+}
+
+export async function getPaymentHistoryCore(request: Request) {
+  const session = await getAuthSession(request)
+  return db
+    .select({
+      orderId: payments.orderId,
+      planId: payments.planId,
+      status: payments.status,
+      amountIdr: payments.amountIdr,
+      creditsGranted: payments.creditsGranted,
+      createdAt: payments.createdAt,
+    })
+    .from(payments)
+    .where(eq(payments.userId, session.user.id))
+    .orderBy(desc(payments.createdAt))
+    .limit(25)
 }
 
 export async function getPricingSummaryCore(params: {

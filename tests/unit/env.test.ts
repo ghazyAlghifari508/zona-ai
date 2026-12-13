@@ -40,6 +40,28 @@ for (const [k, v] of Object.entries(validEnv)) {
 const { envSchema, env } = await import('../../src/lib/env.server')
 
 describe('env.server', () => {
+  const production = {
+    ...validEnv,
+    NODE_ENV: 'production',
+    APP_URL: 'https://app.example.test',
+    BETTER_AUTH_URL: 'https://app.example.test',
+    BETTER_AUTH_SECRET: 'd2-test-A1p3rZ6wG8L0C5s7T4b2uK9v',
+    ADMIN_EMAILS: 'admin@example.test',
+    MIDTRANS_SIGNATURE_SECRET_KEY: 'synthetic-signer',
+  }
+
+  it('requires matching HTTPS origins, an administrator and a generated secret in production', () => {
+    expect(envSchema.safeParse(production).success).toBe(true)
+    for (const change of [
+      { APP_URL: 'http://app.example.test' },
+      { BETTER_AUTH_URL: 'https://login.example.test' },
+      { ADMIN_EMAILS: '' },
+      { BETTER_AUTH_SECRET: 'a'.repeat(40) },
+      { MIDTRANS_SIGNATURE_SECRET_KEY: undefined },
+    ]) {
+      expect(envSchema.safeParse({ ...production, ...change }).success).toBe(false)
+    }
+  })
   it('parses valid env without throwing', () => {
     expect(() => envSchema.parse(validEnv)).not.toThrow()
   })

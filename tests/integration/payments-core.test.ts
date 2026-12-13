@@ -25,11 +25,13 @@ import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
 import { PAYMENT_RECONCILE_MAX_ROWS } from '../../src/lib/utils/constants'
 import { env } from '../../src/lib/env.server'
 import { db } from '../../src/lib/db/index'
-import { payments, users } from '../../src/lib/db/schema'
+import { creditTransactions, payments, users } from '../../src/lib/db/schema'
+import { midtransWebhook } from '../../src/routes/api/payments/midtrans/webhook'
 import {
   createPaymentCore,
   getPaymentStatusCore,
   getPricingSummaryCore,
+  getPaymentHistoryCore,
   reconcilePendingPaymentsCore,
 } from '../../src/server/core/payments'
 
@@ -127,6 +129,59 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await cleanUsers()
+})
+
+describe('Midtrans notification', () => {
+  function notify(payload: unknown) {
+    return midtransWebhook(new Request('http://localhost/api/payments/midtrans/webhook', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    }))
+  }
+
+  it('validates signatures before asking Midtrans or changing the ledger', async () => {
+    const orderId = 'zona-pro-webhook-invalid'
+    await insertRow(orderId, 'pending')
+    expect((await notify(statusPayload(orderId, 'settlement', { signatureOverride: 'a'.repeat(128) }))).status).toBe(403)
+    expect(mocks.getTransactionStatus).not.toHaveBeenCalled()
+    expect(await userBalance(USER_A)).toBe(100)
+  })
+
+  it('settles a creating payment once across webhook and polling while checkout is disabled', async () => {
+    const orderId = 'zona-pro-webhook-early'
+    await insertRow(orderId, 'creating')
+    mocks.getTransactionStatus.mockResolvedValue(statusPayload(orderId, 'settlement'))
+    const enabled = env.PAYMENTS_ENABLED
+    try {
+      env.PAYMENTS_ENABLED = 'false'
+      await expect(createPaymentCore({ request: REQUEST, data: { planId: 'pro', billingPeriod: 'monthly' } })).rejects.toMatchObject({ status: 503 })
+      expect(mocks.createSnapTransaction).not.toHaveBeenCalled()
+      const [first, duplicate] = await Promise.all([
+        notify(statusPayload(orderId, 'pending')),
+        notify(statusPayload(orderId, 'settlement')),
+        getPaymentStatusCore({ request: REQUEST, data: { orderId } }),
+      ])
+      expect(first.status).toBe(200)
+      expect(duplicate.status).toBe(200)
+      expect((await notify(statusPayload(orderId, 'pending'))).status).toBe(200)
+      expect(await rowStatus(orderId)).toBe('paid')
+      expect(await userBalance(USER_A)).toBe(2100)
+      expect(await db.select().from(creditTransactions).where(eq(creditTransactions.userId, USER_A))).toHaveLength(1)
+      expect(await getPaymentHistoryCore(REQUEST)).toMatchObject([{ orderId, status: 'paid' }])
+      mocks.userId = USER_B
+      expect(await getPaymentHistoryCore(REQUEST)).toEqual([])
+    } finally {
+      env.PAYMENTS_ENABLED = enabled
+    }
+  })
+
+  it('returns a retriable failure when the authoritative amount disagrees', async () => {
+    const orderId = 'zona-pro-webhook-amount'
+    await insertRow(orderId, 'pending')
+    mocks.getTransactionStatus.mockResolvedValue(statusPayload(orderId, 'settlement', { grossAmount: '1.00' }))
+    expect((await notify(statusPayload(orderId, 'settlement'))).status).toBe(503)
+    expect(await rowStatus(orderId)).toBe('pending')
+    expect(await userBalance(USER_A)).toBe(100)
+  })
 })
 
 describe('createPaymentCore', () => {

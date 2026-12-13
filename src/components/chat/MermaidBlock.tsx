@@ -15,7 +15,7 @@ function ensureMermaidInitialized() {
   mermaid.initialize({
     startOnLoad: false,
     theme: isDark ? 'dark' : 'neutral',
-    securityLevel: 'loose',
+    securityLevel: 'strict',
     fontFamily: 'Inter, system-ui, sans-serif',
     suppressErrorRendering: true,
   })

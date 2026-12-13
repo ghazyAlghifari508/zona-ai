@@ -19,6 +19,7 @@ import {
   type PricingPlan,
   type PurchasablePlanId,
   pricingPlans,
+  resolvePurchase,
 } from '@/lib/pricing/plans'
 import { cn } from '@/lib/utils'
 import {
@@ -57,6 +58,7 @@ function PlanCard({
   plan,
   yearly,
   isCurrent,
+  paymentsEnabled,
   purchaseState,
   onPurchase,
   onCheckStatus,
@@ -64,20 +66,23 @@ function PlanCard({
   plan: PricingPlan
   yearly: boolean
   isCurrent: boolean
+  paymentsEnabled: boolean
   purchaseState: PurchaseState
   onPurchase: (billingPeriod: BillingPeriod) => void
   onCheckStatus: () => void
 }) {
   const isDark = plan.id === 'ultra'
-  const price = yearly ? plan.priceYearly : plan.priceMonthly
-  const period = yearly ? '/tahun' : '/bulan'
+  const offer = isPurchasablePlan(plan.id)
+    ? resolvePurchase(plan.id, yearly ? 'yearly' : 'monthly')
+    : null
+  const price = offer?.amountIdr ?? 0
   const muted = isDark ? 'text-white/60' : 'text-graphite'
   const heading = isDark ? 'text-white' : 'text-ink'
   const isFree = plan.id === 'free'
   const isBusy = purchaseState === 'creating' || purchaseState === 'awaiting'
   const buttonLabel =
     isFree && isCurrent ? 'Paket saat ini' : `Pilih ${plan.name}`
-  const buttonDisabled = isFree || isBusy
+  const buttonDisabled = isFree || isBusy || !paymentsEnabled
   const showTick = !isBusy && !(isFree && isCurrent)
 
   return (
@@ -95,7 +100,7 @@ function PlanCard({
         </h3>
         {isCurrent && (
           <span className="text-[11px] font-medium text-graphite">
-            Paket saat ini
+            {isFree ? 'Paket awal' : 'Pembelian terakhir'}
           </span>
         )}
       </div>
@@ -103,7 +108,8 @@ function PlanCard({
         {plan.tagline}
       </p>
       <p className={cn('mt-1 text-[12px]', muted)}>
-        {plan.credits.toLocaleString('id-ID')} kredit / bulan
+        {(offer?.creditsGranted ?? plan.credits).toLocaleString('id-ID')} kredit{' '}
+        {isFree ? 'saat daftar' : 'per pembelian'}
       </p>
 
       <div className="mt-5 flex items-baseline gap-1">
@@ -115,7 +121,9 @@ function PlanCard({
         >
           {price === 0 ? 'Rp0' : formatPrice(price)}
         </span>
-        <span className={cn('text-[13px]', muted)}>{period}</span>
+        {!isFree && (
+          <span className={cn('text-[13px]', muted)}>sekali bayar</span>
+        )}
       </div>
 
       <div
@@ -161,35 +169,37 @@ function PlanCard({
         })}
       </div>
 
-      <button
-        type="button"
-        data-testid={`plan-button-${plan.id}`}
-        disabled={buttonDisabled}
-        onClick={() => onPurchase(yearly ? 'yearly' : 'monthly')}
-        className={cn(
-          'mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60',
-          plan.highlight.button,
-        )}
-      >
-        {isBusy && (
-          <HugeiconsIcon
-            icon={Loading03Icon}
-            size={16}
-            strokeWidth={2}
-            className="animate-spin motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-        )}
-        {buttonLabel}
-        {showTick && (
-          <HugeiconsIcon
-            icon={Tick01Icon}
-            size={16}
-            strokeWidth={2}
-            aria-hidden="true"
-          />
-        )}
-      </button>
+      {(isFree || paymentsEnabled) && (
+        <button
+          type="button"
+          data-testid={`plan-button-${plan.id}`}
+          disabled={buttonDisabled}
+          onClick={() => onPurchase(yearly ? 'yearly' : 'monthly')}
+          className={cn(
+            'mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60',
+            plan.highlight.button,
+          )}
+        >
+          {isBusy && (
+            <HugeiconsIcon
+              icon={Loading03Icon}
+              size={16}
+              strokeWidth={2}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          )}
+          {buttonLabel}
+          {showTick && (
+            <HugeiconsIcon
+              icon={Tick01Icon}
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+      )}
 
       {purchaseState === 'paid' && (
         <div
@@ -250,7 +260,7 @@ function PricingSwitch({
           !yearly ? 'bg-ink text-pure-white' : 'text-ink/60 hover:text-ink',
         )}
       >
-        Bulanan
+        Paket standar
       </button>
       <button
         type="button"
@@ -260,8 +270,7 @@ function PricingSwitch({
           yearly ? 'bg-ink text-pure-white' : 'text-ink/60 hover:text-ink',
         )}
       >
-        Tahunan
-        <span className="text-[11px] font-medium">Hemat 20%</span>
+        Paket 12× kredit
       </button>
     </div>
   )
@@ -270,9 +279,11 @@ function PricingSwitch({
 export function PricingSection({
   activePlanId,
   isAuthenticated,
+  paymentsEnabled,
 }: {
   activePlanId: 'free' | PurchasablePlanId
   isAuthenticated: boolean
+  paymentsEnabled: boolean
 }) {
   const router = useRouter()
   const [yearly, setYearly] = useState(false)
@@ -343,6 +354,11 @@ export function PricingSection({
 
   return (
     <div>
+      {!paymentsEnabled && (
+        <p className="mb-4 text-center text-sm text-graphite">
+          Pembelian kredit sedang tidak tersedia.
+        </p>
+      )}
       <div className="mb-8 flex justify-center">
         <PricingSwitch yearly={yearly} setYearly={setYearly} />
       </div>
@@ -361,6 +377,7 @@ export function PricingSection({
               plan={plan}
               yearly={yearly}
               isCurrent={isCurrent}
+              paymentsEnabled={paymentsEnabled}
               purchaseState={purchaseState}
               onPurchase={(billingPeriod) => {
                 if (isPurchasablePlan(plan.id)) {
