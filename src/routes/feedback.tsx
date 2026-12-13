@@ -37,7 +37,7 @@ const FEEDBACK_TYPES: Array<{
   {
     id: 'general',
     title: 'Feedback Umum',
-    desc: 'Kritik, kesan, atau pertanyaan umum seputar Zona.ai.',
+    desc: 'Kritik, kesan, atau pertanyaan umum seputar ZonaLLM.',
     icon: Message01Icon,
   },
   {
@@ -238,7 +238,7 @@ function FeedbackPage() {
       user={activeSession?.user}
       authState={authState}
       title="Pusat Masukan & Feedback"
-      subtitle="Bantu kami menyempurnakan Zona.ai dengan membagikan saran, ide fitur, atau kendala yang Anda temukan."
+      subtitle="Bantu kami menyempurnakan ZonaLLM dengan membagikan saran, ide fitur, atau kendala yang Anda temukan."
       maxWidth="narrow"
     >
       <div className="mx-auto w-full max-w-xl">
@@ -258,7 +258,7 @@ function FeedbackPage() {
             <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-graphite">
               Terima kasih atas kontribusi Anda. Setiap masukan ditinjau
               langsung oleh tim pengembang kami untuk meningkatkan kualitas
-              Zona.ai.
+              ZonaLLM.
             </p>
             <div className="mt-6 flex justify-center gap-3">
               <button
@@ -288,7 +288,7 @@ function FeedbackPage() {
                     aria-hidden="true"
                   />
                   <span>
-                    Masuk dengan akun Zona.ai untuk mengirimkan feedback.
+                    Masuk dengan akun ZonaLLM untuk mengirimkan feedback.
                   </span>
                 </div>
                 <Link

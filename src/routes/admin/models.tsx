@@ -1224,7 +1224,7 @@ export function AdminModelsView({
           <DialogHeader>
             <AdminDialogTitle>Hapus model?</AdminDialogTitle>
             <AdminDialogDescription>
-              {deleteTarget?.name} akan dihapus dari pilihan model di Zona.ai.
+              {deleteTarget?.name} akan dihapus dari pilihan model di ZonaLLM.
               Percakapan dan riwayat penggunaan sebelumnya tetap tersimpan.
             </AdminDialogDescription>
           </DialogHeader>

@@ -24,7 +24,7 @@ describe('NotFoundView and ErrorView Components', () => {
   })
 
   describe('NotFoundView', () => {
-    it('renders big 404, natural copy, and single CTA back to ZonaAI', () => {
+    it('renders big 404, natural copy, and single CTA back to ZonaLLM', () => {
       render(<NotFoundView />)
 
       expect(screen.getByTestId('not-found-page')).toBeDefined()
@@ -37,7 +37,7 @@ describe('NotFoundView and ErrorView Components', () => {
       ).toBeDefined()
 
       const homeLink = screen.getByRole('link', {
-        name: /kembali ke zonaai/i,
+        name: /kembali ke zonallm/i,
       })
       expect(homeLink.getAttribute('href')).toBe('/')
     })

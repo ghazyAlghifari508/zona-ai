@@ -37,7 +37,7 @@ function BantuanPage() {
       user={activeSession?.user}
       authState={authState}
       title="Ada yang bisa kami bantu?"
-      subtitle="Temukan jawaban atau hubungi tim kami. Kami siap membantu kamu memaksimalkan Zona.ai."
+      subtitle="Temukan jawaban atau hubungi tim kami. Kami siap membantu kamu memaksimalkan ZonaLLM."
     >
       <HelpSection />
     </MarketingLayout>

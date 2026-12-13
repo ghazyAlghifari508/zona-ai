@@ -10,7 +10,7 @@ export function NotFoundView() {
       className="flex min-h-screen min-h-dvh w-full flex-col items-center justify-center bg-white p-6 sm:p-10 dark:bg-[#141414]"
     >
       <div className="flex max-w-[420px] flex-col items-center text-center">
-        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaAI" />
+        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaLLM" />
 
         <div className="select-none font-bold text-[72px] leading-none tracking-[-0.04em] text-ink sm:text-[88px]">
           404
@@ -35,7 +35,7 @@ export function NotFoundView() {
               strokeWidth={1.75}
               aria-hidden="true"
             />
-            <span>Kembali ke ZonaAI</span>
+            <span>Kembali ke ZonaLLM</span>
           </Link>
         </div>
       </div>

@@ -17,7 +17,7 @@ describe('conversation workspace empty state', () => {
     const { container } = render(<MessageList messages={[]} />)
 
     expect(container.textContent).not.toContain('Mulai percakapan')
-    expect(container.textContent).not.toContain('Tanyakan apa saja ke Zona.ai')
+    expect(container.textContent).not.toContain('Tanyakan apa saja ke ZonaLLM')
     expect(
       container
         .querySelector('[data-testid="message-list"]')

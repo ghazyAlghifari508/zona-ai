@@ -260,13 +260,13 @@ export function Sidebar({
             <>
               <BrandLogo
                 data-testid="brand-mark"
-                alt="ZonaAI"
+                alt="ZonaLLM"
                 size={32}
                 className="h-8 w-8"
               />
               <span className="min-w-0 flex-1 flex-col">
                 <span className="block text-[15px] font-bold tracking-[-0.02em] text-ink">
-                  ZonaAI
+                  ZonaLLM
                 </span>
                 <span className="block text-[11px] text-stone">
                   Your intelligent space

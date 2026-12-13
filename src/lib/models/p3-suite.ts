@@ -271,7 +271,7 @@ export function buildTextSuite(seed: number) {
   }
   return Object.entries(tasks).flatMap(([key, rows]) => {
     const category = z.enum(categoriesKeys).parse(key)
-    return rows.map(([prompt, expected, source = 'Zona.ai synthetic'], i) => ({
+    return rows.map(([prompt, expected, source = 'ZonaLLM synthetic'], i) => ({
       id: `${category}-${i + 1}`,
       category,
       difficulty: difficulty[i % difficulty.length],

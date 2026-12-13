@@ -518,7 +518,7 @@ export function AdminUsersView({
           <DialogHeader>
             <AdminDialogTitle>Blokir akun pengguna</AdminDialogTitle>
             <AdminDialogDescription>
-              Pengguna tidak dapat masuk atau menggunakan Zona.ai selama
+              Pengguna tidak dapat masuk atau menggunakan ZonaLLM selama
               diblokir.
             </AdminDialogDescription>
           </DialogHeader>
@@ -582,7 +582,7 @@ export function AdminUsersView({
           <DialogHeader>
             <AdminDialogTitle>Buka blokir pengguna</AdminDialogTitle>
             <AdminDialogDescription>
-              Pengguna dapat kembali masuk dan menggunakan Zona.ai.
+              Pengguna dapat kembali masuk dan menggunakan ZonaLLM.
             </AdminDialogDescription>
           </DialogHeader>
 
@@ -623,7 +623,7 @@ export function AdminUsersView({
           <DialogHeader>
             <AdminDialogTitle>Hapus pengguna permanen</AdminDialogTitle>
             <AdminDialogDescription>
-              Akun ini akan dihapus dari Zona.ai. Tindakan ini tidak dapat
+              Akun ini akan dihapus dari ZonaLLM. Tindakan ini tidak dapat
               dibatalkan.
             </AdminDialogDescription>
           </DialogHeader>

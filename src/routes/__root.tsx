@@ -30,11 +30,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     ],
     meta: [
       { charSet: 'utf-8' },
-      { title: 'Zona.ai — Ruang kerja AI multi-model' },
+      { title: 'ZonaLLM — Ruang kerja AI multi-model' },
       {
         name: 'description',
         content:
-          'Zona.ai — workspace chat AI multi-model dengan Compare Mode, web search, dan RAG.',
+          'ZonaLLM — workspace chat AI multi-model dengan Compare Mode, web search, dan RAG.',
       },
     ],
   }),

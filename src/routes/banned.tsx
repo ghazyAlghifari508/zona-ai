@@ -37,7 +37,7 @@ export function BannedPage() {
           Akun Ditangguhkan
         </h1>
         <p className="mt-3 text-[14px] leading-relaxed text-stone">
-          Akses ke akun Zona.ai Anda telah ditangguhkan. Jika Anda merasa ini
+          Akses ke akun ZonaLLM Anda telah ditangguhkan. Jika Anda merasa ini
           adalah kekeliruan, silakan hubungi tim dukungan kami untuk peninjauan
           lebih lanjut.
         </p>

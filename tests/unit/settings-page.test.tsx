@@ -142,7 +142,7 @@ describe('Settings Page', () => {
     // Heading and subtitle
     expect(screen.getByText('Pengaturan')).toBeTruthy()
     expect(
-      screen.getByText('Kelola akun dan preferensi ZonaAI Anda.'),
+      screen.getByText('Kelola akun dan preferensi ZonaLLM Anda.'),
     ).toBeTruthy()
 
     // User details

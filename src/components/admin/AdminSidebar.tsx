@@ -112,7 +112,7 @@ export function AdminSidebar({
         <div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
           <BrandLogo alt="" size={24} />
           <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.02em] text-admin-text">
-            ZonaAI
+            ZonaLLM
           </span>
           {collapseToggle}
         </div>

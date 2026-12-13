@@ -37,7 +37,7 @@ function FaqPage() {
       user={activeSession?.user}
       authState={authState}
       title="Pertanyaan yang Sering Diajukan"
-      subtitle="Jawaban seputar fitur, model AI, kredit, dan cara kerja Zona.ai."
+      subtitle="Jawaban seputar fitur, model AI, kredit, dan cara kerja ZonaLLM."
     >
       <FaqSection />
     </MarketingLayout>

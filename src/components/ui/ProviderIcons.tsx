@@ -244,7 +244,7 @@ export function ProviderIcon({
     )
   }
 
-  // 10. Zona AI / Auto Router
+  // 10. ZonaLLM / Auto Router
   if (p === 'zona' || p === 'zona-router' || p === 'auto') {
     if (inverted) {
       return (
@@ -254,14 +254,14 @@ export function ProviderIcon({
         >
           <img
             src="/assets/zonaai-logo-white.png"
-            alt="Zona.ai"
+            alt="ZonaLLM"
             width={size}
             height={size}
             className="h-full w-full shrink-0 object-contain dark:hidden"
           />
           <img
             src="/assets/zonaai-logo.png"
-            alt="Zona.ai"
+            alt="ZonaLLM"
             width={size}
             height={size}
             className="hidden h-full w-full shrink-0 object-contain dark:block"
@@ -277,14 +277,14 @@ export function ProviderIcon({
       >
         <img
           src="/assets/zonaai-logo.png"
-          alt="Zona.ai"
+          alt="ZonaLLM"
           width={size}
           height={size}
           className="h-full w-full shrink-0 object-contain dark:hidden"
         />
         <img
           src="/assets/zonaai-logo-white.png"
-          alt="Zona.ai"
+          alt="ZonaLLM"
           width={size}
           height={size}
           className="hidden h-full w-full shrink-0 object-contain dark:block"

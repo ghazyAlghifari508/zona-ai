@@ -810,7 +810,7 @@ export function Composer({
               onKeyDown={handleKeyDown}
               placeholder={
                 SKILLS.find((s) => s.id === skillId)?.example ??
-                'Tanyakan apa saja ke Zona.ai...'
+                'Tanyakan apa saja ke ZonaLLM...'
               }
               rows={1}
               data-testid="composer-input"

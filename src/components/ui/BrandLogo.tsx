@@ -8,7 +8,7 @@ type Props = {
 export function BrandLogo({
   size = 32,
   className = '',
-  alt = 'Zona.ai',
+  alt = 'ZonaLLM',
   'data-testid': testId,
 }: Props) {
   return (

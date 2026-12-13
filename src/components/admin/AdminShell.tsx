@@ -51,7 +51,7 @@ export function AdminShell({ children }: AdminShellProps) {
             </SheetTrigger>
             <BrandLogo alt="" size={22} />
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-admin-text">
-              ZonaAI
+              ZonaLLM
             </span>
           </header>
 

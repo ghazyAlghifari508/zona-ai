@@ -4,7 +4,7 @@ test('attachment button visible', async ({ page }) => {
   await page.setContent(`
     <div data-testid="composer" class="bg-pure-white rounded-xl border border-hairline-strong">
       <button data-testid="attachment-btn"><svg></svg></button>
-      <textarea data-testid="composer-input" placeholder="Tanyakan apa saja ke Zona.ai..."></textarea>
+      <textarea data-testid="composer-input" placeholder="Tanyakan apa saja ke ZonaLLM..."></textarea>
       <button data-testid="send-button"></button>
     </div>
   `)

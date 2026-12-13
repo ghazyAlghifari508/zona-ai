@@ -54,7 +54,7 @@ function ForbiddenView() {
       className="flex min-h-screen min-h-dvh w-full flex-col items-center justify-center bg-white p-6 sm:p-10 dark:bg-[#141414]"
     >
       <div className="flex max-w-[420px] flex-col items-center text-center">
-        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaAI" />
+        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaLLM" />
 
         <div className="select-none font-bold text-[72px] leading-none tracking-[-0.04em] text-ink sm:text-[88px]">
           403
@@ -111,7 +111,7 @@ function SystemErrorView({
       className="flex min-h-screen min-h-dvh w-full flex-col items-center justify-center bg-white p-6 sm:p-10 dark:bg-[#141414]"
     >
       <div className="flex max-w-[420px] flex-col items-center text-center">
-        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaAI" />
+        <BrandLogo size={28} className="mb-6 opacity-90" alt="ZonaLLM" />
 
         <div className="select-none font-bold text-[72px] leading-none tracking-[-0.04em] text-ink sm:text-[88px]">
           500
@@ -122,7 +122,7 @@ function SystemErrorView({
         </h1>
 
         <p className="mt-2 max-w-[340px] text-[14px] leading-relaxed text-stone">
-          Zona.ai mengalami kendala teknis saat memproses permintaan Anda.
+          ZonaLLM mengalami kendala teknis saat memproses permintaan Anda.
           Percakapan dan data Anda tetap aman.
         </p>
 

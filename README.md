@@ -1,8 +1,8 @@
-# Zona.ai
+# ZonaLLM
 
 > **The Restrained Multi-Model AI Evaluation & Reasoning Workspace**
 
-Zona.ai is an editorial, high-performance workspace designed for rigorous side-by-side AI model comparison, grounded retrieval, and artifact collaboration. Instead of locking workflows into a single model's walled garden, Zona.ai empowers developers, researchers, and creators to query multiple frontier models simultaneously, evaluate outputs under identical deterministic conditions, and work with living artifacts in a calm, distraction-free environment.
+ZonaLLM is an editorial, high-performance workspace designed for rigorous side-by-side AI model comparison, grounded retrieval, and artifact collaboration. Instead of locking workflows into a single model's walled garden, ZonaLLM empowers developers, researchers, and creators to query multiple frontier models simultaneously, evaluate outputs under identical deterministic conditions, and work with living artifacts in a calm, distraction-free environment.
 
 ---
 
@@ -10,7 +10,7 @@ Zona.ai is an editorial, high-performance workspace designed for rigorous side-b
 
 Modern frontier language models diverge substantially in reasoning depth, code generation idiomaticity, creative voice, and factual accuracy. Evaluating these differences through fragmented browser tabs or biased single-model interfaces leads to incomplete conclusions, hidden hallucinations, and inefficient prompt iteration.
 
-Zona.ai bridges this gap with a unified multi-model canvas. Users can query individual models or execute **Compare Mode**, dispatching a single prompt simultaneously across frontier models (such as GPT-4o, Claude 3.5 Sonnet, Gemini 1.5 Pro, DeepSeek V3, and Llama 3) with synchronized context, shared search retrieval, and zero synthetic latency.
+ZonaLLM bridges this gap with a unified multi-model canvas. Users can query individual models or execute **Compare Mode**, dispatching a single prompt simultaneously across frontier models (such as GPT-4o, Claude 3.5 Sonnet, Gemini 1.5 Pro, DeepSeek V3, and Llama 3) with synchronized context, shared search retrieval, and zero synthetic latency.
 
 ---
 
@@ -26,17 +26,17 @@ When developers or knowledge workers rely on a single default assistant:
 
 ## Core Philosophy: Radical Fairness & Determinism
 
-Benchmarking AI models in real-world workflows requires strict scientific control. Zona.ai enforces three non-negotiable principles of radical fairness:
+Benchmarking AI models in real-world workflows requires strict scientific control. ZonaLLM enforces three non-negotiable principles of radical fairness:
 
 1. **Deterministic Input Parity**: Every model in a comparison run receives the exact same system instructions, the exact same prompt wording, and the exact same conversation history. There are no hidden provider-specific prompt boosts or asymmetric penalties.
 2. **Unified External Context**: When Web Search or Document RAG is triggered, external sources are fetched once and shared identically across all active models. No model gets privileged or disparate search results.
-3. **Pure Signal Fidelity**: Zona.ai never simulates fake thinking phases, synthetic token pacing, or fabricated status delays. What you see is the true raw transmission from the inference engine.
+3. **Pure Signal Fidelity**: ZonaLLM never simulates fake thinking phases, synthetic token pacing, or fabricated status delays. What you see is the true raw transmission from the inference engine.
 
 ---
 
 ## Compare Mode: Orchestration & Multi-Model Workflow
 
-Compare Mode is the core innovation of Zona.ai. Rather than sending individual requests sequentially, the engine orchestrates simultaneous multi-model execution:
+Compare Mode is the core innovation of ZonaLLM. Rather than sending individual requests sequentially, the engine orchestrates simultaneous multi-model execution:
 
 - **2 to 4 Models in Side-by-Side Grid**: Select any combination of active models directly from the composer header. Compare lightweight models against heavy reasoning models, or test competing frontier LLMs head-to-head.
 - **Synchronized Generation Run**: Submitting a prompt generates a top-level comparison run linked to individual generation child entities in PostgreSQL.
@@ -47,9 +47,9 @@ Compare Mode is the core innovation of Zona.ai. Rather than sending individual r
 
 ## Parallel Streaming & Multiplexed Event Architecture
 
-To deliver genuine real-time feedback across up to four concurrent models without client network saturation, Zona.ai employs an event multiplexing architecture:
+To deliver genuine real-time feedback across up to four concurrent models without client network saturation, ZonaLLM employs an event multiplexing architecture:
 
-- **Single Multiplexed Stream**: Instead of firing four uncoordinated HTTP requests from the browser, the client maintains a single streaming connection to the Zona.ai server.
+- **Single Multiplexed Stream**: Instead of firing four uncoordinated HTTP requests from the browser, the client maintains a single streaming connection to the ZonaLLM server.
 - **Generation-Tagged SSE Frames**: Server-Sent Event (SSE) packets are tagged with discrete `generationId` and `modelId` metadata:
   ```json
   {
@@ -65,7 +65,7 @@ To deliver genuine real-time feedback across up to four concurrent models withou
 
 ## Independent Lifecycle & Fault-Tolerant Isolation
 
-In distributed AI systems, partial failure is an unavoidable reality: upstream providers experience momentary rate limits, timeout spikes, or content moderation blocks. Zona.ai treats partial failure as a first-class state:
+In distributed AI systems, partial failure is an unavoidable reality: upstream providers experience momentary rate limits, timeout spikes, or content moderation blocks. ZonaLLM treats partial failure as a first-class state:
 
 - **Isolated Error Boundaries**: If Model A hits an upstream timeout while Model B and Model C are actively generating, Model A renders an actionable error card (`ERR-005: Upstream Timeout`) while Models B and C complete uninterrupted.
 - **Granular Retries**: Users can retry an individual failed generation within a comparison run without re-running the entire set of models or wasting credits.
@@ -75,7 +75,7 @@ In distributed AI systems, partial failure is an unavoidable reality: upstream p
 
 ## Dynamic Model Registry: Zero Hardcoded Models
 
-Unlike traditional AI wrappers with static dropdown arrays baked into JavaScript bundles, Zona.ai implements a fully dynamic Model Registry:
+Unlike traditional AI wrappers with static dropdown arrays baked into JavaScript bundles, ZonaLLM implements a fully dynamic Model Registry:
 
 - **Runtime Gateway Synchronization**: Available models, parameter boundaries, and capabilities are discovered dynamically from the local 9Router gateway (`/v1/models`). When a new model drops, it becomes instantly accessible without redeploying frontend assets.
 - **Internal Model Abstraction**: The frontend interacts exclusively with internal model identifiers and capability contracts. Provider-specific endpoint strings, API keys, and routing quirks are entirely encapsulated within the server orchestration layer.
@@ -85,7 +85,7 @@ Unlike traditional AI wrappers with static dropdown arrays baked into JavaScript
 
 ## Dynamic Capability Negotiation
 
-Every model integrated through Zona.ai undergoes automated capability negotiation across five fundamental axes:
+Every model integrated through ZonaLLM undergoes automated capability negotiation across five fundamental axes:
 
 | Capability Flag | Description | Graceful Degradation Behavior |
 |---|---|---|
@@ -99,7 +99,7 @@ Every model integrated through Zona.ai undergoes automated capability negotiatio
 
 ## Web Intelligence Engine: Real-Time Grounding
 
-When questions depend on recent developments, financial figures, library documentations, or live breaking news, Zona.ai activates its server-side Web Intelligence Engine:
+When questions depend on recent developments, financial figures, library documentations, or live breaking news, ZonaLLM activates its server-side Web Intelligence Engine:
 
 - **Tavily Search Orchestration**: Search queries are formulated and dispatched directly to the Tavily AI search infrastructure on the server layer. Raw API keys remain securely guarded behind server boundaries.
 - **Content Extraction & Cleaning**: Incoming web pages are parsed, stripped of advertising clutter, CSS boilerplate, and tracking scripts, yielding clean Markdown context chunks.
@@ -111,7 +111,7 @@ When questions depend on recent developments, financial figures, library documen
 
 In traditional multi-model tools, searching while running multiple models triggers multiple redundant API requests. This introduces two fatal flaws: quadrupled search costs and subtle search result variance across models.
 
-Zona.ai solves this through **Single-Fetch Cached Distribution**:
+ZonaLLM solves this through **Single-Fetch Cached Distribution**:
 1. When Compare Mode executes with search enabled, the server executes a **single** consolidated search query.
 2. The extracted factual snippets are cached in memory for that comparison run.
 3. The exact identical source payload is injected into the context window of every compared model.
@@ -122,7 +122,7 @@ This guarantees that differences in model outputs stem purely from intrinsic mod
 
 ## Document Ingestion & Grounded RAG Pipeline
 
-For deep analytical inquiries on private codebases, technical specifications, or research papers, Zona.ai integrates an enterprise-grade retrieval pipeline:
+For deep analytical inquiries on private codebases, technical specifications, or research papers, ZonaLLM integrates an enterprise-grade retrieval pipeline:
 
 - **Cloudflare R2 Object Vault**: Uploaded PDFs, Markdown documents, and source files are encrypted and stored in Cloudflare R2 object storage. Original files are never exposed directly to public URLs.
 - **Hierarchical pgvector Storage**: Extracted text is segmented into semantically dense chunks, embedded into vector representations, and indexed using PostgreSQL with `pgvector` HNSW cosine similarity.
@@ -142,7 +142,7 @@ When a user attaches a document to a conversation:
 
 ## Interactive Artifact Canvas
 
-Long-form code implementations, complex SVG diagrams, financial spreadsheets, and structured technical specs should not be trapped inside narrow chat bubbles. Zona.ai introduces a dedicated **Artifact Canvas**:
+Long-form code implementations, complex SVG diagrams, financial spreadsheets, and structured technical specs should not be trapped inside narrow chat bubbles. ZonaLLM introduces a dedicated **Artifact Canvas**:
 
 - **Dual-Pane Interaction**: When a model produces a substantial code block, markdown document, or HTML snippet, it can be extracted into the side-by-side Canvas panel.
 - **Interactive Live Previews**: Web components, HTML/CSS prototypes, and SVG graphics render in an isolated, sandboxed iframe runtime with zero layout bleed.
@@ -170,8 +170,8 @@ When working with generated artifacts across multiple conversation turns, users 
 
 ## Agent Skills & Dynamic Tool Execution
 
-Zona.ai bridges pure text reasoning with active tool invocation:
-- **Model-Agnostic Tool Schema**: Tools and Agent Skills are defined as standard JSON Schemas. Zona.ai automatically translates tool definitions into provider-compliant parameter structures for OpenAI, Anthropic, and Gemini models.
+ZonaLLM bridges pure text reasoning with active tool invocation:
+- **Model-Agnostic Tool Schema**: Tools and Agent Skills are defined as standard JSON Schemas. ZonaLLM automatically translates tool definitions into provider-compliant parameter structures for OpenAI, Anthropic, and Gemini models.
 - **Visual Execution Cards**: Tool calls appear directly in the message timeline with input parameters, execution timing, and return payloads cleanly displayed in collapsible inspection cards.
 - **Fail-Safe Client Policy**: Model function invocations never execute unverified or dangerous server actions without explicit user permission and backend Zod validation boundaries.
 
@@ -179,7 +179,7 @@ Zona.ai bridges pure text reasoning with active tool invocation:
 
 ## Transparent Credit Ledger & Token Metering
 
-Zona.ai replaces opaque monthly flat subscriptions with granular, verifiable credit accounting:
+ZonaLLM replaces opaque monthly flat subscriptions with granular, verifiable credit accounting:
 - **Atomic Two-Phase Deduction**: Before dispatching a generation, the server verifies sufficient credit balance. Upon completion, exact prompt and completion token counts are calculated and deducted with sub-millicent precision.
 - **Zero-Markup Token Transparency**: Every generation footer features a usage breakdown showing exact prompt tokens, completion tokens, execution duration in milliseconds, and the exact credit cost incurred.
 - **Immutable Transaction Ledger**: Every credit top-up, usage deduction, and refund is stored as an immutable row in the PostgreSQL `credit_transactions` table, viewable anytime in the user account settings.
@@ -188,7 +188,7 @@ Zona.ai replaces opaque monthly flat subscriptions with granular, verifiable cre
 
 ## Midtrans Payment Gateway Integration
 
-Zona.ai offers seamless, localized credit top-ups powered by the Midtrans payment gateway:
+ZonaLLM offers seamless, localized credit top-ups powered by the Midtrans payment gateway:
 - **Comprehensive Payment Methods**: Users can purchase credit bundles using GoPay, QRIS, BCA/Mandiri/BNI Virtual Accounts, and major credit cards.
 - **Cryptographically Signed Webhooks**: Payment confirmations are validated using SHA-512 order signature hashes to prevent replay attacks or fraudulent balance alterations.
 - **Instant Balance Activation**: Once Midtrans signals payment settlement, credits are immediately deposited to the user's ledger, allowing uninterrupted generation workflows.
@@ -199,7 +199,7 @@ Zona.ai offers seamless, localized credit top-ups powered by the Midtrans paymen
 
 Most contemporary AI interfaces suffer from sensory overload: dark purples, aggressive neon gradients, noisy glassmorphism, and gratuitous particle animations.
 
-Zona.ai embraces the **MindMarket Design System**—a calm, tactile, editorial aesthetic inspired by fine Swiss typography and Japanese stationery:
+ZonaLLM embraces the **MindMarket Design System**—a calm, tactile, editorial aesthetic inspired by fine Swiss typography and Japanese stationery:
 - **Warm Paper Surfaces**: The primary background uses cream paper tones (`#f5f1e4`) that minimize optical fatigue during long research sessions.
 - **Pure White Elevation**: Active text cards, input composers, and canvas documents rest on pure white (`#ffffff`), establishing crisp visual hierarchy without heavy dropshadows.
 - **Hairline Sandstone Borders**: Subtle structure is achieved using razor-sharp 1px borders (`#e0dbce` and `#d5d5d4`) rather than blurry, high-spread shadows.
@@ -208,7 +208,7 @@ Zona.ai embraces the **MindMarket Design System**—a calm, tactile, editorial a
 
 ## Aesthetic Tokens & Anti-AI Slop Discipline
 
-Zona.ai enforces strict UI design constraints:
+ZonaLLM enforces strict UI design constraints:
 
 | Token Category | Token Value | Semantic Purpose |
 |---|---|---|
@@ -228,7 +228,7 @@ Zona.ai enforces strict UI design constraints:
 
 ## Workspace Architecture & Thread Management
 
-Workspaces in Zona.ai are built around clarity, rapid navigation, and permanence:
+Workspaces in ZonaLLM are built around clarity, rapid navigation, and permanence:
 - **Sidebar Hierarchy**: Past research conversations are organized chronologically, with pinned essential threads accessible with a single click.
 - **Instant Filter & Search**: Client-side filtering paired with PostgreSQL full-text search indexes enables sub-millisecond thread retrieval across thousands of historical queries.
 - **Thread Ownership & Isolation**: Conversations are strictly partitioned by authenticated user identity. Sessions cannot leak across accounts.
@@ -237,7 +237,7 @@ Workspaces in Zona.ai are built around clarity, rapid navigation, and permanence
 
 ## Automated Conversation Titling & Archiving
 
-To prevent cluttered sidebars filled with generic "New Chat" entries, Zona.ai incorporates asynchronous semantic titling:
+To prevent cluttered sidebars filled with generic "New Chat" entries, ZonaLLM incorporates asynchronous semantic titling:
 - **Background Summary Synthesis**: After the first prompt-response cycle completes, a lightweight utility model synthesizes a concise, descriptive title (3-5 words) reflecting the true core topic.
 - **Zero UI Latency**: Titling runs asynchronously on the server and patches the client cache via TanStack Query without interfering with ongoing generation streams.
 - **Controlled Deletion Cascades**: Deleting a conversation triggers atomic database cascades that remove messages, comparison runs, and vector embeddings while unlinking external R2 storage references.
@@ -246,7 +246,7 @@ To prevent cluttered sidebars filled with generic "New Chat" entries, Zona.ai in
 
 ## Observability, Telemetry & Langfuse Tracing
 
-For engineering teams evaluating model performance in production, Zona.ai incorporates deep server-side observability:
+For engineering teams evaluating model performance in production, ZonaLLM incorporates deep server-side observability:
 - **Hierarchical Span Tracing**: Every user prompt generates a root trace in Langfuse, nesting child spans for authentication checks, vector retrieval queries, search operations, and individual model generation streams.
 - **Strict Privacy Masking**: Prompts and sensitive file attachments can be masked or scrubbed from telemetry payloads according to strict enterprise privacy policies.
 - **Error Anomaly Tracking**: Upstream gateway timeouts, context overflow errors, and malformed JSON tool calls are captured with full stack traces for proactive system remediation.
@@ -264,7 +264,7 @@ Every generation column in Compare Mode includes real-time telemetry markers:
 
 ## Security Architecture & Server-Side Secret Custody
 
-Security is engineered as a foundational boundary in Zona.ai, not an afterthought:
+Security is engineered as a foundational boundary in ZonaLLM, not an afterthought:
 - **Zero Browser Exposure**: Upstream API keys (`NINE_ROUTER_API_KEY`, `TAVILY_API_KEY`, `DATABASE_URL`, and Cloudflare R2 credentials) never touch the client browser bundle. All third-party interactions are orchestrated strictly server-side.
 - **Better Auth Session Authorization**: Every database mutation and server query validates the caller's cryptographic session token. Direct client tampering of `userId` in payloads is completely rejected.
 - **Strict Content Security Policy (CSP)**: Sandboxed iframe execution for rendered HTML artifacts blocks parent window access, preventing malicious script escalation or credential exfiltration.
@@ -273,15 +273,15 @@ Security is engineered as a foundational boundary in Zona.ai, not an afterthough
 
 ## Data Privacy Discipline & Honest Status Transparency
 
-Zona.ai respects user autonomy and data privacy:
+ZonaLLM respects user autonomy and data privacy:
 - **No Training On Prompts**: User prompts and uploaded attachments are processed strictly for live inference and vector retrieval; they are never sold, harvested, or used to train third-party foundational models.
 - **Honest System Status**: The interface never displays synthetic "thinking" animations unless a real reasoning delta is emitted by the model. Connection status, upstream outages, and rate limits are communicated transparently with precise error codes (`ERR-001` through `ERR-019`).
 
 ---
 
-## Comparative Matrix: Zona.ai vs Alternatives
+## Comparative Matrix: ZonaLLM vs Alternatives
 
-| Dimension | Standard Chatbot (ChatGPT / Claude) | Generic Multi-Model Wrapper | Zona.ai |
+| Dimension | Standard Chatbot (ChatGPT / Claude) | Generic Multi-Model Wrapper | ZonaLLM |
 |---|---|---|---|
 | **Frontier Comparison** | Single model silo; manual copy-pasting | Basic tab switching or sequential API calls | True simultaneous parallel streaming (2-4 models) |
 | **Search Fairness** | Uncontrolled internal search logic | Duplicate multi-fetch search overhead | Single-fetch cached distribution across all models |
@@ -295,7 +295,7 @@ Zona.ai respects user autonomy and data privacy:
 
 ## User Personas & Practical Evaluation Workflows
 
-Zona.ai is calibrated for knowledge workers whose workflows demand rigorous validation across multiple frontier perspectives. Rather than trusting a single model's assertion, practitioners leverage Compare Mode across distinct operational domains.
+ZonaLLM is calibrated for knowledge workers whose workflows demand rigorous validation across multiple frontier perspectives. Rather than trusting a single model's assertion, practitioners leverage Compare Mode across distinct operational domains.
 
 ### 1. Software Engineering & Architecture Evaluation
 - **Implementation Divergence**: Test complex algorithms across Claude 3.5 Sonnet and GPT-4o side-by-side to compare idiomatic TypeScript usage, algorithmic complexity, and edge-case handling.
@@ -316,7 +316,7 @@ Zona.ai is calibrated for knowledge workers whose workflows demand rigorous vali
 
 ## Interface Anatomy: The Composer & Control Bar
 
-The Zona.ai Composer is designed for uninterrupted cognitive flow:
+The ZonaLLM Composer is designed for uninterrupted cognitive flow:
 - **Auto-Expanding Input Canvas**: Smooth auto-expanding textarea that accommodates single-line quick queries as comfortably as multi-paragraph architecture specifications.
 - **Unified Tool Pill Bar**: Toggle Web Search, Attach Files, and select Agent Skills with discrete, non-intrusive pill controls positioned along the bottom toolbar.
 - **Dynamic Model Multi-Picker**: Quickly add or remove models from the active comparison set with a popover that displays model provider families, token context sizes, and status indicators.
@@ -368,7 +368,7 @@ Designed for power users seeking uninterrupted keyboard flow:
 
 ## Architectural Invariants & Mechanical Integrity
 
-Zona.ai adheres to uncompromising software engineering standards:
+ZonaLLM adheres to uncompromising software engineering standards:
 - **Zero Type-Bypass Policy**: The entire codebase strictly forbids `as any`, `as never`, and `@ts-ignore`. Contracts between the client, server RPCs, and PostgreSQL are fully typed using Drizzle ORM and Zod schemas.
 - **Deterministic Error Taxonomy**: All backend failures map to explicit error identities (`ERR-001` through `ERR-019`), guaranteeing actionable debugging data for both users and automated monitoring systems.
 - **Fail-Closed Security Posture**: Rate limiting, balance deduction, and model routing operate on fail-closed principles, preventing unauthorized data exfiltration or resource overdrafts.
@@ -377,7 +377,7 @@ Zona.ai adheres to uncompromising software engineering standards:
 
 ## Product Roadmap & Future Frontiers
 
-Zona.ai continues to evolve as the vanguard multi-model environment:
+ZonaLLM continues to evolve as the vanguard multi-model environment:
 - **Multi-Turn Branching & Consensus Synthesis**: Select winning outputs from multiple models to generate an auto-synthesized hybrid response combining the best arguments of each.
 - **Native Sandboxed Code Execution**: Run Python data analysis, JavaScript algorithms, and SQL queries directly inside an isolated browser WebContainer.
 - **Team Workspaces & Collaborative Evaluation**: Share prompt benchmarks, blind comparison datasets, and artifact repositories across engineering teams.
@@ -387,8 +387,8 @@ Zona.ai continues to evolve as the vanguard multi-model environment:
 
 ## The Vision: Calm Intelligence
 
-In an era dominated by noise, sensational claims, and artificial intelligence lock-in, Zona.ai stands for clarity, restraint, and sovereignty. We believe that true productivity emerges not from blinding speeds or louder cheerleading, but from quiet, disciplined tools that present honest information cleanly and let the user decide.
+In an era dominated by noise, sensational claims, and artificial intelligence lock-in, ZonaLLM stands for clarity, restraint, and sovereignty. We believe that true productivity emerges not from blinding speeds or louder cheerleading, but from quiet, disciplined tools that present honest information cleanly and let the user decide.
 
 ---
 
-<sub>Built with craftsmanship for creators, engineers, and researchers worldwide. Zona.ai — Truth in Intelligence.</sub>
+<sub>Built with craftsmanship for creators, engineers, and researchers worldwide. ZonaLLM — Truth in Intelligence.</sub>

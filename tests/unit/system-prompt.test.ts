@@ -4,7 +4,7 @@ import { buildSystemPrompt } from '../../src/lib/ai/system-prompt'
 describe('system prompt', () => {
   it('none is natural', () => {
     const prompt = buildSystemPrompt({ skillId: 'none' })
-    expect(prompt).toContain('Zona.ai')
+    expect(prompt).toContain('ZonaLLM')
     expect(prompt).toMatch(/directly and briefly/)
     expect(prompt).toMatch(/plain everyday language/)
   })

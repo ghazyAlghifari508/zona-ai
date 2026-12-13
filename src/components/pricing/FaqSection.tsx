@@ -65,7 +65,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: 'file',
     title: 'Apa format dan batas ukuran file yang bisa diunggah?',
     content:
-      'Zona.ai mendukung dokumen PDF, Word (.docx), teks (.txt), CSV, dan gambar (PNG, JPG, WebP) dengan batas ukuran maksimal 10 MB per file.',
+      'ZonaLLM mendukung dokumen PDF, Word (.docx), teks (.txt), CSV, dan gambar (PNG, JPG, WebP) dengan batas ukuran maksimal 10 MB per file.',
   },
   {
     id: '7',
@@ -77,9 +77,9 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     id: '8',
     category: 'umum',
-    title: 'Model AI apa saja yang tersedia di Zona.ai?',
+    title: 'Model AI apa saja yang tersedia di ZonaLLM?',
     content:
-      'Zona.ai menyediakan beragam model terkemuka seperti OpenAI, Google (Gemini), Qwen, MiMo, GLM, dan model unggulan lainnya. Daftar model diperbarui secara dinamis.',
+      'ZonaLLM menyediakan beragam model terkemuka seperti OpenAI, Google (Gemini), Qwen, MiMo, GLM, dan model unggulan lainnya. Daftar model diperbarui secara dinamis.',
   },
   {
     id: '9',

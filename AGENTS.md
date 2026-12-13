@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Boot instructions for AI agents working on **Zona.ai**.
+Boot instructions for AI agents working on **ZonaLLM**.
 
 ## Read first
 
@@ -8,7 +8,7 @@ Boot instructions for AI agents working on **Zona.ai**.
 
 ---
 
-## What makes Zona.ai special
+## What makes ZonaLLM special
 
 A restrained, high-performance multi-model AI workspace for side-by-side model comparison. Four non-negotiables:
 

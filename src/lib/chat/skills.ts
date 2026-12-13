@@ -29,7 +29,7 @@ export const SKILL_REGISTRY: Record<SkillId, SkillDefinition> = {
     id: 'none',
     label: 'Tanpa skill',
     desc: 'Jawaban natural',
-    example: 'Tanyakan apa saja ke Zona.ai...',
+    example: 'Tanyakan apa saja ke ZonaLLM...',
     outputMode: 'chat',
     supportsCompare: true,
     artifactKind: null,

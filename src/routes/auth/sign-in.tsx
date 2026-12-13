@@ -49,18 +49,18 @@ function SignIn() {
           className="inline-flex items-center justify-center gap-2.5 transition-opacity hover:opacity-85"
           title="Kembali ke Beranda"
         >
-          <BrandLogo alt="Zona.ai" size={36} className="h-9 w-9" />
+          <BrandLogo alt="ZonaLLM" size={36} className="h-9 w-9" />
           <span className="text-[20px] font-bold tracking-tight text-ink">
-            Zona.ai
+            ZonaLLM
           </span>
         </Link>
 
         {/* Heading & Subtitle */}
         <h1 className="mt-6 text-[22px] font-bold tracking-tight text-ink">
-          Masuk ke Zona.ai
+          Masuk ke ZonaLLM
         </h1>
         <p className="mt-2 text-[14px] leading-relaxed text-stone">
-          Lanjutkan dengan akun Google Anda untuk mulai menggunakan Zona.ai.
+          Lanjutkan dengan akun Google Anda untuk mulai menggunakan ZonaLLM.
         </p>
 
         {error && (
@@ -119,7 +119,7 @@ function SignIn() {
         {/* Legal notice */}
         <p className="mt-6 text-[11.5px] leading-relaxed text-stone">
           Dengan masuk, Anda menyetujui Ketentuan Layanan dan Kebijakan Privasi
-          Zona.ai.
+          ZonaLLM.
         </p>
       </div>
     </div>

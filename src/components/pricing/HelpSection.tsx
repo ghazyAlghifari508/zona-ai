@@ -29,7 +29,7 @@ type HelpChannel = InternalHelpChannel | ExternalHelpChannel
 const HELP_CHANNELS: readonly HelpChannel[] = [
   {
     title: 'Dokumentasi',
-    description: 'Pelajari cara kerja Zona.ai langkah demi langkah.',
+    description: 'Pelajari cara kerja ZonaLLM langkah demi langkah.',
     icon: BookOpen01Icon,
     to: '/faq',
     accent: 'bg-sky-tint text-notion-blue',

@@ -114,7 +114,7 @@ function SettingsPage() {
       user={user}
       authState="authenticated"
       title="Pengaturan"
-      subtitle="Kelola akun dan preferensi ZonaAI Anda."
+      subtitle="Kelola akun dan preferensi ZonaLLM Anda."
       align="left"
     >
       {deleteSuccess && (
