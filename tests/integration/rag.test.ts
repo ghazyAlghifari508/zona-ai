@@ -120,11 +120,11 @@ describe('processDocument', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(
-        async () =>
+        async (_request: RequestInfo | URL, init?: RequestInit) =>
           ({
             ok: true,
             json: async () => ({
-              data: Array.from({ length: 20 }, () => ({
+              data: Array.from({ length: (JSON.parse(String(init?.body)).input as string[]).length }, () => ({
                 embedding: Array(1536).fill(0.1),
               })),
             }),
@@ -194,6 +194,8 @@ describe('processDocument', () => {
     expect(r2.getObject).toHaveBeenCalledWith({
       bucket: 'test-bucket',
       key: `users/${mockUserId}/attachments/${attId}/test.txt`,
+      signal: expect.any(AbortSignal),
+      maxBytes: expect.any(Number),
     })
     const [att] = await db
       .select()
@@ -206,9 +208,9 @@ describe('processDocument', () => {
       .from(documentChunks)
       .where(eq(documentChunks.attachmentId, attId))
     expect(chunks.length).toBeGreaterThan(0)
-    // Check embedding dimension
     const first = chunks[0]
     expect(first.content.length).toBeGreaterThan(0)
+    expect(chunks.every((chunk) => chunk.embedding?.length === 1536)).toBe(true)
     // Cleanup
     await db
       .delete(documentChunks)
@@ -241,12 +243,28 @@ describe('processDocument', () => {
       .from(attachments)
       .where(eq(attachments.id, attId))
     expect(att.processingStatus).toBe('failed')
+    expect(att.processingLeaseUntil).toBeNull()
     const chunks = await db
       .select()
       .from(documentChunks)
       .where(eq(documentChunks.attachmentId, attId))
     expect(chunks.length).toBe(0)
     await db.delete(attachments).where(eq(attachments.id, attId))
+  })
+
+  it('recovers an expired worker lease and permits reprocessing', async () => {
+    const { expireStalledDocuments, reprocessAttachment } = await import('../../src/lib/rag/process')
+    const id = crypto.randomUUID()
+    await db.insert(attachments).values({ id, userId: mockUserId, conversationId: convId,
+      fileName: 'retry.txt', fileSize: 1000, mimeType: 'text/plain', r2Bucket: 'test-bucket', r2Key: `retry/${id}`,
+      processingStatus: 'processing', processingLeaseUntil: new Date(Date.now() - 1_000),
+    })
+    await expireStalledDocuments(convId, mockUserId)
+    const [expired] = await db.select().from(attachments).where(eq(attachments.id, id))
+    expect(expired).toMatchObject({ processingStatus: 'failed', processingLeaseUntil: null })
+    await reprocessAttachment(id)
+    const [retried] = await db.select().from(attachments).where(eq(attachments.id, id))
+    expect(retried).toMatchObject({ processingStatus: 'completed', processingLeaseUntil: null })
   })
 
   it('image skip â†’ completed no chunks', async () => {

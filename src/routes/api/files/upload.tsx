@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { logServerFailure } from '@/lib/utils/server-log'
 import { uploadFileCore } from '@/server/functions/files'
 
 export const Route = createFileRoute('/api/files/upload')({
@@ -30,7 +31,7 @@ export const Route = createFileRoute('/api/files/upload')({
             headers['Retry-After'] = String(err.retryAfterSeconds)
           }
           if (status >= 500) {
-            console.error('File upload internal error:', e)
+            logServerFailure('attachment.upload_request_failed')
           }
           return new Response(JSON.stringify({ message, code, status }), {
             status,

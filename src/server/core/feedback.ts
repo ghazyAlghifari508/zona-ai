@@ -10,6 +10,7 @@ import { auditLogs, feedback, users } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
 import { putObject } from '../../lib/r2/client'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
+import { readBoundedFormData } from '../../lib/security/request-body'
 import {
   RATE_LIMIT_UPLOAD_PER_MINUTE,
   RATE_LIMIT_WINDOW_MS,
@@ -299,8 +300,13 @@ export async function uploadFeedbackAttachmentCore(params: {
 
   let formData: FormData
   try {
-    formData = await params.request.formData()
-  } catch {
+    formData = await readBoundedFormData(
+      params.request,
+      MAX_FEEDBACK_FILE_SIZE + 64 * 1024,
+      'Ukuran file maksimal 10MB.',
+    )
+  } catch (error) {
+    if (error instanceof AppError) throw error
     throw new AppError('Format request tidak valid.', 400, 'ERR-011')
   }
 
@@ -331,7 +337,10 @@ export async function uploadFeedbackAttachmentCore(params: {
 
   const rawFeedbackEntry = formData.get('feedbackId')
   const rawFeedbackId =
-    typeof rawFeedbackEntry === 'string' ? rawFeedbackEntry.trim() : null
+    typeof rawFeedbackEntry === 'string' ? rawFeedbackEntry.trim() : ''
+  if (rawFeedbackId && !/^[a-zA-Z0-9_-]{1,100}$/.test(rawFeedbackId)) {
+    throw new AppError('ID lampiran tidak valid.', 400, 'ERR-011')
+  }
   const feedbackId =
     rawFeedbackId && rawFeedbackId.length > 0
       ? rawFeedbackId

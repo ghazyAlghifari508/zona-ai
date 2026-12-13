@@ -197,6 +197,9 @@ export const attachments = pgTable(
     r2Key: text('r2_key').notNull().unique(),
     r2Bucket: text('r2_bucket').notNull(),
     processingStatus: text('processing_status').notNull().default('pending'),
+    processingLeaseUntil: timestamp('processing_lease_until', {
+      withTimezone: true,
+    }),
     extractedText: text('extracted_text'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   },

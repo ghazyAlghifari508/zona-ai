@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { AppError } from '@/lib/utils/errors'
+import { logServerFailure } from '@/lib/utils/server-log'
 import { uploadFeedbackAttachmentCore } from '@/server/core/feedback'
 
 export const Route = createFileRoute('/api/feedback/upload')({
@@ -27,7 +28,7 @@ export const Route = createFileRoute('/api/feedback/upload')({
             )
           }
 
-          console.error('Feedback upload internal error:', error)
+          logServerFailure('feedback.upload_request_failed')
           return new Response(
             JSON.stringify({
               message: 'Terjadi kesalahan saat mengunggah lampiran.',

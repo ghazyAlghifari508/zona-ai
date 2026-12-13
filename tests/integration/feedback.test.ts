@@ -732,11 +732,8 @@ describe('Feedback System Core and Functions', () => {
         },
       })
 
-      const oversizeFile = new File(['x'.repeat(100)], 'large.png', {
+      const oversizeFile = new File([new Uint8Array(11 * 1024 * 1024)], 'large.png', {
         type: 'image/png',
-      })
-      Object.defineProperty(oversizeFile, 'size', {
-        value: 11 * 1024 * 1024,
       })
 
       const formData = new FormData()
@@ -744,12 +741,12 @@ describe('Feedback System Core and Functions', () => {
 
       const request = new Request('http://localhost:3000/api/feedback/upload', {
         method: 'POST',
+        body: formData,
       })
-      vi.spyOn(request, 'formData').mockResolvedValueOnce(formData)
 
       await expect(
         uploadFeedbackAttachmentCore({ request }),
-      ).rejects.toThrowError('Ukuran file maksimal 10MB.')
+      ).rejects.toMatchObject({ status: 413, message: 'Ukuran file maksimal 10MB.' })
     })
 
     it('should reject unsupported MIME type with 400', async () => {

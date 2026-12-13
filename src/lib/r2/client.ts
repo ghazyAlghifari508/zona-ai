@@ -58,17 +58,58 @@ export async function putObject({
 export async function getObject({
   bucket,
   key,
-}: StoredObjectLocator): Promise<{ body: Buffer; contentType: string }> {
+  signal,
+  maxBytes,
+}: StoredObjectLocator & { signal?: AbortSignal; maxBytes?: number }): Promise<{
+  body: Buffer
+  contentType: string
+}> {
   assertSafeKey(key)
   const response = await s3.send(
     new GetObjectCommand({
       Bucket: bucket,
       Key: key,
     }),
+    { abortSignal: signal ?? AbortSignal.timeout(15_000) },
   )
-  const bytes = response.Body
-    ? await response.Body.transformToByteArray()
-    : new Uint8Array()
+  if (
+    maxBytes !== undefined &&
+    response.ContentLength !== undefined &&
+    response.ContentLength > maxBytes
+  ) {
+    response.Body?.transformToWebStream()
+      .cancel()
+      .catch(() => {})
+    throw new Error('Stored file exceeds document size limit')
+  }
+  let bytes: Uint8Array = new Uint8Array()
+  if (response.Body && maxBytes !== undefined) {
+    const reader = response.Body.transformToWebStream().getReader()
+    const parts: Uint8Array[] = []
+    let length = 0
+    const abort = () => {
+      void reader.cancel().catch(() => {})
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      while (true) {
+        signal?.throwIfAborted()
+        const { value, done } = await reader.read()
+        if (done) break
+        length += value.byteLength
+        if (length > maxBytes)
+          throw new Error('Stored file exceeds document size limit')
+        parts.push(value)
+      }
+      signal?.throwIfAborted()
+      bytes = Buffer.concat(parts, length)
+    } finally {
+      signal?.removeEventListener('abort', abort)
+      abort()
+    }
+  } else if (response.Body) {
+    bytes = await response.Body.transformToByteArray()
+  }
 
   return {
     body: Buffer.from(bytes),

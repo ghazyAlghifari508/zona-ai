@@ -35,7 +35,7 @@ export function chunkText(
     if (end < text.length) {
       const slice = text.slice(start, end)
       const lastPeriod = slice.lastIndexOf('. ')
-      if (lastPeriod > chunkSize * 0.5) {
+      if (lastPeriod > Math.max(chunkSize * 0.5, overlap)) {
         end = start + lastPeriod + 1
       }
     }

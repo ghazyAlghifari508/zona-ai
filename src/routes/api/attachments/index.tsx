@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { logServerFailure } from '@/lib/utils/server-log'
 import { getAttachmentsCore } from '@/server/functions/files'
 
 export const Route = createFileRoute('/api/attachments/')({
@@ -34,7 +35,7 @@ export const Route = createFileRoute('/api/attachments/')({
               : 'Terjadi kesalahan pada server. Silakan coba lagi nanti.'
           const code = status < 500 ? err.code : 'ERR-000'
           if (status >= 500) {
-            console.error('Attachments GET error:', e)
+            logServerFailure('attachment.list_request_failed')
           }
           return new Response(JSON.stringify({ message, code, status }), {
             status,

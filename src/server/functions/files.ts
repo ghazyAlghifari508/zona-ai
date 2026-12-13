@@ -13,7 +13,9 @@ import {
 import { env } from '../../lib/env.server'
 import { deleteObject, getObject, putObject } from '../../lib/r2/client'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
+import { readBoundedFormData } from '../../lib/security/request-body'
 import {
+  MAX_FILE_SIZE_BYTES,
   RATE_LIMIT_UPLOAD_PER_MINUTE,
   RATE_LIMIT_WINDOW_MS,
 } from '../../lib/utils/constants'
@@ -24,6 +26,7 @@ import {
   validateMime,
   validateSize,
 } from '../../lib/utils/file-validation'
+import { logServerFailure } from '../../lib/utils/server-log'
 
 function httpError(status: number, message: string, code?: string): AppError {
   return new AppError(message, status, code ?? 'ERR-000')
@@ -120,16 +123,22 @@ export async function uploadFileCore({ request }: { request: Request }) {
 
   let formData: FormData
   try {
-    formData = await request.formData()
-  } catch {
+    formData = await readBoundedFormData(
+      request,
+      MAX_FILE_SIZE_BYTES + 64 * 1024,
+      `File is too large. Maximum size: ${Math.round(MAX_FILE_SIZE_BYTES / 1048576)}MB.`,
+    )
+  } catch (error) {
+    if (error instanceof AppError) throw error
     throw httpError(400, 'Invalid FormData')
   }
 
-  const file = formData.get('file') as File | null
-  const conversationId = formData.get('conversationId') as string | null
+  const file = formData.get('file')
+  const conversation = z.uuid().safeParse(formData.get('conversationId'))
 
-  if (!file) throw httpError(400, 'No file')
-  if (!conversationId) throw httpError(400, 'conversationId required')
+  if (!(file instanceof File)) throw httpError(400, 'No file')
+  if (!conversation.success) throw httpError(400, 'conversationId required')
+  const conversationId = conversation.data
 
   // Validate conversation ownership
   const [conv] = await db
@@ -151,7 +160,7 @@ export async function uploadFileCore({ request }: { request: Request }) {
   if (!sizeCheck.ok)
     throw httpError(
       413,
-      `File is too large. Maximum size: ${Math.round(Number(process.env.MAX_FILE_SIZE_BYTES ?? 10_485_760) / 1048576)}MB.`,
+      `File is too large. Maximum size: ${Math.round(MAX_FILE_SIZE_BYTES / 1048576)}MB.`,
       'ERR-012',
     )
 
@@ -276,13 +285,13 @@ export async function uploadFileCore({ request }: { request: Request }) {
       await processDocument(attachmentId)
     } else {
       setImmediate(() => {
-        processDocument(attachmentId).catch((e) =>
-          console.error('processDocument failed', e),
+        void processDocument(attachmentId).catch(() =>
+          logServerFailure('document.background_job_failed'),
         )
       })
     }
-  } catch (e) {
-    console.error('processDocument trigger failed', e)
+  } catch {
+    logServerFailure('document.background_job_failed')
   }
 
   return row
@@ -314,7 +323,7 @@ export async function getAttachmentCore({
   if (!att) throw httpError(404, 'Lampiran tidak ditemukan.', 'ERR-003')
   if (att.userId !== userId) throw httpError(403, 'Akses ditolak.', 'ERR-004')
 
-  const { body, contentType } = await getObject({
+  const { body } = await getObject({
     bucket: att.r2Bucket,
     key: att.r2Key,
   })
@@ -327,7 +336,9 @@ export async function getAttachmentCore({
       'Content-Type':
         att.mimeType === 'text/markdown'
           ? 'text/markdown; charset=utf-8'
-          : contentType || att.mimeType,
+          : validateMime(att.mimeType).ok
+            ? att.mimeType
+            : 'application/octet-stream',
       'Content-Disposition': `${disposition}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`,
       'Content-Length': String(buffer.length),
       'Cache-Control': 'private, max-age=3600',
@@ -376,8 +387,8 @@ export async function deleteAttachmentCore({
 
   try {
     await deleteObject({ bucket: att.r2Bucket, key: att.r2Key })
-  } catch (err) {
-    console.error('deleteObject failed during attachment deletion', err)
+  } catch {
+    logServerFailure('attachment.deletion_failed')
     await db
       .update(attachments)
       .set({ processingStatus: att.processingStatus })
@@ -406,6 +417,10 @@ export async function getAttachmentsCore({
     .from(conversations)
     .where(eq(conversations.id, data.conversationId))
   if (!conv || conv.userId !== userId) throw httpError(403, 'Forbidden')
+  if (env.NODE_ENV === 'production') {
+    const { expireStalledDocuments } = await import('../../lib/rag/process')
+    await expireStalledDocuments(conv.id, userId)
+  }
   const rows = await db
     .select({
       id: attachments.id,
@@ -445,11 +460,8 @@ export async function reprocessAttachmentCore({
     .where(eq(attachments.id, data.id))
   if (!att) throw httpError(404, 'Not found')
   if (att.userId !== userId) throw httpError(403, 'Forbidden')
-  if (att.processingStatus === 'processing') {
-    throw httpError(409, 'Dokumen sedang diproses.')
-  }
-  const { processDocument } = await import('../../lib/rag/process')
-  await processDocument(data.id)
+  const { reprocessAttachment } = await import('../../lib/rag/process')
+  await reprocessAttachment(data.id)
   const [updated] = await db
     .select()
     .from(attachments)

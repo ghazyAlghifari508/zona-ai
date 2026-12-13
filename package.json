@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "vite build && bun build src/lib/rag/extract-worker.ts --target=bun --outdir=.output/server/rag",
     "start": "bun --no-env-file .output/server/index.mjs",
     "db:migrate": "drizzle-kit migrate",
     "db:bootstrap": "bun src/lib/db/catalog-cli.ts bootstrap",
