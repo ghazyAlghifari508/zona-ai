@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
+import { databaseConnectionUrl } from './connection-url'
 import * as schema from './schema'
 
 if (typeof window !== 'undefined') {
@@ -8,9 +9,16 @@ if (typeof window !== 'undefined') {
   )
 }
 
-const client = postgres(process.env.DATABASE_URL as string, { max: 10 })
+const databaseUrl = databaseConnectionUrl(
+  process.env.DATABASE_URL,
+  process.env.NODE_ENV === 'production',
+)
+export const databaseClient = postgres(databaseUrl, {
+  max: 10,
+  connect_timeout: 5,
+})
 
-export const db = drizzle(client, { schema })
+export const db = drizzle(databaseClient, { schema })
 
 export type DatabaseTransaction = Parameters<
   Parameters<typeof db.transaction>[0]

@@ -146,7 +146,10 @@ async function readSnapshot(
       const status = catalogStatusSchema.parse(
         row.isVirtual && !setting ? 'active' : (setting?.status ?? 'active'),
       )
-      return normalizeCatalogRow(row, status, setting?.disabledReason ?? null)
+      return {
+        ...normalizeCatalogRow(row, status, setting?.disabledReason ?? null),
+        retiredAt: setting?.retiredAt?.toISOString() ?? null,
+      }
     }),
     aliases,
   }

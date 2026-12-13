@@ -2,12 +2,14 @@
  * @vitest-environment node
  */
 import path from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { count, eq } from 'drizzle-orm'
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres, { type Sql } from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import * as schema from '../../src/lib/db/schema'
+import { bootstrapModelCatalog, exportModelCatalog } from '../../src/lib/models/catalog-bootstrap'
 import { validateCompareModelsAvailability } from '../../src/server/core/compare'
 import { resolveInferenceModel } from '../../src/server/core/inference-model'
 import {
@@ -48,6 +50,31 @@ describeDb('model catalog on isolated PostgreSQL', () => {
 
   afterAll(async () => {
     await sql?.end()
+  })
+
+  it('bootstraps the current catalog atomically and preserves subsequent admin changes', async () => {
+    const snapshot = JSON.parse(await readFile('src/lib/db/model-catalog.bootstrap.json', 'utf8'))
+    const parallel = postgres(connectionString, { max: 1 })
+    try {
+      const runs = await Promise.all([bootstrapModelCatalog(snapshot, database), bootstrapModelCatalog(snapshot, drizzle(parallel, { schema }))])
+      expect(runs.map(({ initialized }) => initialized).sort()).toEqual([false, true])
+    } finally {
+      await parallel.end()
+    }
+    const exported = await exportModelCatalog(database)
+    expect(exported).toEqual(snapshot)
+    const active = exported.models.find((row) => row.status === 'active' && !row.isVirtual)
+    if (!active) throw new Error('Bootstrap requires an active model')
+
+    await database.update(schema.modelSettings).set({ status: 'retired', isActive: false, disabledReason: 'test administrator change' })
+      .where(eq(schema.modelSettings.modelId, active.id))
+    await database.update(schema.modelCatalog).set({ displayName: 'Updated display name' })
+      .where(eq(schema.modelCatalog.id, active.id))
+    expect(await bootstrapModelCatalog(snapshot, database)).toEqual({ initialized: false })
+    expect((await getPublicCatalog(database, true)).find(({ id }) => id === active.id)).toMatchObject({
+      displayName: 'Updated display name', status: 'retired', isActive: false, disabledReason: 'test administrator change',
+    })
+    expect(await resolveAutoForInference({ prompt: 'Halo' }, database)).toMatchObject({ credit: expect.any(Number) })
   })
 
   it('seeds 25 physical models plus Auto, idempotently', async () => {
