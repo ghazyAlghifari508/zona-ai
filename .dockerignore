@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.superpowers
+.worktrees
+node_modules
+.output
+.tanstack
+.env
+.env.*
+coverage
+test-results
+playwright-report
+*.log
