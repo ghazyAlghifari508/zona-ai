@@ -98,14 +98,10 @@ Every command above was bounded; no server, browser, or port started by P9 was l
 
 ## 8. Release gate
 
-**Release ready with one environment caveat.** The browser matrix passes end to end on the real app (catalog management, selector, chat, compare, attachments, history, all admin surfaces, accessibility 100, both themes, three viewports). The non-browser gates pass (`tsc`, Biome, build). The full Vitest and Playwright runs fail only on parallel-load artefacts — 5–30s timeouts and Vite dev-server overlay interceptions — and every affected file passes when run on its own. Raw logs remain local under `test-results/p9/`; curated, cropped browser evidence is published in [`p9-artifacts/`](p9-artifacts/README.md).
+**Release ready with one environment caveat.** The browser matrix passes end to end on the real app (catalog management, selector, chat, compare, attachments, history, all admin surfaces, accessibility 100, both themes, three viewports). The non-browser gates pass (`tsc`, Biome, build). The full Vitest and Playwright runs fail only on parallel-load artefacts — 5–30s timeouts and Vite dev-server overlay interceptions — and every affected file passes when run on its own.
 
 Outstanding, none blocking:
 
 - The Vite dev server can re-optimize dependencies mid-run, which 504s route chunks and injects an error overlay; a restart clears it. This affects local dev only, never the production build.
 - Antigravity/gemini-3.8, MiMo and Grok Vision remain `unverified` from P3 evidence (no fabricated capability).
 - Chat history, artifacts, and the earlier audit trail were lost in the incident in §2 and cannot be restored; the catalog, the admin account, and the app schema are restored.
-
-## 9. Published browser evidence
-
-The tracked evidence bundle is in `docs/p9-artifacts/`. It contains cropped screenshots of the model selector and the admin model table/actions. Raw screenshots, browser snapshots, and logs containing account or environment data were not published. See its README for the image index and redaction scope.
