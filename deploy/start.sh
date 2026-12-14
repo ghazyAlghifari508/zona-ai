@@ -100,7 +100,7 @@ fi
 
 as_user postgres '' postgres -D "$postgres_data" -c "config_file=$deploy/postgres.conf" -c "hba_file=$deploy/pg_hba.conf" &
 pg_pid=$!
-wait_for PostgreSQL 60 pg_isready -q -h 127.0.0.1
+wait_for PostgreSQL 60 db_admin -d postgres -Atc 'select 1'
 db_admin -d postgres >/dev/null <<'SQL'
 SELECT 'CREATE ROLE zona_owner NOLOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zona_owner') \gexec
 SELECT 'CREATE ROLE zona_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'zona_app') \gexec
