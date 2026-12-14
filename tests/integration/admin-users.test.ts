@@ -287,7 +287,7 @@ describe('Admin User Management & Ban Enforcement', () => {
       }
     })
 
-    it('should prevent banning primary admin email alghifarighazy508@gmail.com with 400 ERR-004', async () => {
+    it('should prevent banning another administrator with 400 ERR-004', async () => {
       vi.spyOn(auth.api, 'getSession').mockResolvedValueOnce({
         session: {
           id: 's-admin-2',
@@ -314,7 +314,7 @@ describe('Admin User Management & Ban Enforcement', () => {
           where: vi.fn().mockResolvedValue([
             {
               id: 'master-admin-id',
-              email: 'alghifarighazy508@gmail.com',
+              email: 'protected-admin@example.test',
               role: 'admin',
             },
           ]),

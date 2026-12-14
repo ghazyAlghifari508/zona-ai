@@ -60,7 +60,6 @@ function renderUsers(users: AdminUserItem[] = [memberUser]) {
     <AdminUsersView
       initialData={{ users, total: users.length, page: 1, limit: 20 }}
       currentAdminId="admin-1"
-      currentAdminEmail="admin@zona.test"
     />,
   )
 }
@@ -178,5 +177,38 @@ describe('AdminUsersView', () => {
     }) as HTMLButtonElement
 
     expect(trigger.disabled).toBe(true)
+  })
+
+  it('protects another administrator independent of their email', () => {
+    renderUsers([
+      { ...adminUser, id: 'admin-2', email: 'another@example.test' },
+    ])
+
+    const trigger = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Aksi untuk Admin Uji',
+    })
+
+    expect(trigger.disabled).toBe(true)
+  })
+
+  it('permits unblocking a protected admin while keeping deletion disabled', async () => {
+    unbanUser.mockResolvedValue({ success: true })
+    listUsers.mockResolvedValue({
+      users: [adminUser],
+      total: 1,
+      page: 1,
+      limit: 20,
+    })
+    renderUsers([{ ...adminUser, id: 'admin-2', banned: true }])
+
+    openRowMenu('Admin Uji')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Hapus pengguna' }))
+    expect(screen.queryByTestId('admin-delete-user-modal')).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Buka blokir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buka blokir' }))
+
+    await waitFor(() =>
+      expect(unbanUser).toHaveBeenCalledWith({ data: { userId: 'admin-2' } }),
+    )
   })
 })

@@ -1,3 +1,4 @@
+import { isProtectedAdminAccount } from '../admin/user-protection'
 import { AppError } from '../utils/errors'
 import { type AuthSession, getAuthSession } from './session'
 
@@ -34,7 +35,7 @@ export function preventAdminSelfBan(
   targetUserId: string,
   targetRole: string | null | undefined,
 ): void {
-  if (currentAdminId === targetUserId || targetRole === 'admin') {
+  if (isProtectedAdminAccount(currentAdminId, targetUserId, targetRole)) {
     throw new AppError(
       'Admin utama tidak dapat menonaktifkan akun sendiri.',
       400,

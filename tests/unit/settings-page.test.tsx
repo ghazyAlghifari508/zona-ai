@@ -31,8 +31,8 @@ vi.mock('@tanstack/react-router', () => ({
         session: {
           user: {
             id: 'user-1',
-            name: 'Ghazy Alghifari',
-            email: 'alghifarighazy508@gmail.com',
+            name: 'Gita Arya',
+            email: 'member@example.test',
             createdAt: '2026-01-15T00:00:00.000Z',
           },
         },
@@ -63,8 +63,8 @@ vi.mock('../../src/lib/auth/auth-client', () => ({
       data: {
         user: {
           id: 'user-1',
-          name: 'Ghazy Alghifari',
-          email: 'alghifarighazy508@gmail.com',
+          name: 'Gita Arya',
+          email: 'member@example.test',
           createdAt: '2026-01-15T00:00:00.000Z',
         },
       },
@@ -146,9 +146,9 @@ describe('Settings Page', () => {
     ).toBeTruthy()
 
     // User details
-    expect(screen.getByText('Ghazy Alghifari')).toBeTruthy()
+    expect(screen.getByText('Gita Arya')).toBeTruthy()
     expect(
-      screen.getAllByText('alghifarighazy508@gmail.com').length,
+      screen.getAllByText('member@example.test').length,
     ).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Google')).toBeTruthy()
     expect(screen.getByText(/Standar \(100 Kredit\)/)).toBeTruthy()

@@ -12,6 +12,15 @@ import { getAuthSession } from '../../src/lib/auth/session'
 import { db } from '../../src/lib/db/index'
 import { AppError } from '../../src/lib/utils/errors'
 
+const { bootstrapEmail } = vi.hoisted(() => ({
+  bootstrapEmail: 'bootstrap-admin@example.test',
+}))
+
+vi.mock(import('../../src/lib/env.server'), async (importOriginal) => {
+  const original = await importOriginal()
+  return { ...original, env: { ...original.env, ADMIN_EMAILS: bootstrapEmail } }
+})
+
 describe('Admin & Ban Guards', () => {
   it('should throw 403 ERR-USER-BANNED when user is banned', () => {
     expect(() =>
@@ -191,7 +200,7 @@ describe('getAuthSession admin bootstrap sync', () => {
     vi.restoreAllMocks()
   })
 
-  it('should not promote a session based only on its email', async () => {
+  it('should not promote an existing session for an allowlisted email', async () => {
     const updateSpy = vi.spyOn(db, 'update').mockReturnValue({
       set: vi.fn().mockReturnValue({
         where: vi.fn().mockResolvedValue({}),
@@ -209,7 +218,7 @@ describe('getAuthSession admin bootstrap sync', () => {
       },
       user: {
         id: 'user-bootstrap',
-        email: 'alghifarighazy508@gmail.com',
+        email: bootstrapEmail,
         name: 'Bootstrap Admin',
         emailVerified: true,
         createdAt: new Date(),

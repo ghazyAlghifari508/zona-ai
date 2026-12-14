@@ -47,6 +47,7 @@ import { UserAvatar } from '../../components/ui/UserAvatar'
 import { formatAdminDate, formatAdminNumber } from '../../lib/admin/format'
 import { formatUserBlocked, formatUserRole } from '../../lib/admin/presentation'
 import { resolveUserListState } from '../../lib/admin/user-list-state'
+import { isProtectedAdminAccount } from '../../lib/admin/user-protection'
 import { verifyAdminAccessFn } from '../../server/functions/admin-auth'
 import {
   banUserFn,
@@ -100,7 +101,6 @@ export interface AdminUsersViewProps {
     limit: number
   }
   currentAdminId?: string
-  currentAdminEmail?: string
 }
 
 type RoleFilter = 'all' | 'admin' | 'user'
@@ -109,7 +109,6 @@ type StatusFilter = 'all' | 'active' | 'banned'
 export function AdminUsersView({
   initialData,
   currentAdminId,
-  currentAdminEmail,
 }: AdminUsersViewProps) {
   const [users, setUsers] = useState<AdminUserItem[]>(initialData.users)
   const [total, setTotal] = useState(initialData.total)
@@ -256,16 +255,6 @@ export function AdminUsersView({
     }
   }
 
-  const isProtectedAdmin = (user: AdminUserItem) => {
-    const normalizedEmail = user.email.trim().toLowerCase()
-    return (
-      (currentAdminId !== undefined && user.id === currentAdminId) ||
-      (currentAdminEmail !== undefined &&
-        normalizedEmail === currentAdminEmail.trim().toLowerCase()) ||
-      normalizedEmail === 'alghifarighazy508@gmail.com'
-    )
-  }
-
   const totalPages = Math.max(1, Math.ceil(total / limit))
   const hasActiveFilters =
     search.trim() !== '' || roleFilter !== 'all' || statusFilter !== 'all'
@@ -326,7 +315,11 @@ export function AdminUsersView({
       return <AdminTableState colSpan={6} title="Belum ada pengguna" />
     }
     return users.map((user) => {
-      const isSelfOrPrimary = isProtectedAdmin(user)
+      const isProtected = isProtectedAdminAccount(
+        currentAdminId,
+        user.id,
+        user.role,
+      )
       const displayName = user.name || 'Tanpa Nama'
       return (
         <TableRow key={user.id}>
@@ -367,10 +360,10 @@ export function AdminUsersView({
             <AdminRowMenu
               label={`Aksi untuk ${displayName}`}
               testId={`user-actions-${user.id}`}
-              disabled={isSelfOrPrimary}
+              disabled={isProtected && !user.banned}
               title={
-                isSelfOrPrimary
-                  ? 'Akun sendiri dan admin utama tidak dapat diblokir atau dihapus.'
+                isProtected
+                  ? 'Akun sendiri dan akun admin dilindungi dari pemblokiran dan penghapusan.'
                   : undefined
               }
             >
@@ -392,6 +385,7 @@ export function AdminUsersView({
               <AdminRowMenuSeparator />
               <AdminRowMenuItem
                 destructive
+                disabled={isProtected}
                 data-testid={`delete-user-btn-${user.id}`}
                 onSelect={() => setDeleteTargetUser(user)}
               >
@@ -679,7 +673,6 @@ function AdminUsersPage() {
     <AdminUsersView
       initialData={loaderData.usersData}
       currentAdminId={loaderData.currentAdmin.id}
-      currentAdminEmail={loaderData.currentAdmin.email}
     />
   )
 }

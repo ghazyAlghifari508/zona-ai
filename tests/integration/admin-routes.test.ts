@@ -502,7 +502,7 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         {
           id: 'admin-self',
           name: 'Current Admin',
-          email: 'alghifarighazy508@gmail.com',
+          email: 'current-admin@example.test',
           emailVerified: true,
           image: null,
           credits: 1000,
@@ -533,7 +533,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
         React.createElement(AdminUsersView, {
           initialData: { users: mockUsers, total: 2, page: 1, limit: 20 },
           currentAdminId: 'admin-self',
-          currentAdminEmail: 'alghifarighazy508@gmail.com',
         }),
       )
 
