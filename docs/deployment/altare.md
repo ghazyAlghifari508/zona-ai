@@ -4,22 +4,24 @@ ZonaLLM, 9Router, serta PostgreSQL berada dalam satu Docker App Linux AMD64. Git
 
 ## Image dan pengaturan Altare
 
-Ambil nilai **Deploy by digest** dari Summary job **image** pada publikasi sukses di [GitHub Actions](https://github.com/ghazyAlghifari508/zona-ai/actions/workflows/ci.yml). Package berada di [GHCR ZonaLLM](https://github.com/ghazyAlghifari508/zona-ai/pkgs/container/zona-ai). Setiap rilis juga diberi tag berdasarkan SHA commit lengkap. Untuk menerbitkan ulang commit yang belum punya image, pilih **CI → Run workflow → main → Run workflow**. Job **Publish the verified image** berjalan setelah seluruh smoke test lulus.
+Gunakan reference **Image** di bawah. Rilis D4 terbit dengan tag `sha-09380cded55f8135b5ae6ed8fb84d2405e0c748f` dan ukuran image terukur **308.509.140 byte** (294,2 MiB). GitHub Actions menguji start, migrasi, restart, redeploy, recovery, dan proxy sebelum publikasi. [Hasil CI rilis D4](https://github.com/ghazyAlghifari508/zona-ai/actions/runs/49280246992), [GHCR ZonaLLM](https://github.com/ghazyAlghifari508/zona-ai/pkgs/container/zona-ai)
+
+Untuk rilis berikutnya, ambil **Deploy by digest** dari Summary job **image**. Workflow berjalan saat commit masuk ke `main`. Rilis juga bisa dipicu dari **CI → Run workflow → main → Run workflow**.
 
 | Field Altare | Nilai |
 |---|---|
 | App type | Docker image |
-| Image | Reference GHCR dengan digest dari Summary rilis |
+| Image | `ghcr.io/ghazyalghifari508/zona-ai@sha256:192b870ee31f2c459b61ed573086a2449eb6b65115248cc96293b1d64e90793e` |
 | Port | `3000`, primary HTTPS |
 | Data folder | `/data` |
 | Start command | Kosongkan supaya image menjalankan default `/usr/bin/tini -- /opt/deployment/start.sh` |
 | Update automatically | Off |
 | Resource | Satu app slot, RAM 4 GiB, CPU 125%, disk 15 GiB |
-| Private registry | Off untuk package publik. Untuk package privat, masukkan username GitHub dan classic PAT dengan `read:packages` serta akses package |
+| Private registry | On. Untuk package saat ini, masukkan username GitHub `ghazyAlghifari508` dan classic PAT dengan `read:packages` serta akses package |
 
 Sisakan ruang untuk dua image yang sudah diekstrak, data PostgreSQL dan 9Router, dan sedikitnya 2 GiB untuk staging backup. CI menolak image yang melebihi 2 GiB dalam pengukuran `docker image inspect`. Altare memperhitungkan ruang ekstraksi saat instalasi. [Penyimpanan Docker Apps](https://docs.altare.gg/apps/docker), [Autentikasi GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
-Image membawa Bun 1.3.14 dengan Nitro dari lockfile, Node 22.23.0, 9Router 0.5.35, PostgreSQL 17.12, pgvector 1.0.0, nginx, dan tini. PostgreSQL, ZonaLLM, 9Router, ingress, dan upload backup berjalan dengan UID terpisah.
+Image membawa Bun 1.3.14, Nitro 3.0.260610-beta, Node 22.23.0, 9Router 0.5.35, PostgreSQL 17.12, pgvector 1.0.0, nginx 1.22.1, dan tini 0.19.0. PostgreSQL, ZonaLLM, 9Router, ingress, dan upload backup berjalan dengan UID terpisah.
 
 ## Domain, OAuth, dan variabel
 
@@ -63,13 +65,13 @@ Scheduler memeriksa setiap 15 menit dan membuat satu backup per tanggal UTC. Bac
 
 Arsip privat tersedia di `zonallm/v1/YYYY-MM-DD.tar`. Arsip dibatasi 512 MiB, staging dibersihkan saat selesai, dan kegagalan dicatat dengan percobaan ulang. Periksa log `Backup uploaded for YYYY-MM-DD` dan keberadaan objek pada hari pertama. Setelah upload sukses, retensi berlaku pada arsip dengan prefix tersebut di bucket backup. Pisahkan bucket tiap deployment yang memerlukan recovery independen. [PostgreSQL pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html), [SQLite Online Backup](https://www.sqlite.org/backup.html)
 
-Untuk recovery, catat tanggal arsip dan gunakan **data folder kosong pada lingkungan recovery terisolasi**. Hentikan traffic dan pelihara volume lama sebagai sumber recovery. Jika hanya satu slot tersedia, ekspor atau amankan volume lama melalui mekanisme operator yang sudah diverifikasi sebelum mengalokasikan volume kosong. Pilih image dengan PostgreSQL 17 dan skema kompatibel. Gunakan kredensial backup, secret router lama, dan password dashboard yang sesuai dengan snapshot. Atur Start command satu kali:
+Untuk recovery, catat tanggal arsip dan gunakan **data folder kosong pada lingkungan recovery terisolasi**. Hentikan traffic dan pelihara volume lama sebagai sumber recovery. Jika hanya satu slot tersedia, ekspor atau amankan volume lama melalui mekanisme operator yang sudah diverifikasi sebelum mengalokasikan volume kosong. Pilih image dengan PostgreSQL 17 dan skema kompatibel. Gunakan kredensial backup, secret router lama, dan password dashboard yang sesuai dengan snapshot. Atur Start command satu kali dengan perintah berikut.
 
 ```sh
 /usr/bin/tini -- /opt/deployment/start.sh restore 2026-12-14
 ```
 
-Ganti tanggal dengan objek yang akan dipulihkan. Launcher menolak restore pada folder yang sudah berisi basis data. Jika restore terputus, pertahankan folder yang gagal untuk diagnosis dan gunakan folder recovery kosong untuk mencoba ulang. Setelah log `Isolated recovery completed`, verifikasi readiness dan data yang dipulihkan. Kosongkan kembali Start command, lalu restart. Untuk meminta backup segera dari shell yang sudah diotorisasi pada container, gunakan `/opt/deployment/backup.sh run "$(date -u +%F)"`.
+Ganti tanggal dengan objek yang akan dipulihkan. Launcher menolak restore pada folder yang sudah berisi basis data. Jika restore terputus, pertahankan folder yang gagal untuk diagnosis dan gunakan folder recovery kosong untuk mencoba ulang. Setelah log `Isolated recovery completed`, verifikasi readiness dan data yang dipulihkan. Kosongkan kembali Start command. Jika lingkungan recovery masih terisolasi, set `BACKUP_ENABLED=false` sebelum restart supaya arsip asli tetap ada. Untuk meminta backup segera dari shell yang sudah diotorisasi pada container, gunakan `/opt/deployment/backup.sh run "$(date -u +%F)"`.
 
 ## Redeploy, rollback, dan troubleshooting
 
