@@ -40,7 +40,9 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${REPOSITORY,,}:sha-${SHA}"
-          docker build --platform linux/amd64 -t "$image" .
+          docker build --platform linux/amd64 \
+            --build-arg "IMAGE_SOURCE=$GITHUB_SERVER_URL/$REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SHA" -t "$image" .
           size=$(docker image inspect -f '{{.Size}}' "$image")
           echo "ref=$image" >> "$GITHUB_OUTPUT"
           echo "Unpacked image size: $size bytes (Linux AMD64)" | tee -a "$GITHUB_STEP_SUMMARY"

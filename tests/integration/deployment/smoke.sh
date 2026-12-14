@@ -12,6 +12,9 @@ broken=zona-smoke-invalid
 mock_account=00000000000000000000000000000000
 mock_domain=$mock_account.r2.cloudflarestorage.com
 
+[[ $(docker image inspect -f '{{json .Config.ExposedPorts}}' "$image") == '{"3000/tcp":{}}' ]]
+[[ $(docker image inspect -f '{{json .Config.Volumes}}' "$image") == null ]]
+
 cleanup() {
   local result=$?
   if ((result)); then

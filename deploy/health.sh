@@ -2,7 +2,7 @@
 set -euo pipefail
 source /opt/deployment/common.sh
 check_db() {
-  PGCONNECT_TIMEOUT=2 as_user postgres PGCONNECT_TIMEOUT psql -w -XAtq -h "$socket" -d zonallm -c 'select 1' >/dev/null
+  as_user postgres '' timeout 2s psql -w -XAtq -h "$socket" -d zonallm -c 'select 1' >/dev/null
 }
 check_router() { curl -fsS --max-time 2 http://127.0.0.1:20129/api/health >/dev/null; }
 

@@ -11,9 +11,9 @@ FROM ghcr.io/decolua/9router:0.5.35@sha256:3c308fda5b1990cfbe817b4fede56c56a0af0
 FROM node:22.23.0-bookworm-slim@sha256:dc73bdac873c82e6cbfa496e35dd6e27a20302ebba043d0d9646708df19a9996 AS node
 FROM pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389 AS vector
 
-FROM postgres:17.12-bookworm@sha256:c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03 AS runtime
+FROM postgres:17.12-bookworm@sha256:c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03 AS runtime-files
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl nginx-light openssl sqlite3 tini util-linux \
+    ca-certificates curl nginx-light=1.22.1-9+deb12u12 openssl sqlite3=3.40.1-2+deb12u2 tini=0.19.0-1+b3 util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system zona && useradd --system router \
     && useradd --system ingress && useradd --system zonabackup
@@ -31,7 +31,14 @@ COPY src/lib/db/migrations/meta/_journal.json /opt/deployment/migrations/meta/
 COPY src/lib/db/model-catalog.bootstrap.json /opt/deployment/
 COPY --chmod=755 deploy/*.sh /opt/deployment/
 COPY deploy/*.conf /opt/deployment/
-ENV NODE_ENV=production PGDATA=/data/postgres
+
+# The inherited PostgreSQL image metadata includes a port and a separate volume.
+FROM scratch AS runtime
+COPY --from=runtime-files / /
+ARG IMAGE_SOURCE=https://github.com/ghazyAlghifari508/zona-ai
+LABEL org.opencontainers.image.source=$IMAGE_SOURCE
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/17/bin \
+    LANG=C.UTF-8 NODE_ENV=production PGDATA=/data/postgres
 WORKDIR /opt/zona
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 CMD ["/opt/deployment/health.sh"]
