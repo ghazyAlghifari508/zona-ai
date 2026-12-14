@@ -4,7 +4,7 @@ umask 077
 source /opt/deployment/common.sh
 
 run_storage() (
-  as_user backup 'R2_ACCOUNT_ID BACKUP_R2_BUCKET BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_RETENTION NODE_EXTRA_CA_CERTS' \
+  as_user zonabackup 'R2_ACCOUNT_ID BACKUP_R2_BUCKET BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_RETENTION NODE_EXTRA_CA_CERTS' \
     bun --no-env-file "$deploy/storage.js" "$@"
 )
 
@@ -21,7 +21,7 @@ with_staging() (
   trap 'exit 143' TERM INT
   chmod 0711 "$work"
   install -d -m 0700 -o router -g router "$work/router"
-  install -d -m 0700 -o backup -g backup "$work/remote"
+  install -d -m 0700 -o zonabackup -g zonabackup "$work/remote"
   ulimit -f 524288
 
   case "$1" in
@@ -35,7 +35,7 @@ with_staging() (
         members+=(router/machine-id)
       fi
       tar -C "$work" -cf "$work/remote/snapshot.tar" -- "${members[@]}"
-      chown backup:backup "$work/remote/snapshot.tar"
+      chown zonabackup:zonabackup "$work/remote/snapshot.tar"
       run_storage upload "$2" "$work/remote/snapshot.tar"
       log "Backup uploaded for $2"
       ;;

@@ -1,4 +1,4 @@
-FROM oven/bun:1.3.14 AS dependencies
+FROM oven/bun:1.3.14@sha256:50317d83cd5a5ae1d8b35b3379c69f57ce1a0dbf4def91f0965653d767851834 AS dependencies
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -11,12 +11,12 @@ FROM ghcr.io/decolua/9router:0.5.35@sha256:3c308fda5b1990cfbe817b4fede56c56a0af0
 FROM node:22.23.0-bookworm-slim@sha256:dc73bdac873c82e6cbfa496e35dd6e27a20302ebba043d0d9646708df19a9996 AS node
 FROM pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389 AS vector
 
-FROM postgres:17.10-bookworm@sha256:6e5a6518f9d2ff9e9f4cba2a5a87d8f41b0f067f6f92ac847c344351a6c8d923 AS runtime
+FROM postgres:17.12-bookworm@sha256:c7a16500f728a9c09731e772f228ee7a29615585e8019772f05b620522f62d03 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl nginx-light openssl sqlite3 tini util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system zona && useradd --system router \
-    && useradd --system ingress && useradd --system backup
+    && useradd --system ingress && useradd --system zonabackup
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=vector /usr/lib/postgresql/17/lib/vector.so /usr/lib/postgresql/17/lib/

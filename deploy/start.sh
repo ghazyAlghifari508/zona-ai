@@ -133,7 +133,7 @@ SQL
   export INITIAL_PASSWORD="$ROUTER_INITIAL_PASSWORD" AUTH_COOKIE_SECURE=true
   export JWT_SECRET="$ROUTER_SECRET" API_KEY_SECRET="$ROUTER_SECRET" MACHINE_ID_SALT="$ROUTER_SECRET"
   export NEXT_TELEMETRY_DISABLED=1 ENABLE_REQUEST_LOGS=false REQUIRE_API_KEY=true
-  as_user router 'NODE_ENV PORT HOSTNAME DATA_DIR INITIAL_PASSWORD AUTH_COOKIE_SECURE JWT_SECRET API_KEY_SECRET MACHINE_ID_SALT NEXT_TELEMETRY_DISABLED ENABLE_REQUEST_LOGS REQUIRE_API_KEY' \
+  as_user router 'NODE_ENV PORT HOSTNAME DATA_DIR INITIAL_PASSWORD AUTH_COOKIE_SECURE JWT_SECRET API_KEY_SECRET MACHINE_ID_SALT NEXT_TELEMETRY_DISABLED ENABLE_REQUEST_LOGS REQUIRE_API_KEY NODE_EXTRA_CA_CERTS' \
     node --max-old-space-size=640 custom-server.js
 ) &
 router_pid=$!
@@ -159,7 +159,7 @@ if [[ -n $restore_key ]]; then
   rm "$runtime/restore-in-progress"
   log 'Isolated recovery completed'
 fi
-if [[ ${BACKUP_ENABLED:-true} == true ]]; then
+if [[ -z $restore_key && ${BACKUP_ENABLED:-true} == true ]]; then
   setsid "$deploy/backup.sh" schedule 9>&- &
   backup_pid=$!
 fi
