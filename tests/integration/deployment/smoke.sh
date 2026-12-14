@@ -31,7 +31,7 @@ password=$(secret)
 cat > "$work/runtime.env" <<EOF
 APP_URL=https://app.example.test
 BETTER_AUTH_URL=https://app.example.test
-BETTER_AUTH_SECRET=$(secret)
+BETTER_AUTH_SECRET=$(openssl rand -base64 48)
 ADMIN_EMAILS=admin@example.test
 GOOGLE_CLIENT_ID=ci-fixture.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=isolated-ci-fixture
@@ -56,7 +56,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$mock_domain" \
   -addext "subjectAltName=DNS:$mock_domain" -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$fixture" --network "$network" --network-alias "$mock_domain" \
-  -v "$work:/fixture:ro" python:3.13-alpine python /fixture/fixture.py >/dev/null
+  -v "$work:/fixture:ro" python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d \
+  python /fixture/fixture.py >/dev/null
 
 start() {
   local volume=$1
