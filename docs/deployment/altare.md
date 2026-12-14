@@ -19,14 +19,14 @@ Ambil nilai **Deploy by digest** dari Summary job **image** pada publikasi sukse
 
 Sisakan ruang untuk dua image yang sudah diekstrak, data PostgreSQL dan 9Router, dan sedikitnya 2 GiB untuk staging backup. CI menolak image yang melebihi 2 GiB dalam pengukuran `docker image inspect`. Altare memperhitungkan ruang ekstraksi saat instalasi. [Penyimpanan Docker Apps](https://docs.altare.gg/apps/docker), [Autentikasi GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
-Image membawa Bun 1.3.14 dengan Nitro dari lockfile, Node 22.23.0, 9Router 0.5.35, PostgreSQL 17.10, pgvector 1.0.0, nginx, dan tini. PostgreSQL, ZonaLLM, 9Router, ingress, dan upload backup berjalan dengan UID terpisah.
+Image membawa Bun 1.3.14 dengan Nitro dari lockfile, Node 22.23.0, 9Router 0.5.35, PostgreSQL 17.12, pgvector 1.0.0, nginx, dan tini. PostgreSQL, ZonaLLM, 9Router, ingress, dan upload backup berjalan dengan UID terpisah.
 
 ## Domain, OAuth, dan variabel
 
 1. Siapkan hostname HTTPS untuk ZonaLLM, misalnya `app.example.com`, dan satu hostname untuk dashboard, misalnya `router.app.example.com`. Pada **Network → Domains**, hubungkan kedua hostname ke primary port `3000`. Ikuti record DNS dan instruksi sertifikat yang diberikan console. Alternatif tanpa domain kustom adalah dua nama HTTPS `go.altare.global` yang menunjuk ke port yang sama. Dokumentasi Altare mendukung beberapa hostname HTTPS per port, termasuk WebSocket. Konfirmasi penerusan `Host` pada deployment dengan probe di bawah. [Altare Domains](https://docs.altare.gg/networking/domains), [Altare Ports and Domains](https://docs.altare.gg/platform/connecting)
 2. Di Google OAuth Web Client, tambahkan callback `https://app.example.com/api/auth/callback/google`, dengan hostname ZonaLLM yang dipilih. Masukkan akun Google admin yang telah diverifikasi ke `ADMIN_EMAILS` sebelum login pertamanya.
 3. Buat dua bucket Cloudflare R2 pada akun yang sama. Buat token **Object Read & Write** terpisah yang masing-masing dibatasi hanya ke bucket attachment atau backup. Di bucket backup, matikan Public Development URL dan hapus custom domain publik. Simpan attachment secara privat dan gunakan alur akses ZonaLLM. [Token R2](https://developers.cloudflare.com/r2/api/tokens/)
-4. Isi **Settings → Image → Variables** dari [template runtime](../../deploy/runtime.env.example). Buat empat secret berbeda dengan `openssl rand -hex 32`, atau random hex 64 karakter dari password manager. Simpan nilai tersebut di password manager.
+4. Isi **Settings → Image → Variables** dari [template runtime](../../deploy/runtime.env.example). Buat `BETTER_AUTH_SECRET` dengan `openssl rand -base64 48` dan masing-masing dari tiga secret 9Router dengan `openssl rand -hex 32`. Simpan nilai tersebut di password manager.
 
 | Variabel | Nilai |
 |---|---|
