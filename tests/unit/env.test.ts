@@ -2,6 +2,34 @@
  * @vitest-environment node
  */
 import { describe, expect, it } from 'vitest'
+import { databaseConnectionUrl } from '../../src/lib/db/connection-url'
+
+describe('production database transport', () => {
+  it('requires certificate verification for an external production database', () => {
+    const connection = databaseConnectionUrl(
+      'postgresql://zona:secret@db.example.test/zona_ai?sslmode=disable',
+      true,
+    )
+    expect(new URL(connection).searchParams.get('sslmode')).toBe('verify-full')
+  })
+
+  it('allows cleartext SCRAM only for the combined container database address', () => {
+    const local = 'postgresql://zona_app:secret@127.0.0.1:5432/zonallm'
+    expect(
+      new URL(databaseConnectionUrl(local, true, true)).searchParams.get(
+        'sslmode',
+      ),
+    ).toBe('disable')
+    for (const invalid of [
+      local.replace('127.0.0.1', 'db.example.test'),
+      local.replace('5432', '5433'),
+      local.replace('zona_app', 'postgres'),
+      `${local}?host=db.example.test`,
+    ]) {
+      expect(() => databaseConnectionUrl(invalid, true, true)).toThrow()
+    }
+  })
+})
 
 const validEnv = {
   DATABASE_URL: 'postgresql://zona:password@localhost:5432/zona_ai',
@@ -59,7 +87,9 @@ describe('env.server', () => {
       { BETTER_AUTH_SECRET: 'a'.repeat(40) },
       { MIDTRANS_SIGNATURE_SECRET_KEY: undefined },
     ]) {
-      expect(envSchema.safeParse({ ...production, ...change }).success).toBe(false)
+      expect(envSchema.safeParse({ ...production, ...change }).success).toBe(
+        false,
+      )
     }
   })
   it('parses valid env without throwing', () => {

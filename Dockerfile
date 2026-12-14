@@ -5,12 +5,35 @@ RUN bun install --frozen-lockfile
 
 FROM dependencies AS build
 COPY . .
-RUN bun run build
+RUN bun run build && bun build deploy/config.ts deploy/database.ts deploy/gateway.ts deploy/storage.ts src/lib/db/catalog-cli.ts --target=bun --entry-naming='[name].[ext]' --outdir=/out
 
-FROM oven/bun:1.3.14 AS runtime
-WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
-COPY --from=build --chown=bun:bun /app/.output ./.output
-USER bun
+FROM ghcr.io/decolua/9router:0.5.35@sha256:3c308fda5b1990cfbe817b4fede56c56a0af09d4e5e7b6556c7759fde496fda3 AS router
+FROM node:22.23.0-bookworm-slim@sha256:dc73bdac873c82e6cbfa496e35dd6e27a20302ebba043d0d9646708df19a9996 AS node
+FROM pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389 AS vector
+
+FROM postgres:17.10-bookworm@sha256:6e5a6518f9d2ff9e9f4cba2a5a87d8f41b0f067f6f92ac847c344351a6c8d923 AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl nginx-light openssl sqlite3 tini util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system zona && useradd --system router \
+    && useradd --system ingress && useradd --system backup
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=dependencies /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=vector /usr/lib/postgresql/17/lib/vector.so /usr/lib/postgresql/17/lib/
+COPY --from=vector /usr/share/postgresql/17/extension/vector* /usr/share/postgresql/17/extension/
+COPY --from=router /app /opt/9router
+# Use Node's native SQLite driver with the Debian runtime.
+RUN rm -rf /opt/9router/node_modules/better-sqlite3
+COPY --from=build /app/.output /opt/zona/.output
+COPY --from=build /out /opt/deployment
+COPY src/lib/db/migrations/*.sql /opt/deployment/migrations/
+COPY src/lib/db/migrations/meta/_journal.json /opt/deployment/migrations/meta/
+COPY src/lib/db/model-catalog.bootstrap.json /opt/deployment/
+COPY --chmod=755 deploy/*.sh /opt/deployment/
+COPY deploy/*.conf /opt/deployment/
+ENV NODE_ENV=production PGDATA=/data/postgres
+WORKDIR /opt/zona
 EXPOSE 3000
-CMD ["bun", "--no-env-file", ".output/server/index.mjs"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 CMD ["/opt/deployment/health.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/opt/deployment/start.sh"]
