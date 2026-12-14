@@ -24,6 +24,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'printf "Container smoke failed at line %s\n" "$LINENO" >&2' ERR
 
 secret() { openssl rand -hex 32; }
 edge=$(secret)
@@ -53,7 +54,8 @@ EOF
 printf '::add-mask::%s\n' "$password" "$edge"
 cp tests/integration/deployment/fixture.py "$work/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$mock_domain" \
-  -addext "subjectAltName=DNS:$mock_domain" -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
+  -addext "subjectAltName=DNS:$mock_domain" -addext "basicConstraints=critical,CA:TRUE" \
+  -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$fixture" --network "$network" --network-alias "$mock_domain" \
   -v "$work:/fixture:ro" python:3.13-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d \
@@ -158,6 +160,7 @@ verify_data
 day=$(date -u +%F)
 for probe in {1..60}; do
   if docker exec "$app" test -f /data/runtime/backup-last-success; then break; fi
+  if docker logs "$app" 2>&1 | grep -F 'Daily backup failed' >/dev/null; then exit 1; fi
   sleep 1
 done
 docker exec "$app" test -f /data/runtime/backup-last-success

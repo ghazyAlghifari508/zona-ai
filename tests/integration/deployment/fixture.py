@@ -23,7 +23,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def object_path(self):
-        match = OBJECT.fullmatch(self.path)
+        match = OBJECT.fullmatch(urlsplit(self.path).path)
         return BUCKET / match[1] if match else None
 
     def authenticated(self):
@@ -39,7 +39,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
         if not self.authenticated():
             return
         url = urlsplit(self.path)
-        if url.path == "/backup-smoke" and parse_qs(url.query).get("list-type") == ["2"]:
+        if url.path.rstrip("/") == "/backup-smoke" and parse_qs(url.query).get("list-type") == ["2"]:
             contents = "".join(
                 f"<Contents><Key>zonallm/v1/{escape(entry.name)}</Key></Contents>"
                 for entry in sorted(BUCKET.glob("*.tar"))

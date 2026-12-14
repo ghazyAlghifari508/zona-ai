@@ -43,7 +43,7 @@ jobs:
           docker build --platform linux/amd64 -t "$image" .
           size=$(docker image inspect -f '{{.Size}}' "$image")
           echo "ref=$image" >> "$GITHUB_OUTPUT"
-          echo "Unpacked image size: $size bytes (Linux AMD64)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Unpacked image size: $size bytes (Linux AMD64)" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$size" -lt 2147483648
       - name: Verify the combined container
         env:
@@ -69,4 +69,4 @@ jobs:
           docker push "$IMAGE" | tee "$RUNNER_TEMP/publish.log"
           digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$RUNNER_TEMP/publish.log")
           test -n "$digest"
-          printf 'Published tag: %s\nDeploy by digest: %s@%s\n' "$IMAGE" "${IMAGE%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published tag: %s\nDeploy by digest: %s@%s\n' "$IMAGE" "${IMAGE%:*}" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
