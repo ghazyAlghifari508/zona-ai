@@ -22,7 +22,7 @@ as_user() {
     zona) export HOME="$runtime/app" TMPDIR="$runtime/app/tmp" ;;
     *) export HOME=/nonexistent ;;
   esac
-  exec setpriv --reuid="$user" --regid="$user" --init-groups --no-new-privs -- "$@" 9>&-
+  exec "$deploy/drop-user" "$user" "$@" 9>&-
 }
 
 db_admin() (

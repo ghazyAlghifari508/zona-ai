@@ -21,7 +21,7 @@ export DOCUMENT_CONCURRENCY=${DOCUMENT_CONCURRENCY:-1}
 export PAYMENTS_ENABLED=${PAYMENTS_ENABLED:-false}
 export DATABASE_URL=postgresql://zona_app:validation@127.0.0.1:5432/zonallm
 app_settings='NODE_ENV ZONA_LOCAL_DATABASE DATABASE_URL APP_URL BETTER_AUTH_URL BETTER_AUTH_SECRET ADMIN_EMAILS GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET NINE_ROUTER_BASE_URL NINE_ROUTER_API_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET_NAME R2_PUBLIC_URL TAVILY_API_KEY INFERENCE_CONCURRENCY DOCUMENT_CONCURRENCY GENERATION_TIMEOUT_MS DOCUMENT_TIMEOUT_MS EMBEDDING_MODEL EMBEDDING_BASE_URL EMBEDDING_API_KEY PAYMENTS_ENABLED MIDTRANS_IS_PRODUCTION MIDTRANS_SERVER_KEY MIDTRANS_CLIENT_KEY MIDTRANS_SIGNATURE_SECRET_KEY LANGFUSE_BASE_URL LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY EXA_API_KEY RATE_LIMIT_CHAT_PER_MINUTE RATE_LIMIT_COMPARE_PER_MINUTE RATE_LIMIT_UPLOAD_PER_MINUTE RATE_LIMIT_SEARCH_PER_MINUTE'
-app_host=$(NINE_ROUTER_API_KEY=validation setpriv --reuid=zona --regid=zona --init-groups --no-new-privs bun --no-env-file "$deploy/config.js") ||
+app_host=$(NINE_ROUTER_API_KEY=validation "$deploy/drop-user" zona bun --no-env-file "$deploy/config.js") ||
   fail 'Runtime configuration validation failed'
 
 for path in /data "$runtime" "$postgres_data" "$router_data" "$staging" "$runtime/app" "$runtime/app/tmp" "$runtime/router-tmp" "$socket" "$runtime/proxy"; do
@@ -91,8 +91,8 @@ step() {
 }
 
 if [[ -z $(ls -A "$postgres_data") ]]; then
-  step 90s setpriv --reuid=postgres --regid=postgres --init-groups --no-new-privs \
-    env -i PATH="$PATH" initdb -D "$postgres_data" --auth-local=peer --auth-host=scram-sha-256 \
+  step 90s "$deploy/drop-user" postgres \
+    env -i PATH="$PATH" initdb -D "$postgres_data" --auth-local=trust --auth-host=scram-sha-256 \
     --locale=C.UTF-8 --encoding=UTF8 --data-checksums
 elif [[ ! -f $postgres_data/PG_VERSION || $(<"$postgres_data/PG_VERSION") != 17 || ! -f $postgres_data/global/pg_control ]]; then
   fail 'Invalid PostgreSQL 17 data directory. Preserve it and investigate before retrying'
@@ -117,7 +117,7 @@ password=$(openssl rand -hex 32)
 printf "ALTER ROLE zona_app PASSWORD '%s';\n" "$password" | db_admin -d zonallm >/dev/null
 export DATABASE_URL="postgresql://zona_app:$password@127.0.0.1:5432/zonallm"
 unset password
-step 300s setpriv --reuid=postgres --regid=postgres --init-groups --no-new-privs \
+step 300s "$deploy/drop-user" postgres \
   env -i PATH="$PATH" bun --no-env-file "$deploy/database.js"
 db_admin -d zonallm >/dev/null <<'SQL'
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;

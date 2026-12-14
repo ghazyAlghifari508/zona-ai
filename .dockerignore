@@ -12,6 +12,7 @@
 !deploy/*.ts
 !deploy/*.sh
 !deploy/*.conf
+!deploy/*.c
 **/.env
 **/.env.*
 **/*.pem

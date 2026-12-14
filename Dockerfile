@@ -31,6 +31,13 @@ COPY src/lib/db/migrations/meta/_journal.json /opt/deployment/migrations/meta/
 COPY src/lib/db/model-catalog.bootstrap.json /opt/deployment/
 COPY --chmod=755 deploy/*.sh /opt/deployment/
 COPY deploy/*.conf /opt/deployment/
+COPY deploy/drop-user.c /tmp/drop-user.c
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && gcc -O2 -Wall -Wextra -o /opt/deployment/drop-user /tmp/drop-user.c \
+    && rm /tmp/drop-user.c \
+    && apt-get purge -y gcc libc6-dev \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
 
 # The inherited PostgreSQL image metadata includes a port and a separate volume.
 FROM scratch AS runtime
