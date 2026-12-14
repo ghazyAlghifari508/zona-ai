@@ -11,37 +11,62 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run lint
+      - run: bun x tsc --noEmit
+      - run: bun x biome check ./src ./deploy
       - run: bun x vitest run tests/unit/env.test.ts tests/unit/production-capacity.test.ts tests/unit/catalog-contract.test.ts
       - run: bun run build
 
   image:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Build Linux AMD64 image
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${REPOSITORY,,}:sha-${SHA}"
+          docker build --platform linux/amd64 -t "$image" .
+          size=$(docker image inspect -f '{{.Size}}' "$image")
+          echo "ref=$image" >> "$GITHUB_OUTPUT"
+          echo "Unpacked image size: $size bytes (Linux AMD64)" >> "$GITHUB_STEP_SUMMARY"
+          test "$size" -lt 2147483648
+      - name: Verify the combined container
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+        run: bash tests/integration/deployment/smoke.sh "$IMAGE"
       - name: Sign in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish
+      - name: Publish the verified image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
+          IMAGE: ${{ steps.image.outputs.ref }}
         run: |
-          image="ghcr.io/${REPOSITORY,,}:sha-${SHA}"
-          docker build -t "$image" .
-          docker push "$image"
+          set -euo pipefail
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "Existing immutable publication: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker push "$IMAGE" | tee "$RUNNER_TEMP/publish.log"
+          digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}).*/\1/p' "$RUNNER_TEMP/publish.log")
+          test -n "$digest"
+          printf 'Published tag: %s\nDeploy by digest: %s@%s\n' "$IMAGE" "${IMAGE%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"
