@@ -168,18 +168,29 @@ if [[ -z $restore_key && ${BACKUP_ENABLED:-true} == true ]]; then
 fi
 
 if [[ -n ${TUNNEL_TOKEN:-} ]]; then
-  as_user tunnel 'TUNNEL_TOKEN' cloudflared tunnel --no-autoupdate --protocol h2mux \
-    run 9>&- &
+  (
+    max_retries=3 retry_delay=5
+    for ((i=1; i<=max_retries; i++)); do
+      as_user tunnel 'TUNNEL_TOKEN' cloudflared tunnel --no-autoupdate \
+        --protocol http2 --edge-ip-version 4 run 9>&-
+      rc=$?
+      (( i < max_retries )) || break
+      log "cloudflared exited (code $rc), retry $i/$max_retries in ${retry_delay}s"
+      sleep "$retry_delay"
+      (( retry_delay *= 2 ))
+      [[ $retry_delay -gt 60 ]] && retry_delay=60
+    done
+    log 'cloudflared retries exhausted; tunnel inactive'
+  ) &
   tunnel_pid=$!
-  wait_for 'cloudflared connection' 30 \
-    sh -c "kill -0 $tunnel_pid 2>/dev/null && sleep 3 && kill -0 $tunnel_pid 2>/dev/null"
 else
   log 'TUNNEL_TOKEN not set; cloudflared skipped; tunnel inactive until S2.4'
 fi
 
 log 'Combined container ready'
 finished=
-services=("$pg_pid" "$router_pid" "$app_pid" "$proxy_pid" "$tunnel_pid")
+services=("$pg_pid" "$router_pid" "$app_pid" "$proxy_pid")
 [[ -z $backup_pid ]] || services+=("$backup_pid")
+[[ -z $tunnel_pid ]] || log "cloudflared tunnel PID $tunnel_pid (supervised independently)"
 wait -n -p finished "${services[@]}" || true
 fail "A supervised service stopped (PID ${finished:-unknown}). Restart using the platform."

@@ -18,8 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --system zona && useradd --system router \
     && useradd --system ingress && useradd --system zonabackup \
     && useradd --system tunnel
-RUN curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64" -o /usr/local/bin/cloudflared \
-    && chmod 0755 /usr/local/bin/cloudflared
+RUN set -eux; \
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64" -o /usr/local/bin/cloudflared; \
+    echo "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2  /usr/local/bin/cloudflared" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/cloudflared
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=vector /usr/lib/postgresql/17/lib/vector.so /usr/lib/postgresql/17/lib/
