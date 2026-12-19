@@ -7,7 +7,7 @@ FROM dependencies AS build
 COPY . .
 RUN bun run build && bun build deploy/config.ts deploy/database.ts deploy/gateway.ts deploy/storage.ts src/lib/db/catalog-cli.ts --target=bun --entry-naming='[name].[ext]' --outdir=/out
 
-FROM ghcr.io/decolua/9router:0.5.35@sha256:3c308fda5b1990cfbe817b4fede56c56a0af09d4e5e7b6556c7759fde496fda3 AS router
+FROM decolua/9router:0.6.3@sha256:7a64df2a3ab1bade7a2177c368b4c2d3e3f3f41f2896d207a7f89bde446210ea AS router
 FROM node:22.23.0-bookworm-slim@sha256:dc73bdac873c82e6cbfa496e35dd6e27a20302ebba043d0d9646708df19a9996 AS node
 FROM pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389 AS vector
 
