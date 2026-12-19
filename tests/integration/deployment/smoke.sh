@@ -100,8 +100,10 @@ verify_http() {
   [[ $(status -H "$router" "$web/") == 403 ]]
   # Direct-origin dashboard access is blocked by design (S2.4).
   # Dashboard is only accessible through Cloudflare Tunnel on :3002.
+  # /api/keys doesn't match the API regex so it falls through to location / → 403.
   [[ $(status -H "$router" "$web/api/keys") == 403 ]]
-  [[ $(status -H "$router" "$web/v1/models") == 403 ]]
+  # /v1/* routes match the API location regex which returns 404 for router hostname.
+  [[ $(status -H "$router" "$web/v1/models") == 404 ]]
   [[ $(status http://127.0.0.1:20128/v1/models) == 401 ]]
   docker exec "$app" /opt/deployment/health.sh postgres
   docker exec "$app" /opt/deployment/health.sh router
