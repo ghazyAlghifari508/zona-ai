@@ -34,6 +34,7 @@ install -d -m 0700 -o postgres -g postgres "$postgres_data" "$socket"
 install -d -m 0700 -o router -g router "$router_data" "$runtime/router-tmp"
 install -d -m 0700 -o zona -g zona "$runtime/app" "$runtime/app/tmp"
 install -d -m 0700 -o ingress -g ingress "$runtime/proxy"
+install -d -m 0700 -o tunnel -g tunnel "$runtime/tunnel"
 install -d -m 0711 "$staging"
 
 [[ ! -e $runtime/restore-in-progress ]] || fail 'Interrupted restore. Keep this data folder and retry on a fresh recovery volume'
@@ -44,7 +45,7 @@ if [[ -n $restore_key ]]; then
   touch "$runtime/restore-in-progress"
 fi
 
-pg_pid= app_pid= router_pid= proxy_pid= backup_pid= task_pid=
+pg_pid= app_pid= router_pid= proxy_pid= tunnel_pid= backup_pid= task_pid=
 stop_group() { [[ -z $1 ]] || kill -TERM -- "-$1" 2>/dev/null || true; }
 
 stop_process() {
@@ -70,7 +71,9 @@ shutdown() {
   log 'Stopping services'
   stop_group "$task_pid"
   stop_group "$backup_pid"
+  stop_process "$tunnel_pid" TERM
   stop_process "$proxy_pid" QUIT
+  join_process "$tunnel_pid" 5
   join_process "$proxy_pid" 9
   stop_process "$app_pid" TERM
   stop_process "$router_pid" TERM
@@ -164,9 +167,19 @@ if [[ -z $restore_key && ${BACKUP_ENABLED:-true} == true ]]; then
   backup_pid=$!
 fi
 
+if [[ -n ${TUNNEL_TOKEN:-} ]]; then
+  as_user tunnel 'TUNNEL_TOKEN' cloudflared tunnel --no-autoupdate --protocol h2mux \
+    run 9>&- &
+  tunnel_pid=$!
+  wait_for 'cloudflared connection' 30 \
+    sh -c "kill -0 $tunnel_pid 2>/dev/null && sleep 3 && kill -0 $tunnel_pid 2>/dev/null"
+else
+  log 'TUNNEL_TOKEN not set; cloudflared skipped; tunnel inactive until S2.4'
+fi
+
 log 'Combined container ready'
 finished=
-services=("$pg_pid" "$router_pid" "$app_pid" "$proxy_pid")
+services=("$pg_pid" "$router_pid" "$app_pid" "$proxy_pid" "$tunnel_pid")
 [[ -z $backup_pid ]] || services+=("$backup_pid")
 wait -n -p finished "${services[@]}" || true
 fail "A supervised service stopped (PID ${finished:-unknown}). Restart using the platform."

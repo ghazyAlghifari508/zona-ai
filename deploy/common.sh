@@ -20,7 +20,8 @@ as_user() {
   case "$user" in
     router) export HOME="$router_data" TMPDIR="$runtime/router-tmp" ;;
     zona) export HOME="$runtime/app" TMPDIR="$runtime/app/tmp" ;;
-    *) export HOME=/nonexistent ;;
+    tunnel) export HOME="$runtime/tunnel" TMPDIR="$runtime/tunnel" ;;
+  *) export HOME=/nonexistent ;;
   esac
   exec "$deploy/drop-user" "$user" "$@" 9>&-
 }

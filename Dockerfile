@@ -16,7 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl nginx-light=1.22.1-9+deb12u12 openssl sqlite3=3.40.1-2+deb12u2 tini=0.19.0-1+b3 util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system zona && useradd --system router \
-    && useradd --system ingress && useradd --system zonabackup
+    && useradd --system ingress && useradd --system zonabackup \
+    && useradd --system tunnel
+RUN curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64" -o /usr/local/bin/cloudflared \
+    && chmod 0755 /usr/local/bin/cloudflared
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=vector /usr/lib/postgresql/17/lib/vector.so /usr/lib/postgresql/17/lib/
