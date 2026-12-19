@@ -152,8 +152,7 @@ wait_for ZonaLLM 60 curl -fsS --max-time 2 http://127.0.0.1:3001/readyz
 
 proxy_config=$runtime/proxy/nginx.conf
 sed -e "s/__APP_HOST__/$app_host/g" -e "s/__ROUTER_HOST__/$ROUTER_HOSTNAME/g" "$deploy/nginx.conf" > "$proxy_config"
-printf 'admin:%s\n' "$(printf '%s\n' "$ROUTER_EDGE_PASSWORD" | openssl passwd -6 -stdin)" > "$runtime/proxy/dashboard.htpasswd"
-chown ingress:ingress "$proxy_config" "$runtime/proxy/dashboard.htpasswd"
+chown ingress:ingress "$proxy_config"
 as_user ingress '' nginx -c "$proxy_config" -g 'daemon off;' &
 proxy_pid=$!
 wait_for ingress 20 "$deploy/health.sh"
