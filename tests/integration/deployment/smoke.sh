@@ -97,10 +97,11 @@ verify_http() {
   [[ $(status -H "$zona" "$web/") == 200 ]]
   [[ $(status -H 'Host: untrusted.example' -H "$router" "$web/") =~ ^(400|421)$ ]]
   [[ $(status -H 'Host: untrusted.example' -H 'X-Forwarded-Host: app.example.test' "$web/") == 421 ]]
-  [[ $(status -H "$router" "$web/dashboard") == 401 ]]
-  [[ $(status -H "$router" -u "admin:$edge" "$web/login") == 200 ]]
-  [[ $(status -H "$router" -u "admin:$edge" "$web/api/keys") == 401 ]]
-  [[ $(status -H "$router" -u "admin:$edge" "$web/v1/models") == 404 ]]
+  [[ $(status -H "$router" "$web/") == 403 ]]
+  # Direct-origin dashboard access is blocked by design (S2.4).
+  # Dashboard is only accessible through Cloudflare Tunnel on :3002.
+  [[ $(status -H "$router" "$web/api/keys") == 403 ]]
+  [[ $(status -H "$router" "$web/v1/models") == 403 ]]
   [[ $(status http://127.0.0.1:20128/v1/models) == 401 ]]
   docker exec "$app" /opt/deployment/health.sh postgres
   docker exec "$app" /opt/deployment/health.sh router
