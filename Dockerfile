@@ -29,7 +29,7 @@ COPY --from=build /out /opt/deployment
 COPY src/lib/db/migrations/*.sql /opt/deployment/migrations/
 COPY src/lib/db/migrations/meta/_journal.json /opt/deployment/migrations/meta/
 COPY src/lib/db/model-catalog.bootstrap.json /opt/deployment/
-COPY --chmod=755 deploy/*.sh deploy/connectivity-probe.mjs /opt/deployment/
+COPY --chmod=755 deploy/*.sh /opt/deployment/
 COPY deploy/*.conf /opt/deployment/
 COPY deploy/drop-user.c /tmp/drop-user.c
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \

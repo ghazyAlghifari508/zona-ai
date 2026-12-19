@@ -35,8 +35,6 @@ install -d -m 0700 -o router -g router "$router_data" "$runtime/router-tmp"
 install -d -m 0700 -o zona -g zona "$runtime/app" "$runtime/app/tmp"
 install -d -m 0700 -o ingress -g ingress "$runtime/proxy"
 install -d -m 0711 "$staging"
-# Bounded outbound connectivity diagnostic — runs once, background, never blocks startup
-timeout 15s /opt/deployment/connectivity-probe.mjs 9>&- &
 
 [[ ! -e $runtime/restore-in-progress ]] || fail 'Interrupted restore. Keep this data folder and retry on a fresh recovery volume'
 if [[ -n $restore_key ]]; then
