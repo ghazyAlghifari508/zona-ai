@@ -136,6 +136,105 @@ describe('conversation view state', () => {
     expect(reconcileConversationMessages(persisted, current)).toEqual(persisted)
   })
 
+  it('keeps a single loading bubble while an optimistic generation awaits its server id', () => {
+    const current = [
+      { id: 'local-user', role: 'user' as const, content: 'hi' },
+      {
+        id: 'local-assistant',
+        role: 'assistant' as const,
+        content: '',
+        streaming: true,
+      },
+    ]
+    const persisted = [
+      { id: 'server-user', role: 'user' as const, content: 'hi' },
+      {
+        id: 'server-assistant',
+        role: 'assistant' as const,
+        content: '',
+        streaming: true,
+        generationRunId: 'generation-id',
+      },
+    ]
+
+    const result = reconcileConversationMessages(persisted, current)
+
+    expect(
+      result.filter((message) => message.role === 'assistant'),
+    ).toHaveLength(1)
+    expect(result).toEqual([persisted[0], current[1]])
+  })
+
+  it('keeps streamed content over an empty persisted placeholder of the same generation', () => {
+    const current = [
+      {
+        id: 'local-assistant',
+        role: 'assistant' as const,
+        content: 'partial answer',
+        streaming: true,
+        generationRunId: 'generation-id',
+      },
+    ]
+    const persisted = [
+      { id: 'server-user', role: 'user' as const, content: 'hi' },
+      {
+        id: 'server-assistant',
+        role: 'assistant' as const,
+        content: '',
+        streaming: true,
+        generationRunId: 'generation-id',
+      },
+    ]
+
+    expect(reconcileConversationMessages(persisted, current)).toEqual([
+      persisted[0],
+      current[0],
+    ])
+  })
+
+  it('keeps a single compare loading group while its server ids are unknown', () => {
+    const current = [
+      {
+        id: 'local-compare',
+        role: 'assistant' as const,
+        content: '',
+        streaming: true,
+        compareGenerations: [
+          {
+            id: 'local-generation',
+            modelId: 'model-a',
+            status: 'streaming',
+            content: '',
+          },
+        ],
+      },
+    ]
+    const persisted = [
+      {
+        id: 'server-compare',
+        role: 'assistant' as const,
+        content: '',
+        streaming: true,
+        compareGenerations: [
+          {
+            id: 'server-generation',
+            serverGenerationId: 'server-generation',
+            modelId: 'model-a',
+            status: 'streaming',
+            content: '',
+          },
+        ],
+      },
+    ]
+
+    const result = reconcileConversationMessages(persisted, current)
+
+    expect(
+      result.filter((message) => message.role === 'assistant'),
+    ).toHaveLength(1)
+    expect(result).toEqual([current[0]])
+  })
+
   it('replaces only absent or empty cached data with a non-empty loader snapshot', () => {
     const history = [
       { id: 'message', role: 'user' as const, content: 'Persisted' },

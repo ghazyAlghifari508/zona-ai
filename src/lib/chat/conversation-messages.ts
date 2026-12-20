@@ -68,14 +68,77 @@ export function upsertConversationMessage(
   )
 }
 
+const ACTIVE_GENERATION_STATUSES = [
+  'queued',
+  'preparing',
+  'streaming',
+  'generating',
+] as const
+
+function correlatedGenerationIds(message: ChatMessage): string[] {
+  return [
+    ...(message.generationRunId ? [message.generationRunId] : []),
+    ...(message.compareGenerations ?? []).flatMap((generation) =>
+      generation.serverGenerationId ? [generation.serverGenerationId] : [],
+    ),
+  ]
+}
+
+function isUncorrelatedStream(message: ChatMessage): boolean {
+  if (!message.streaming) return false
+  if (correlatedGenerationIds(message).length > 0) return false
+  if (message.compareGenerations?.length) {
+    return message.compareGenerations.some((generation) =>
+      ACTIVE_GENERATION_STATUSES.includes(
+        generation.status as (typeof ACTIVE_GENERATION_STATUSES)[number],
+      ),
+    )
+  }
+  return true
+}
+
+function isStreamingPlaceholder(message: ChatMessage): boolean {
+  if (message.role !== 'assistant' || !message.streaming) return false
+  if (message.content.trim().length > 0) return false
+  if (message.artifact || message.artifactStatus) return false
+  if (!message.compareGenerations?.length) return true
+  return message.compareGenerations.every(
+    (generation) =>
+      !generation.content.trim() &&
+      ACTIVE_GENERATION_STATUSES.includes(
+        generation.status as (typeof ACTIVE_GENERATION_STATUSES)[number],
+      ),
+  )
+}
+
 export function reconcileConversationMessages(
   persisted: ChatMessage[],
   current: ChatMessage[],
 ): ChatMessage[] {
   if (persisted.length === 0 && hasActiveGeneration(current)) return current
   const persistedIds = new Set(persisted.map((message) => message.id))
+  const optimistic = current.filter((message) => !persistedIds.has(message.id))
+  const optimisticGenerationIds = new Set(
+    optimistic.flatMap(correlatedGenerationIds),
+  )
+  const hasUncorrelatedStream = optimistic.some(isUncorrelatedStream)
+  const lastPlaceholderIndex = persisted.findLastIndex(isStreamingPlaceholder)
+  const acceptedPersisted = persisted.filter((message, index) => {
+    if (!isStreamingPlaceholder(message)) return true
+    if (
+      correlatedGenerationIds(message).some((id) =>
+        optimisticGenerationIds.has(id),
+      )
+    ) {
+      return false
+    }
+    return !(hasUncorrelatedStream && index === lastPlaceholderIndex)
+  })
+  const acceptedPersistedIds = new Set(
+    acceptedPersisted.map((message) => message.id),
+  )
   const persistedGenerationIds = new Set(
-    persisted.flatMap((message) => [
+    acceptedPersisted.flatMap((message) => [
       ...(message.generationRunId ? [message.generationRunId] : []),
       ...(message.compareGenerations ?? []).flatMap((generation) => [
         generation.id,
@@ -86,9 +149,9 @@ export function reconcileConversationMessages(
     ]),
   )
   return [
-    ...persisted,
+    ...acceptedPersisted,
     ...current.filter((message) => {
-      if (persistedIds.has(message.id)) return false
+      if (acceptedPersistedIds.has(message.id)) return false
       if (
         message.generationRunId &&
         persistedGenerationIds.has(message.generationRunId)
@@ -109,8 +172,8 @@ export function reconcileConversationMessages(
         message.artifactStatus === 'preparing' ||
         Boolean(
           message.compareGenerations?.some((generation) =>
-            ['queued', 'preparing', 'streaming', 'generating'].includes(
-              generation.status,
+            ACTIVE_GENERATION_STATUSES.includes(
+              generation.status as (typeof ACTIVE_GENERATION_STATUSES)[number],
             ),
           ),
         )
