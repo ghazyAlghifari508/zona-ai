@@ -33,14 +33,6 @@ export async function resetDevCreditsCore({
 }) {
   const session = await requireAdminSession(request)
 
-  if (process.env.NODE_ENV === 'production') {
-    throw new AppError(
-      'Aksi ini tidak tersedia di lingkungan produksi.',
-      403,
-      'ERR-003',
-    )
-  }
-
   const targetId = targetUserId ?? session.user.id
   const newBalance = await db.transaction(async (tx) => {
     const [target] = await tx

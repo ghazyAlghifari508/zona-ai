@@ -230,9 +230,6 @@ export async function resetDevCredits(
   userId: string,
   tx?: DatabaseTransaction,
 ): Promise<number> {
-  if (process.env.NODE_ENV === 'production')
-    throw new Error('Forbidden in production')
-
   const executor = tx ?? db
   const prevRes = await executor.execute(
     sql`SELECT credits FROM users WHERE id=${userId} FOR UPDATE`,

@@ -37,7 +37,7 @@ const actionLabels: Record<AuditActionCode, string> = {
   'user.unban': 'Membuka blokir pengguna',
   'user.delete': 'Menghapus pengguna',
   'credit.adjust': 'Menyesuaikan kredit',
-  'credit.reset': 'Reset kredit (development)',
+  'credit.reset': 'Reset kredit',
   'feedback.status_update': 'Memperbarui status feedback',
 }
 

@@ -55,9 +55,7 @@ describe('P6 shared activity presentation', () => {
     expect(getAuditActionLabel('model.connection_test')).toBe(
       'Memeriksa koneksi model',
     )
-    expect(getAuditActionLabel('credit.reset')).toBe(
-      'Reset kredit (development)',
-    )
+    expect(getAuditActionLabel('credit.reset')).toBe('Reset kredit')
   })
 
   it('keeps internal codes as filter values with human labels', () => {

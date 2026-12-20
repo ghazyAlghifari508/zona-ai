@@ -245,6 +245,26 @@ describeDb('Audit mutation rollback on isolated PostgreSQL', () => {
     expect(logs[0]?.action).toBe('credit.reset')
   })
 
+  it('commits credit reset in production for an admin', async () => {
+    await seed()
+    mockAdmin(fixtureUserId)
+    const previousNodeEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const result = await resetDevCreditsCore({
+        request,
+        targetUserId: fixtureUserId,
+      })
+      expect(result.newBalance).toBe(100)
+    } finally {
+      process.env.NODE_ENV = previousNodeEnv
+    }
+
+    const logs = await database.select().from(schema.auditLogs)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]?.action).toBe('credit.reset')
+  })
+
   it('rolls back feedback status update when audit insert fails', async () => {
     await seed()
     mockAdmin(fixtureUserId)
