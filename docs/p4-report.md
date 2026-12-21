@@ -28,6 +28,8 @@ webhook only triggers an authenticated provider read. No redesign was needed.
 ## 2. Owner configuration checkpoint (Indonesian)
 
 **Status: PAUSE - kredensial Mayar belum ada di `.env` lokal.**
+Pemilik memilih menunda konfigurasi pada 2026-12-22; verifikasi sandbox
+dilanjutkan saat kredensial tersedia.
 
 Variabel yang sudah diimplementasikan di P3 (`src/lib/env.server.ts`):
 
