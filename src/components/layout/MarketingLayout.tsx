@@ -14,6 +14,7 @@ type Props = {
   subtitle: string
   maxWidth?: 'narrow' | 'wide'
   align?: 'center' | 'left'
+  compact?: boolean
   children: ReactNode
 }
 
@@ -26,6 +27,7 @@ export function MarketingLayout({
   subtitle,
   maxWidth = 'narrow',
   align = 'center',
+  compact = false,
   children,
 }: Props) {
   const containerMaxWidth = maxWidth === 'wide' ? 'max-w-5xl' : 'max-w-[760px]'
@@ -40,9 +42,17 @@ export function MarketingLayout({
         signingIn={signingIn}
         mode="marketing"
       />
-      <main className="mx-auto w-full px-4 pt-16 pb-24 md:pt-24 md:pb-32">
+      <main
+        className={`mx-auto w-full px-4 ${
+          compact
+            ? 'pt-12 pb-16 md:pt-16 md:pb-20'
+            : 'pt-16 pb-24 md:pt-24 md:pb-32'
+        }`}
+      >
         <div className={`mx-auto w-full ${containerMaxWidth}`}>
-          <div className={`mb-8 ${isLeft ? 'text-left' : 'text-center'}`}>
+          <div
+            className={`${compact ? 'mb-6' : 'mb-8'} ${isLeft ? 'text-left' : 'text-center'}`}
+          >
             <h1 className="text-3xl font-bold tracking-tight text-ink md:text-4xl">
               {title}
             </h1>

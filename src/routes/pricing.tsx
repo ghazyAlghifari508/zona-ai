@@ -51,6 +51,7 @@ function PricingPage() {
       title="Pilih paketmu"
       subtitle="Lebih banyak kredit, akses model AI premium."
       maxWidth="wide"
+      compact
     >
       <PricingSection
         activePlanId={summary?.activePlanId ?? 'free'}
