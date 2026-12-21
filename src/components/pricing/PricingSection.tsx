@@ -24,6 +24,7 @@ import {
   PAYMENT_POLL_INTERVAL_MS,
   PAYMENT_POLL_MAX_ATTEMPTS,
 } from '@/lib/utils/constants'
+import { serverErrorMessage } from '@/lib/utils/errors'
 import {
   createPaymentFn,
   getPaymentStatusFn,
@@ -42,6 +43,7 @@ interface PurchaseInfo {
   planId: PurchasablePlanId
   orderId: string | null
   state: PurchaseState
+  error?: string
 }
 
 const PLAN_BENEFITS = ['Compare Mode hingga 4 model', 'Pencarian web'] as const
@@ -79,6 +81,7 @@ function PlanCard({
   isAuthenticated,
   paymentsEnabled,
   purchaseState,
+  purchaseError,
   premiumModels,
   onPurchase,
   onCheckStatus,
@@ -89,6 +92,7 @@ function PlanCard({
   isAuthenticated: boolean
   paymentsEnabled: boolean
   purchaseState: PurchaseState
+  purchaseError?: string
   premiumModels: readonly EntitlementModel[]
   onPurchase: (billingPeriod: BillingPeriod) => void
   onCheckStatus: () => void
@@ -245,7 +249,7 @@ function PlanCard({
           data-testid="payment-status-failed"
           className="mt-4 border-t border-hairline pt-3 text-[12px] text-graphite"
         >
-          <span>Pembayaran gagal.</span>{' '}
+          <span>{purchaseError ?? 'Pembayaran gagal.'}</span>{' '}
           <button
             type="button"
             onClick={() => onPurchase(billingPeriodOf(creditPackage))}
@@ -370,8 +374,13 @@ export function PricingSection({
         onError: () => void checkStatus(planId, created.orderId),
         onClose: () => void checkStatus(planId, created.orderId),
       })
-    } catch {
-      setPurchase({ planId, orderId, state: 'failed' })
+    } catch (error) {
+      setPurchase({
+        planId,
+        orderId,
+        state: 'failed',
+        error: serverErrorMessage(error, 'Checkout gagal dimulai. Coba lagi.'),
+      })
     }
   }
 
@@ -418,6 +427,9 @@ export function PricingSection({
               isAuthenticated={isAuthenticated}
               paymentsEnabled={paymentsEnabled}
               purchaseState={purchaseState}
+              purchaseError={
+                isActivePurchase && purchase ? purchase.error : undefined
+              }
               premiumModels={premiumModels}
               onPurchase={(billingPeriod) => {
                 if (isPurchasablePlan(plan.id)) {
