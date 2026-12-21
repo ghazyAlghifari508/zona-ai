@@ -7,12 +7,13 @@ import {
   createAuditMetadata,
   sanitizeAuditText,
 } from '../../lib/admin/audit-metadata'
-import { getCreditBalance, resetDevCredits } from '../../lib/ai/credits'
+import { resetDevCredits } from '../../lib/ai/credits'
 import { requireAdminSession } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
 import { auditLogs, creditTransactions, users } from '../../lib/db/schema'
 import { AppError } from '../../lib/utils/errors'
+import { getAccountPlanAndCredits } from './entitlement'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/credits.ts is server-only')
@@ -20,8 +21,8 @@ if (typeof window !== 'undefined') {
 
 export async function getCreditBalanceCore({ request }: { request: Request }) {
   const session = await getAuthSession(request)
-  const balance = await getCreditBalance(session.user.id)
-  return { balance }
+  const { credits, planId } = await getAccountPlanAndCredits(session.user.id)
+  return { balance: credits, planId }
 }
 
 export async function resetDevCreditsCore({

@@ -89,10 +89,12 @@ export const Route = createFileRoute('/')({
   staleTime: 60_000,
   loader: async () => {
     const session = await getOptionalSession()
-    const creditBalance = session?.user
-      ? (await getCreditBalanceFn()).balance
-      : 0
-    return { session, creditBalance }
+    const credit = session?.user ? await getCreditBalanceFn() : null
+    return {
+      session,
+      creditBalance: credit?.balance ?? 0,
+      planId: credit?.planId ?? 'free',
+    }
   },
   component: ChatHome,
 })
@@ -102,6 +104,7 @@ function ChatHome() {
   const loaderData = Route.useLoaderData()
   const serverSession = loaderData?.session
   const serverCredits = loaderData?.creditBalance ?? 0
+  const planId = loaderData?.planId ?? 'free'
   const { data: clientSession, isPending } = authClient.useSession()
 
   // Hydrate Better Auth client store safely in effect
@@ -322,6 +325,7 @@ function ChatHome() {
                   isStreaming={submitting}
                   autoFocusInput
                   credits={credits}
+                  planId={planId}
                   modelValue={selectedModel}
                   onModelChange={setSelectedModel}
                   skillValue={selectedSkill}

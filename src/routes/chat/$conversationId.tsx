@@ -150,6 +150,7 @@ export const Route = createFileRoute('/chat/$conversationId')({
       conversation,
       persistedMessages,
       creditBalance: credit.balance,
+      planId: credit.planId,
       user: session.user,
     }
   },
@@ -179,7 +180,7 @@ function ConversationError({ reset }: { reset: () => void }) {
 
 function ChatThread() {
   const { conversationId } = Route.useParams()
-  const { conversation, persistedMessages, creditBalance, user } =
+  const { conversation, persistedMessages, creditBalance, planId, user } =
     Route.useLoaderData()
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
@@ -2352,6 +2353,7 @@ function ChatThread() {
                       messageViewState === 'error'
                     }
                     credits={credits}
+                    planId={planId}
                     modelValue={modelId}
                     onModelChange={handleModelChange}
                     skillValue={skillId}

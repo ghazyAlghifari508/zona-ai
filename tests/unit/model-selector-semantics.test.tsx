@@ -84,11 +84,12 @@ vi.mock('../../src/components/chat/useModelCatalog', async (importOriginal) => {
   return { ...actual, useModelCatalog: () => catalog }
 })
 
-function renderSelector(value = deepSeekCor.id) {
+function renderSelector(value = deepSeekCor.id, planId?: 'free' | 'pro' | 'ultra') {
   return render(
     <ModelSelector
       value={value}
       onChange={vi.fn()}
+      planId={planId}
       compareEnabled={false}
       onCompareEnabledChange={vi.fn()}
       compareModelIds={[]}
@@ -156,5 +157,33 @@ describe('P4 model selector semantics', () => {
     const notice = screen.getByTestId('model-selector-unavailable')
     expect(notice.textContent).toContain('Tidak tersedia')
     expect(notice.textContent).toContain('Pilih model lain')
+  })
+
+  it('keeps premium models visible but blocked for free accounts, with an upgrade path', async () => {
+    renderSelector(deepSeekCor.id, 'free')
+    await openMenu()
+
+    const premiumOption = screen.getByTestId(`model-option-${deepSeekCor.id}`)
+    expect(premiumOption.getAttribute('aria-disabled')).toBe('true')
+    expect(premiumOption.textContent).toContain('Premium')
+    expect(premiumOption.textContent).toContain('Perlu paket Pro')
+    expect(screen.getByTestId('model-upgrade-link').getAttribute('href')).toBe(
+      '/pricing',
+    )
+    expect(screen.getByTestId('model-selector-premium').textContent).toContain(
+      'Pro atau Ultra',
+    )
+  })
+
+  it('allows premium selection for paid accounts', async () => {
+    renderSelector(deepSeekCor.id, 'pro')
+    await openMenu()
+
+    expect(
+      screen.getByTestId(`model-option-${deepSeekCor.id}`).getAttribute(
+        'aria-disabled',
+      ),
+    ).toBe('false')
+    expect(screen.queryByTestId('model-upgrade-link')).toBeNull()
   })
 })

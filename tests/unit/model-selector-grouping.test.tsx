@@ -102,6 +102,7 @@ describe('ModelSelector Vendor Grouping & Frontier Models', () => {
       <ModelSelector
         value="cx/gpt-5.6-terra"
         onChange={vi.fn()}
+        planId="pro"
         compareEnabled={true}
         onCompareEnabledChange={vi.fn()}
         compareModelIds={['cx/gpt-5.6-terra', 'ag/claude-opus-4-6-thinking']}

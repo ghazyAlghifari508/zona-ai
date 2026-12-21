@@ -33,6 +33,7 @@ import { canSendCompareWith } from '@/lib/chat/compare-selection'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { skillSupportsCompare } from '@/lib/chat/skills'
 import { getDefaultModelPreference } from '@/lib/models/preference'
+import type { PlanId } from '@/lib/pricing/plans'
 import { AttachmentPreview, type PreviewAttachment } from './AttachmentPreview'
 import { ModelSelector } from './ModelSelector'
 import { SKILLS, SkillSelector } from './SkillSelector'
@@ -59,6 +60,7 @@ type Props = {
   isStreaming?: boolean
   disabled?: boolean
   credits?: number
+  planId?: PlanId
   initialModel?: string
   compareModelIds?: string[]
   onCompareModelIdsChange?: (ids: string[]) => void
@@ -92,6 +94,7 @@ export function Composer({
   isStreaming = false,
   disabled = false,
   credits = 0,
+  planId = 'free',
   initialModel = 'auto',
   compareModelIds = [],
   onCompareModelIdsChange,
@@ -823,6 +826,7 @@ export function Composer({
                 value={modelId}
                 onChange={changeModel}
                 credits={credits}
+                planId={planId}
                 compareEnabled={compareEnabled}
                 onCompareEnabledChange={(enabled) => {
                   if (enabled && !skillSupportsCompare(skillId)) {

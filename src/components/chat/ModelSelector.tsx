@@ -25,6 +25,7 @@ import {
   hasVerifiedVision,
 } from '@/lib/models/presentation'
 import type { ModelCatalogEntry } from '@/lib/models/types'
+import { hasPremiumAccess, type PlanId } from '@/lib/pricing/plans'
 import { cn } from '@/lib/utils'
 import { COMPARE_MAX_MODELS, COMPARE_MIN_MODELS } from '@/lib/utils/constants'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
@@ -52,6 +53,7 @@ type Props = {
   value: string
   onChange: (id: string) => void
   credits?: number
+  planId?: PlanId
   compareEnabled: boolean
   onCompareEnabledChange: (enabled: boolean) => void
   compareModelIds: string[]
@@ -62,6 +64,7 @@ export function ModelSelector({
   value,
   onChange,
   credits = 100,
+  planId = 'free',
   compareEnabled,
   onCompareEnabledChange,
   compareModelIds,
@@ -164,9 +167,12 @@ export function ModelSelector({
       : m.id === value
     const availability = getModelAvailability(m)
     const insufficient = isInsufficient(m.id)
+    const premiumLocked =
+      m.creditTier === 'premium' && !hasPremiumAccess(planId)
     const blocked =
       !availability.selectable ||
       insufficient ||
+      premiumLocked ||
       (compareEnabled && isCompareModelBlocked(compareModelIds, m.id))
     const shortId = m.id.includes('/') ? m.id.split('/')[1] : null
     const tierLabel = formatCreditTier(m.creditTier)
@@ -201,7 +207,9 @@ export function ModelSelector({
             ? (availability.reason ?? availability.label)
             : insufficient
               ? `Butuh ${m.creditCost === null ? 0 : typeof m.creditCost === 'number' ? m.creditCost : m.creditCost.max} (Sisa ${credits})`
-              : undefined
+              : premiumLocked
+                ? 'Model premium memerlukan paket Pro atau Ultra'
+                : undefined
         }
         className={cn(
           'relative flex w-full items-start gap-3 rounded-md px-2.5 py-2 text-left transition-colors duration-200',
@@ -276,6 +284,14 @@ export function ModelSelector({
               </span>
             )}
             {tierLabel && <span>{tierLabel}</span>}
+            {premiumLocked && (
+              <span
+                data-testid={`model-premium-required-${m.id}`}
+                className="font-medium text-coral"
+              >
+                Perlu paket Pro
+              </span>
+            )}
             {availability.state !== 'ready' && (
               <span
                 data-testid={
@@ -424,6 +440,15 @@ export function ModelSelector({
                 {compareModelIds.length}/{COMPARE_MAX_MODELS}
               </span>
             )}
+            {!hasPremiumAccess(planId) && (
+              <a
+                data-testid="model-upgrade-link"
+                href="/pricing"
+                className="text-[10px] font-semibold text-notion-blue underline underline-offset-2"
+              >
+                Upgrade
+              </a>
+            )}
           </div>
           <div className="flex items-center justify-between rounded-md bg-paper px-3 py-2">
             <span className="text-[13px] font-medium text-ink">Bandingkan</span>
@@ -511,6 +536,18 @@ export function ModelSelector({
           </div>
         </PopoverContent>
       </Popover>
+      {!compareEnabled &&
+        selected &&
+        selected.creditTier === 'premium' &&
+        !hasPremiumAccess(planId) && (
+          <p
+            data-testid="model-selector-premium"
+            role="status"
+            className="mt-1 px-1 text-[11.5px] leading-snug text-coral break-words"
+          >
+            Model premium memerlukan paket Pro atau Ultra.
+          </p>
+        )}
       {!compareEnabled &&
         selectedAvailability &&
         selectedAvailability.state !== 'ready' && (
