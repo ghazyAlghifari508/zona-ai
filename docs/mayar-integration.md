@@ -172,6 +172,46 @@ through the normal release process (not automatically).
 4. Register the production webhook and send a test delivery.
 5. Watch `payments` rows and logs during the first real purchase.
 
+## Reconciliation, backup and rollback
+
+### Transaction reconciliation
+
+1. Open `/payment/{orderId}` as the paying account (or `/pricing`): the app
+   re-reads the transaction from the authenticated Mayar API and settles it if
+   it is paid. This is the supported recovery path when a webhook was not
+   delivered.
+2. Admin visibility: `/admin/payments` lists provider, status, amount, credits
+   and fulfillment timestamps.
+3. Read-only SQL check:
+
+   ```sql
+   select order_id, provider, status, amount_idr, credits_granted,
+          settled_at, fulfilled_at, provider_transaction_id
+   from payments order by created_at desc limit 20;
+
+   select user_id, amount, type, balance_after, description
+   from credit_transactions where type = 'purchase'
+   order by created_at desc limit 20;
+   ```
+
+Never edit `payments` or `users.credits` by hand: settlement is guarded and
+idempotent, and a manual update breaks the ledger. A pending row whose payment
+is confirmed at the provider settles through the normal status check.
+
+### Backup and rollback
+
+- Backups are the scheduled R2 archives described in
+  `docs/deployment/altare.md` (PostgreSQL dump plus the 9Router SQLite backup).
+  Before a production migration, confirm the latest archive exists and can be
+  restored in an isolated recovery environment.
+- Keep the previous image digest before redeploying. Roll back the image only
+  when the database schema is backward compatible with it.
+- Never restore a stale backup over newer payment records, and never delete a
+  verified payment row. Already-settled rows can never be granted twice; an
+  unsettled paid row is recovered through reconciliation.
+- Disable new checkout (`MAYAR_ENABLED=false`) instead of deleting records when
+  the provider misbehaves.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Action |
@@ -191,8 +231,12 @@ through the normal release process (not automatically).
 - The webhook identity field is not formally documented (the field table says
   `data.id` is the webhook id; delivery examples show a transaction id). The
   handler tries both against stored transaction and payment request ids; real
-  delivery must be confirmed in P4.
+  delivery must be confirmed with the owner's sandbox credentials.
 - Mayar payloads carry no currency field. IDR is implied by the merchant
   account; the integration enforces exact amount equality.
 - `POST /hl/v2/payments/simulate` is documented as sandbox-only in the
   migration guide but has no public reference page, so it is not used.
+- As of 2026-12-22 the local environment has no Mayar credentials, so real
+  sandbox checkout, payment, webhook delivery and production live payments are
+  not verified yet. Code-level behavior is covered by the focused test suites.
+
