@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import type { InternalPaymentStatus } from '../payments/status'
+
+export type { InternalPaymentStatus }
 
 export const midtransStatusSchema = z.object({
   order_id: z.string().min(1),
@@ -31,13 +34,6 @@ export const midtransNotificationSchema = z.object({
   transaction_status: z.string().min(1).max(32),
   currency: z.string().optional(),
 })
-
-export type InternalPaymentStatus =
-  | 'paid'
-  | 'pending'
-  | 'failed'
-  | 'cancelled'
-  | 'expired'
 
 const INTERNAL_STATUS_MAP: Record<string, InternalPaymentStatus> = {
   capture: 'paid',
