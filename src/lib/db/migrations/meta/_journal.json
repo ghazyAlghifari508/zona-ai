@@ -162,6 +162,13 @@
       "when": 1797863280350,
       "tag": "0022_user_plan_entitlement",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797870927256,
+      "tag": "0023_mayar_payment_lifecycle",
+      "breakpoints": true
     }
   ]
 }

@@ -564,6 +564,13 @@ export const payments = pgTable(
     creditsGranted: integer('credits_granted').notNull(),
     status: text('status').notNull().default('creating'),
     orderId: text('order_id').notNull().unique(),
+    provider: text('provider').notNull().default('midtrans'),
+    providerPaymentId: text('provider_payment_id'),
+    providerTransactionId: text('provider_transaction_id'),
+    checkoutUrl: text('checkout_url'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    fulfilledAt: timestamp('fulfilled_at', { withTimezone: true }),
+    providerEventId: text('provider_event_id'),
     snapToken: text('snap_token'),
     midtransTransactionId: text('midtrans_transaction_id'),
     paymentType: text('payment_type'),
@@ -573,6 +580,10 @@ export const payments = pgTable(
   (table) => [
     index('payments_user_id_idx').on(table.userId),
     index('payments_status_idx').on(table.status),
+    index('payments_provider_payment_id_idx').on(table.providerPaymentId),
+    uniqueIndex('payments_provider_transaction_unique')
+      .on(table.provider, table.providerTransactionId)
+      .where(sql`${table.providerTransactionId} is not null`),
   ],
 )
 
