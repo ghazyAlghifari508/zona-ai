@@ -34,6 +34,8 @@ export interface SelectAutoCandidateInput {
   requireVision?: boolean
   requireFiles?: boolean
   purpose?: 'chat' | 'title'
+  /** Premium candidates are only eligible when this is explicitly true. */
+  premiumAccess?: boolean
 }
 
 function classifyPrompt(prompt: string): Exclude<AutoRoutingProfile, 'router'> {
@@ -86,7 +88,8 @@ export function selectAutoCandidate(
       candidate.profile !== 'router' &&
       candidate.credit <= credits &&
       (!input.requireVision || candidate.vision) &&
-      (!input.requireFiles || candidate.files),
+      (!input.requireFiles || candidate.files) &&
+      (input.premiumAccess === true || candidate.tier !== 'premium'),
   )
 
   for (const profile of preferredProfiles(classification, credits)) {

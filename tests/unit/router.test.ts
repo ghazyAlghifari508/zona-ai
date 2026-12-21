@@ -54,12 +54,17 @@ describe('resolveAutoModel catalog policy', () => {
     })
   })
 
-  it('picks a coding candidate by classification', () => {
-    expect(resolveAutoModel('refactor code', { candidates })).toMatchObject({
+  it('picks a coding candidate by classification when premium is allowed', () => {
+    expect(
+      resolveAutoModel('refactor code', { candidates, premiumAccess: true }),
+    ).toMatchObject({
       id: 'fixture/code',
       cost: 15,
       reason: 'coding',
     })
+    expect(resolveAutoModel('refactor code', { candidates })?.id).not.toBe(
+      'fixture/code',
+    )
   })
 
   it('picks a reasoning candidate for multi-step prompts', () => {
@@ -78,7 +83,11 @@ describe('resolveAutoModel catalog policy', () => {
 
   it('honours input capability requirements', () => {
     expect(
-      resolveAutoModel('refactor code', { candidates, requireVision: true }),
+      resolveAutoModel('refactor code', {
+        candidates,
+        requireVision: true,
+        premiumAccess: true,
+      }),
     ).toMatchObject({ id: 'fixture/code' })
     expect(
       resolveAutoModel('halo', { candidates, requireVision: true }),

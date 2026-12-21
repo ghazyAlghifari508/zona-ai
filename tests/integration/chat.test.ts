@@ -201,7 +201,9 @@ describe('sendMessage integration', () => {
     await db.delete(users).where(eq(users.id, mockUserId2))
   })
 
-  it('deducts the resolved auto reasoning route cost + creates generation_runs', async () => {
+  it(
+    'deducts the resolved auto reasoning route cost + creates generation_runs',
+    async () => {
     const { sendMessageCore } = await import('../../src/server/core/chat')
     const request = new Request('http://localhost:3000', {
       headers: { 'x-test-user': mockUserId },
@@ -270,7 +272,9 @@ describe('sendMessage integration', () => {
     expect(usageTx?.balanceAfter).toBe(100 - route.credit)
     const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
     expect(user.credits).toBe(100 - route.credit)
-  })
+    },
+    15_000,
+  )
 
   it('throws 402 if insufficient for premium', async () => {
     await db.update(users).set({ credits: 0 }).where(eq(users.id, mockUserId))

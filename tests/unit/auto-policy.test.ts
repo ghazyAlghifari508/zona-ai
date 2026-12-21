@@ -70,9 +70,33 @@ describe('catalog-driven Auto policy', () => {
       prompt: 'refactor this function\n```ts\nconst x = 1\n```',
       credits: 20,
       candidates,
+      premiumAccess: true,
     })
     expect(picked?.id).toBe('coder')
     expect(picked?.reason).toBe('coding')
+  })
+
+  it('never selects a premium candidate without premium access', () => {
+    const prompt = 'refactor this function\n```ts\nconst x = 1\n```'
+    expect(
+      selectAutoCandidate({ prompt, credits: 20, candidates })?.id,
+    ).not.toBe('coder')
+    expect(
+      selectAutoCandidate({
+        prompt,
+        credits: 20,
+        candidates,
+        premiumAccess: false,
+      })?.id,
+    ).not.toBe('coder')
+    expect(
+      selectAutoCandidate({
+        prompt,
+        credits: 20,
+        candidates,
+        premiumAccess: true,
+      })?.id,
+    ).toBe('coder')
   })
 
   it('drops to an affordable reasoning candidate on low credit', () => {
