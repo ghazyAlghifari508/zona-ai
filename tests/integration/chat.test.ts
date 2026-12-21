@@ -296,6 +296,63 @@ describe('sendMessage integration', () => {
     expect(user.credits).toBe(0)
   })
 
+  it('rejects premium inference for free accounts without consuming credits', async () => {
+    await db
+      .update(users)
+      .set({ planId: 'free' })
+      .where(eq(users.id, mockUserId))
+    const { sendMessageCore } = await import('../../src/server/core/chat')
+    const request = new Request('http://localhost:3000', {
+      headers: { 'x-test-user': mockUserId },
+    })
+    const sessionMod = await import('../../src/lib/auth/session')
+    vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
+      user: { id: mockUserId, email: 'test1@example.com' },
+    } as never)
+    await expect(
+      sendMessageCore({
+        data: {
+          modelId: 'cx/gpt-6.2-sol',
+          content: 'hello premium',
+          skillId: 'none',
+        },
+        request,
+      }) as unknown as Promise<Response>,
+    ).rejects.toMatchObject({ status: 403, code: 'ERR-022' })
+    const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
+    expect(user.credits).toBe(100)
+    expect(user.planId).toBe('free')
+  })
+
+  it('rejects a premium model in Compare Mode for free accounts', async () => {
+    await db
+      .update(users)
+      .set({ planId: 'free' })
+      .where(eq(users.id, mockUserId))
+    const { sendCompareMessageCore } = await import(
+      '../../src/server/core/chat'
+    )
+    const request = new Request('http://localhost:3000', {
+      headers: { 'x-test-user': mockUserId },
+    })
+    const sessionMod = await import('../../src/lib/auth/session')
+    vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
+      user: { id: mockUserId, email: 'test1@example.com' },
+    } as never)
+    await expect(
+      sendCompareMessageCore({
+        data: {
+          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+          content: 'compare premium',
+          skillId: 'none',
+        },
+        request,
+      }) as unknown as Promise<Response>,
+    ).rejects.toMatchObject({ status: 403, code: 'ERR-022' })
+    const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
+    expect(user.credits).toBe(100)
+  })
+
   it('throws 403 if accessing other user conversation', async () => {
     const [conv] = await db
       .insert(conversations)

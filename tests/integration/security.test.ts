@@ -42,6 +42,7 @@ const NO_REQUEST_BOUNDARY = new Set([
   'artifact-profiles.ts',
   'artifact-repository.ts',
   'artifact-workspace.ts',
+  'entitlement.ts',
   'history.ts',
   'inference-model.ts',
   'model-catalog.ts',
