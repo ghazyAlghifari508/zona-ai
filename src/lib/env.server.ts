@@ -54,6 +54,10 @@ export const envSchema = z
       .string()
       .startsWith('tvly-', 'TAVILY_API_KEY must start with tvly-'),
     PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
+    MAYAR_ENABLED: z.enum(['true', 'false']).default('false'),
+    MAYAR_ENVIRONMENT: z.enum(['sandbox', 'production']).default('sandbox'),
+    MAYAR_API_KEY: z.string().trim().min(1).optional(),
+    MAYAR_API_BASE_URL: z.string().url().optional(),
     MIDTRANS_SERVER_KEY: z.string().trim().min(1).optional(),
     MIDTRANS_CLIENT_KEY: z.string().trim().min(1).optional(),
     MIDTRANS_SIGNATURE_SECRET_KEY: z.string().trim().min(1).optional(),
@@ -130,17 +134,47 @@ export const envSchema = z
         })
       }
     }
+    if (values.MAYAR_API_BASE_URL && URL.canParse(values.MAYAR_API_BASE_URL)) {
+      const url = new URL(values.MAYAR_API_BASE_URL)
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['MAYAR_API_BASE_URL'],
+          message: 'Use an HTTPS API base URL without credentials',
+        })
+      }
+    }
+    if (values.MAYAR_ENABLED === 'true' && !values.MAYAR_API_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['MAYAR_API_KEY'],
+        message: 'Required when Mayar checkout is enabled',
+      })
+    }
     if (values.PAYMENTS_ENABLED === 'true') {
-      for (const field of [
-        'MIDTRANS_SERVER_KEY',
-        'MIDTRANS_CLIENT_KEY',
-      ] as const) {
-        if (!values[field])
-          context.addIssue({
-            code: 'custom',
-            path: [field],
-            message: 'Required for checkout',
-          })
+      const midtransReady = Boolean(
+        values.MIDTRANS_SERVER_KEY && values.MIDTRANS_CLIENT_KEY,
+      )
+      const mayarReady =
+        values.MAYAR_ENABLED === 'true' && Boolean(values.MAYAR_API_KEY)
+      if (!midtransReady && !mayarReady) {
+        for (const field of [
+          'MIDTRANS_SERVER_KEY',
+          'MIDTRANS_CLIENT_KEY',
+        ] as const) {
+          if (!values[field])
+            context.addIssue({
+              code: 'custom',
+              path: [field],
+              message: 'Required for checkout (or enable Mayar instead)',
+            })
+        }
       }
     }
     if (

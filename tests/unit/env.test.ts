@@ -278,3 +278,79 @@ describe('env.server', () => {
     ).toThrow()
   })
 })
+
+describe('Mayar environment', () => {
+  it('defaults Mayar to disabled sandbox without credentials', () => {
+    const parsed = envSchema.parse(validEnv)
+    expect(parsed.MAYAR_ENABLED).toBe('false')
+    expect(parsed.MAYAR_ENVIRONMENT).toBe('sandbox')
+  })
+
+  it('requires an API key only when Mayar checkout is enabled', () => {
+    expect(
+      envSchema.safeParse({ ...validEnv, MAYAR_ENABLED: 'true' }).success,
+    ).toBe(false)
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_ENABLED: 'true',
+        MAYAR_API_KEY: 'mayar-test-key',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('keeps an API key usable for settlement while checkout is disabled', () => {
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_ENABLED: 'false',
+        MAYAR_API_KEY: 'mayar-test-key',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('rejects an unknown environment and a non-HTTPS API base URL', () => {
+    expect(
+      envSchema.safeParse({ ...validEnv, MAYAR_ENVIRONMENT: 'staging' })
+        .success,
+    ).toBe(false)
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_API_BASE_URL: 'not-a-url',
+      }).success,
+    ).toBe(false)
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_API_BASE_URL: 'http://api.mayar.io/hl/v2',
+      }).success,
+    ).toBe(false)
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_API_BASE_URL: 'https://api.mayar.io/hl/v2',
+      }).success,
+    ).toBe(true)
+  })
+
+  it('allows payments to be enabled with only Mayar configured', () => {
+    const {
+      MIDTRANS_SERVER_KEY: _serverKey,
+      MIDTRANS_CLIENT_KEY: _clientKey,
+      ...withoutMidtrans
+    } = validEnv
+    expect(
+      envSchema.safeParse({
+        ...withoutMidtrans,
+        PAYMENTS_ENABLED: 'true',
+        MAYAR_ENABLED: 'true',
+        MAYAR_API_KEY: 'mayar-test-key',
+      }).success,
+    ).toBe(true)
+    expect(
+      envSchema.safeParse({ ...withoutMidtrans, PAYMENTS_ENABLED: 'true' })
+        .success,
+    ).toBe(false)
+  })
+})
