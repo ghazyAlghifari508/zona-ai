@@ -1237,10 +1237,17 @@ function ChatThread() {
           ),
         )
       } else {
+        const premiumLocked = err.code === 'ERR-022'
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: `Error: ${err.message}`, streaming: false }
+              ? {
+                  ...m,
+                  content: premiumLocked
+                    ? `${err.message} Buka halaman harga untuk upgrade.`
+                    : `Error: ${err.message}`,
+                  streaming: false,
+                }
               : m,
           ),
         )
