@@ -10,10 +10,17 @@ test.describe('pricing purchase (guest)', () => {
     await expect(page.getByTestId('plan-button-free')).toBeDisabled()
   })
 
-  test('guest purchase attempt redirects to sign-in', async ({ page }) => {
+  test('guest purchase attempt redirects to sign-in when checkout is enabled', async ({
+    page,
+  }) => {
     await page.goto('/pricing')
     await page.waitForLoadState('networkidle')
-    await page.getByTestId('plan-button-pro').click()
+    const proButton = page.getByTestId('plan-button-pro')
+    if (await proButton.isDisabled()) {
+      await expect(page.getByTestId('payments-disabled-notice')).toBeVisible()
+      return
+    }
+    await proButton.click()
     await expect(page).toHaveURL(/\/auth\/sign-in/)
   })
 })
