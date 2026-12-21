@@ -2,7 +2,7 @@
  * Server-only payment settlement primitive.
  * NEVER import from client code.
  */
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getCreditBalance } from '../../lib/ai/credits'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
@@ -10,6 +10,11 @@ import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
 import { payments, users } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
+import { createMayarCheckout } from '../../lib/mayar/client'
+import {
+  isMayarCheckoutEnabled,
+  isMayarConfigured,
+} from '../../lib/mayar/config'
 import {
   createSnapTransaction,
   getTransactionStatus,
@@ -23,15 +28,20 @@ import {
 } from '../../lib/midtrans/status-schema'
 import { isTerminalPaymentStatus } from '../../lib/payments/status'
 import {
+  CREDIT_PACKAGE_LABELS,
+  creditPackageOf,
+  getPlanById,
   isBillingPeriod,
   isPlanId,
   isPurchasablePlan,
   type PlanId,
   type PurchasablePlanId,
+  type ResolvedPurchase,
   resolvePurchase,
 } from '../../lib/pricing/plans'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import {
+  PAYMENT_CHECKOUT_TTL_MS,
   PAYMENT_RECONCILE_MAX_ROWS,
   RATE_LIMIT_PAYMENT_PER_MINUTE,
   RATE_LIMIT_PAYMENT_STATUS_PER_MINUTE,
@@ -39,6 +49,7 @@ import {
 } from '../../lib/utils/constants'
 import { AppError, throwZonaError, ZonaApiError } from '../../lib/utils/errors'
 import { logServerFailure } from '../../lib/utils/server-log'
+import { verifyMayarPayment } from './payment-mayar'
 import { type PaymentRow, settlePaymentIfPending } from './payment-settlement'
 
 export { settlePaymentIfPending } from './payment-settlement'
@@ -70,50 +81,53 @@ function signatureSecret() {
   )
 }
 
-export async function createPaymentCore(params: {
-  request: Request
-  data: { planId: string; billingPeriod: string }
-}): Promise<{
-  orderId: string
-  snapToken: string
-  clientKey: string
-  isProduction: boolean
-  amountIdr: number
-  creditsGranted: number
-}> {
-  const session = await getAuthSession(params.request)
-  checkUserNotBanned(session.user)
+export type PaymentCheckoutResult =
+  | {
+      provider: 'midtrans'
+      orderId: string
+      snapToken: string
+      clientKey: string
+      isProduction: boolean
+      amountIdr: number
+      creditsGranted: number
+    }
+  | {
+      provider: 'mayar'
+      orderId: string
+      checkoutUrl: string
+      amountIdr: number
+      creditsGranted: number
+    }
+
+function checkoutUnavailable(): never {
+  throw new ZonaApiError(
+    'Pembelian kredit sedang tidak tersedia.',
+    'ERR-020',
+    503,
+    false,
+  )
+}
+
+/** The hosted checkout URL comes from the provider; only HTTPS is accepted. */
+function safeCheckoutUrl(link: string): string {
+  if (!URL.canParse(link)) checkoutUnavailable()
+  const url = new URL(link)
+  if (url.protocol !== 'https:') checkoutUnavailable()
+  return url.toString()
+}
+
+async function createMidtransCheckout(params: {
+  userId: string
+  resolved: ResolvedPurchase
+}): Promise<PaymentCheckoutResult> {
   const clientKey = env.MIDTRANS_CLIENT_KEY
-  if (
-    env.PAYMENTS_ENABLED !== 'true' ||
-    !clientKey ||
-    !env.MIDTRANS_SERVER_KEY
-  ) {
-    throw new ZonaApiError(
-      'Pembelian kredit sedang tidak tersedia.',
-      'ERR-020',
-      503,
-      false,
-    )
-  }
-  enforceRateLimit({
-    key: `payment:create:${session.user.id}`,
-    limit: RATE_LIMIT_PAYMENT_PER_MINUTE,
-    windowMs: RATE_LIMIT_WINDOW_MS,
-  })
-  const input = createPaymentInput.parse(params.data)
-  if (
-    !isPurchasablePlan(input.planId) ||
-    !isBillingPeriod(input.billingPeriod)
-  ) {
-    throw new AppError('Invalid plan or billing period', 400)
-  }
-  const resolved = resolvePurchase(input.planId, input.billingPeriod)
-  const orderId = generateOrderId(input.planId)
+  if (!clientKey || !env.MIDTRANS_SERVER_KEY) checkoutUnavailable()
+  const { resolved, userId } = params
+  const orderId = generateOrderId(resolved.planId)
   const inserted = await db
     .insert(payments)
     .values({
-      userId: session.user.id,
+      userId,
       planId: resolved.planId,
       billingPeriod: resolved.billingPeriod,
       amountIdr: resolved.amountIdr,
@@ -136,6 +150,7 @@ export async function createPaymentCore(params: {
       .set({ status: 'pending', snapToken: snap.token })
       .where(and(eq(payments.id, row.id), eq(payments.status, 'creating')))
     return {
+      provider: 'midtrans',
       orderId,
       snapToken: snap.token,
       clientKey,
@@ -151,6 +166,138 @@ export async function createPaymentCore(params: {
       .where(and(eq(payments.id, row.id), eq(payments.status, 'creating')))
     throw error
   }
+}
+
+/**
+ * Creates a hosted Mayar payment request. An unexpired pending checkout for
+ * the same purchase is reused so a double click or a retry after an ambiguous
+ * failure does not create a second payable provider transaction.
+ */
+async function createMayarPaymentCheckout(params: {
+  userId: string
+  customer: { name?: string | null; email: string }
+  resolved: ResolvedPurchase
+}): Promise<PaymentCheckoutResult> {
+  const { customer, resolved, userId } = params
+  const now = new Date()
+  const [reusable] = await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        eq(payments.userId, userId),
+        eq(payments.provider, 'mayar'),
+        eq(payments.status, 'pending'),
+        eq(payments.planId, resolved.planId),
+        eq(payments.billingPeriod, resolved.billingPeriod),
+        eq(payments.amountIdr, resolved.amountIdr),
+        gt(payments.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(payments.createdAt))
+    .limit(1)
+  if (reusable?.checkoutUrl) {
+    return {
+      provider: 'mayar',
+      orderId: reusable.orderId,
+      checkoutUrl: reusable.checkoutUrl,
+      amountIdr: reusable.amountIdr,
+      creditsGranted: reusable.creditsGranted,
+    }
+  }
+
+  const orderId = generateOrderId(resolved.planId)
+  const expiresAt = new Date(now.getTime() + PAYMENT_CHECKOUT_TTL_MS)
+  const inserted = await db
+    .insert(payments)
+    .values({
+      userId,
+      planId: resolved.planId,
+      billingPeriod: resolved.billingPeriod,
+      amountIdr: resolved.amountIdr,
+      creditsGranted: resolved.creditsGranted,
+      status: 'creating',
+      orderId,
+      provider: 'mayar',
+      expiresAt,
+    })
+    .returning()
+  const row = inserted[0]
+  if (row === undefined) {
+    throw new AppError('Failed to create payment', 500)
+  }
+  try {
+    const checkout = await createMayarCheckout({
+      amountIdr: resolved.amountIdr,
+      customerName: customer.name?.trim() || 'Pelanggan ZonaLLM',
+      customerEmail: customer.email,
+      description: `ZonaLLM ${getPlanById(resolved.planId).name} · ${
+        CREDIT_PACKAGE_LABELS[creditPackageOf(resolved.billingPeriod)]
+      }`,
+      redirectUrl: `${env.APP_URL}/payment/${orderId}`,
+      expiredAt: expiresAt,
+      extraData: {
+        orderId,
+        userId,
+        planId: resolved.planId,
+        billingPeriod: resolved.billingPeriod,
+      },
+    })
+    const checkoutUrl = safeCheckoutUrl(checkout.link)
+    await db
+      .update(payments)
+      .set({
+        status: 'pending',
+        providerPaymentId: checkout.id,
+        providerTransactionId: checkout.transactionId,
+        checkoutUrl,
+      })
+      .where(and(eq(payments.id, row.id), eq(payments.status, 'creating')))
+    return {
+      provider: 'mayar',
+      orderId,
+      checkoutUrl,
+      amountIdr: resolved.amountIdr,
+      creditsGranted: resolved.creditsGranted,
+    }
+  } catch (error) {
+    logServerFailure('payment.mayar_checkout_failed')
+    await db
+      .update(payments)
+      .set({ status: 'failed' })
+      .where(and(eq(payments.id, row.id), eq(payments.status, 'creating')))
+    throw error
+  }
+}
+
+export async function createPaymentCore(params: {
+  request: Request
+  data: { planId: string; billingPeriod: string }
+}): Promise<PaymentCheckoutResult> {
+  const session = await getAuthSession(params.request)
+  checkUserNotBanned(session.user)
+  if (env.PAYMENTS_ENABLED !== 'true') checkoutUnavailable()
+  enforceRateLimit({
+    key: `payment:create:${session.user.id}`,
+    limit: RATE_LIMIT_PAYMENT_PER_MINUTE,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  })
+  const input = createPaymentInput.parse(params.data)
+  if (
+    !isPurchasablePlan(input.planId) ||
+    !isBillingPeriod(input.billingPeriod)
+  ) {
+    throw new AppError('Invalid plan or billing period', 400)
+  }
+  const resolved = resolvePurchase(input.planId, input.billingPeriod)
+  if (isMayarCheckoutEnabled()) {
+    return createMayarPaymentCheckout({
+      userId: session.user.id,
+      customer: { name: session.user.name, email: session.user.email },
+      resolved,
+    })
+  }
+  return createMidtransCheckout({ userId: session.user.id, resolved })
 }
 
 async function applyMidtransStatus(
@@ -257,6 +404,18 @@ export async function handleMidtransNotification(
   await applyMidtransStatus(row, signal)
 }
 
+async function applyProviderStatus(
+  row: PaymentRow,
+  signal?: AbortSignal,
+): Promise<{
+  row: PaymentRow
+  settlement: { creditsGranted: number; balanceAfter: number } | null
+}> {
+  return row.provider === 'mayar'
+    ? verifyMayarPayment(row, { signal })
+    : applyMidtransStatus(row, signal)
+}
+
 export async function getPaymentStatusCore(params: {
   request: Request
   data: { orderId: string }
@@ -280,9 +439,12 @@ export async function getPaymentStatusCore(params: {
   if (isTerminalPaymentStatus(row.status)) {
     return { status: row.status }
   }
-  if (!env.MIDTRANS_SERVER_KEY) return { status: row.status }
+  if (
+    row.provider === 'mayar' ? !isMayarConfigured() : !env.MIDTRANS_SERVER_KEY
+  )
+    return { status: row.status }
   try {
-    const applied = await applyMidtransStatus(row)
+    const applied = await applyProviderStatus(row)
     if (applied.settlement) {
       return {
         status: 'paid',
@@ -303,7 +465,6 @@ export async function reconcilePendingPaymentsCore(params: {
   request: Request
 }): Promise<{ reconciled: number }> {
   const session = await getAuthSession(params.request)
-  if (!env.MIDTRANS_SERVER_KEY) return { reconciled: 0 }
   const pending = await db
     .select()
     .from(payments)
@@ -318,8 +479,14 @@ export async function reconcilePendingPaymentsCore(params: {
   let reconciled = 0
   for (const row of pending) {
     try {
+      if (
+        row.provider === 'mayar'
+          ? !isMayarConfigured()
+          : !env.MIDTRANS_SERVER_KEY
+      )
+        continue
       const before = row.status
-      const applied = await applyMidtransStatus(row)
+      const applied = await applyProviderStatus(row)
       if (applied.row.status !== before) reconciled += 1
     } catch {
       logServerFailure('payment.reconciliation_failed')

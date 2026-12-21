@@ -16,13 +16,26 @@ vi.mock('../../src/lib/mayar/client', () => ({
   getMayarPaymentRequest: mocks.getMayarPaymentRequest,
 }))
 
+vi.mock('../../src/lib/auth/session', () => ({
+  getAuthSession: vi.fn(async () => ({
+    user: {
+      id: 'mayar-user-a',
+      email: 'mayar-a@test.com',
+      name: 'Mayar A',
+    },
+  })),
+}))
+
 import { db } from '../../src/lib/db/index'
 import { creditTransactions, payments, users } from '../../src/lib/db/schema'
+import { env } from '../../src/lib/env.server'
+import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
 import { ZonaApiError } from '../../src/lib/utils/errors'
 import {
   handleMayarWebhook,
   verifyMayarPayment,
 } from '../../src/server/core/payment-mayar'
+import { createPaymentCore } from '../../src/server/core/payments'
 
 const USER_A = 'mayar-user-a'
 const ORDER_1 = 'zona-pro-mayar-1'
@@ -51,6 +64,8 @@ async function insertMayarRow(
     transactionId?: string | null
     paymentRequestId?: string | null
     amountIdr?: number
+    checkoutUrl?: string | null
+    expiresAt?: Date | null
   } = {},
 ) {
   await db.insert(payments).values({
@@ -68,6 +83,8 @@ async function insertMayarRow(
         : (options.paymentRequestId ?? PR_1),
     providerTransactionId:
       options.transactionId === null ? null : (options.transactionId ?? TX_1),
+    checkoutUrl: options.checkoutUrl ?? null,
+    expiresAt: options.expiresAt ?? null,
   })
 }
 
@@ -143,6 +160,7 @@ function webhookPayload(
 }
 
 const SIGNAL = new AbortController().signal
+const REQUEST = new Request('http://localhost:3000/pricing')
 
 beforeEach(async () => {
   mocks.createMayarCheckout.mockReset()
@@ -348,5 +366,123 @@ describe('handleMayarWebhook', () => {
 
     expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe('ignored')
     expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+  })
+})
+
+describe('Mayar checkout creation', () => {
+  const previous = {
+    payments: env.PAYMENTS_ENABLED,
+    mayar: env.MAYAR_ENABLED,
+    key: env.MAYAR_API_KEY,
+  }
+
+  beforeEach(() => {
+    resetRateLimitForTest()
+    env.PAYMENTS_ENABLED = 'true'
+    env.MAYAR_ENABLED = 'true'
+    env.MAYAR_API_KEY = 'mayar-test-key'
+  })
+
+  afterEach(() => {
+    env.PAYMENTS_ENABLED = previous.payments
+    env.MAYAR_ENABLED = previous.mayar
+    env.MAYAR_API_KEY = previous.key
+  })
+
+  it('persists a pending transaction from server-side package values', async () => {
+    mocks.createMayarCheckout.mockResolvedValue({
+      id: PR_1,
+      transactionId: TX_1,
+      link: 'https://store.myr.id/pl/abc',
+    })
+
+    const result = await createPaymentCore({
+      request: REQUEST,
+      data: { planId: 'pro', billingPeriod: 'monthly' },
+    })
+
+    expect(result).toMatchObject({
+      provider: 'mayar',
+      amountIdr: 49000,
+      creditsGranted: 2000,
+      checkoutUrl: 'https://store.myr.id/pl/abc',
+    })
+    expect(mocks.createMayarCheckout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountIdr: 49000,
+        customerEmail: 'mayar-a@test.com',
+        extraData: expect.objectContaining({
+          planId: 'pro',
+          billingPeriod: 'monthly',
+        }),
+      }),
+    )
+    const row = await requireRow(result.orderId)
+    expect(row).toMatchObject({
+      status: 'pending',
+      provider: 'mayar',
+      providerPaymentId: PR_1,
+      providerTransactionId: TX_1,
+      checkoutUrl: 'https://store.myr.id/pl/abc',
+      amountIdr: 49000,
+      creditsGranted: 2000,
+    })
+  })
+
+  it('reuses an unexpired checkout instead of creating a duplicate', async () => {
+    const expiresAt = new Date(Date.now() + 10 * 60_000)
+    await insertMayarRow(ORDER_1, {
+      checkoutUrl: 'https://store.myr.id/pl/reused',
+      expiresAt,
+    })
+
+    const result = await createPaymentCore({
+      request: REQUEST,
+      data: { planId: 'pro', billingPeriod: 'monthly' },
+    })
+
+    expect(mocks.createMayarCheckout).not.toHaveBeenCalled()
+    expect(result.orderId).toBe(ORDER_1)
+    expect(result).toMatchObject({
+      checkoutUrl: 'https://store.myr.id/pl/reused',
+    })
+  })
+
+  it('marks the transaction failed when Mayar rejects checkout creation', async () => {
+    mocks.createMayarCheckout.mockRejectedValue(
+      new ZonaApiError(
+        'ERR-020: Payment service is temporarily unavailable. (down)',
+        'ERR-020',
+        502,
+        true,
+      ),
+    )
+
+    await expect(
+      createPaymentCore({
+        request: REQUEST,
+        data: { planId: 'ultra', billingPeriod: 'yearly' },
+      }),
+    ).rejects.toMatchObject({ code: 'ERR-020' })
+
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.userId, USER_A))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.status).toBe('failed')
+    expect(rows[0]?.provider).toBe('mayar')
+    expect(rows[0]?.amountIdr).toBe(1430000)
+    expect(rows[0]?.creditsGranted).toBe(120000)
+  })
+
+  it('rejects an ineligible package before contacting the provider', async () => {
+    await expect(
+      createPaymentCore({
+        request: REQUEST,
+        data: { planId: 'free', billingPeriod: 'monthly' },
+      }),
+    ).rejects.toMatchObject({ status: 400 })
+    expect(mocks.createMayarCheckout).not.toHaveBeenCalled()
   })
 })

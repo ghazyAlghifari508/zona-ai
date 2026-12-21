@@ -359,6 +359,10 @@ export function PricingSection({
       const created = await createPaymentFn({ data: { planId, billingPeriod } })
       orderId = created.orderId
       setPurchase({ planId, orderId, state: 'awaiting' })
+      if (created.provider === 'mayar') {
+        window.location.assign(created.checkoutUrl)
+        return
+      }
       const snap = await loadSnapJs(created.clientKey, created.isProduction)
       snap.pay(created.snapToken, {
         onSuccess: () => void checkStatus(planId, created.orderId),
