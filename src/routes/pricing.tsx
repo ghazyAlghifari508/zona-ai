@@ -4,6 +4,7 @@ import { MarketingLayout } from '@/components/layout/MarketingLayout'
 import { PricingSection } from '@/components/pricing/PricingSection'
 import { authClient } from '@/lib/auth/auth-client'
 import { formatPrice } from '@/lib/pricing/plans'
+import { getModelCatalog } from '@/server/functions/models'
 import {
   getCheckoutDetailsFn,
   getPricingSummaryFn,
@@ -15,8 +16,11 @@ export const Route = createFileRoute('/pricing')({
   loader: async () => {
     const session = await getOptionalSession()
     const summary = session ? await getPricingSummaryFn() : null
-    const checkout = await getCheckoutDetailsFn()
-    return { session, summary, checkout }
+    const [checkout, catalog] = await Promise.all([
+      getCheckoutDetailsFn(),
+      getModelCatalog(),
+    ])
+    return { session, summary, checkout, catalog }
   },
   component: PricingPage,
 })
@@ -44,23 +48,27 @@ function PricingPage() {
     <MarketingLayout
       user={activeSession?.user}
       authState={authState}
-      title="Pilih paket yang paling tepat untukmu"
-      subtitle="Mulai gratis, lalu naikkan kapasitas kredit dan fitur saat kamu butuh lebih banyak."
+      title="Pilih paketmu"
+      subtitle="Lebih banyak kredit, akses model AI premium."
       maxWidth="wide"
     >
       <PricingSection
         activePlanId={summary?.activePlanId ?? 'free'}
         isAuthenticated={Boolean(activeSession?.user)}
         paymentsEnabled={loaderData.checkout.enabled}
+        premiumModels={loaderData.catalog}
+        balance={summary?.balance}
       />
       {loaderData.checkout.history.length > 0 && (
         <section className="mt-8 rounded-xl border border-hairline bg-pure-white p-6">
-          <h2 className="mb-3 font-semibold">Riwayat pembelian terbaru</h2>
+          <h2 className="mb-3 text-[15px] font-semibold text-ink">
+            Riwayat pembelian terbaru
+          </h2>
           <ul className="divide-y divide-hairline">
             {loaderData.checkout.history.map((payment) => (
               <li
                 key={payment.orderId}
-                className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13px] text-graphite"
               >
                 <span>
                   {payment.planId.toUpperCase()} ·{' '}

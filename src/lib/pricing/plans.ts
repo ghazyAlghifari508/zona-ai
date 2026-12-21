@@ -1,122 +1,101 @@
 ﻿export type PlanId = 'free' | 'pro' | 'ultra'
 
-import { COMPARE_MAX_MODELS } from '../utils/constants'
+export const PLAN_IDS = ['free', 'pro', 'ultra'] as const
+
+export const DEFAULT_PLAN_ID: PlanId = 'free'
+
+/** Credits a new account receives once, at registration. */
+export const REGISTRATION_CREDITS = 100
+
+export const PRICING_CURRENCY = 'IDR'
+
+const PLAN_RANK: Record<PlanId, number> = { free: 0, pro: 1, ultra: 2 }
+
+/**
+ * Credit packs are prepaid one-time purchases, not subscriptions.
+ * `standard` is one month of credits, `credit12x` is the discounted 12x pack.
+ * The legacy wire ids (`monthly`/`yearly`) are kept for stored payments.
+ */
+export type CreditPackageId = 'standard' | 'credit12x'
+
+export const CREDIT_PACKAGE_LABELS: Record<CreditPackageId, string> = {
+  standard: 'Paket standar',
+  credit12x: 'Paket 12× kredit',
+}
 
 export interface PricingPlan {
   id: PlanId
   name: string
   tagline: string
-  priceMonthly: number
-  priceYearly: number
+  /** One-time price of the standard credit pack. */
+  priceIdr: number
+  /** Credits granted by one standard purchase. */
   credits: number
-  highlight: {
-    card: string
-    button: string
-    icon: string
-  }
-  features: Array<{
-    text: string
-    included: boolean
-    icon: 'credits' | 'models' | 'compare' | 'search' | 'speed' | 'support'
-  }>
+  /** One-time price of the 12x credit pack. */
+  price12xIdr: number
+  /** Credits granted by one 12x purchase. */
+  credits12x: number
+  premiumAccess: boolean
 }
-
-export const PRICING_CURRENCY = 'IDR'
-
-export const DEFAULT_PLAN_ID: PlanId = 'free'
 
 export const pricingPlans: PricingPlan[] = [
   {
     id: 'free',
     name: 'Free',
-    tagline: 'Mulai percakapan dan bandingkan model tanpa biaya.',
-    priceMonthly: 0,
-    priceYearly: 0,
-    credits: 100,
-    highlight: {
-      card: 'bg-pure-white',
-      button:
-        'border border-hairline-strong bg-pure-white text-ink hover:bg-ink/5',
-      icon: 'bg-sky-tint text-notion-blue',
-    },
-    features: [
-      {
-        text: 'Akses model sesuai saldo kredit',
-        included: true,
-        icon: 'models',
-      },
-      {
-        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
-        included: true,
-        icon: 'compare',
-      },
-      { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-    ],
+    tagline: 'Untuk memulai percakapan dengan AI.',
+    priceIdr: 0,
+    credits: REGISTRATION_CREDITS,
+    price12xIdr: 0,
+    credits12x: 0,
+    premiumAccess: false,
   },
   {
     id: 'pro',
     name: 'Pro',
-    tagline: 'Untuk pengguna aktif yang butuh lebih banyak kredit.',
-    priceMonthly: 49000,
-    priceYearly: 470000,
+    tagline: 'Lebih banyak kredit dan akses model premium.',
+    priceIdr: 49000,
     credits: 2000,
-    highlight: {
-      card: 'bg-pure-white ring-2 ring-notion-blue',
-      button: 'bg-accent text-white hover:bg-accent-hover',
-      icon: 'bg-sky-tint text-notion-blue',
-    },
-    features: [
-      {
-        text: 'Akses model sesuai saldo kredit',
-        included: true,
-        icon: 'models',
-      },
-      {
-        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
-        included: true,
-        icon: 'compare',
-      },
-      { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-    ],
+    price12xIdr: 470000,
+    credits12x: 24000,
+    premiumAccess: true,
   },
   {
     id: 'ultra',
     name: 'Ultra',
-    tagline: 'Kapasitas maksimal untuk tim dan beban kerja berat.',
-    priceMonthly: 149000,
-    priceYearly: 1430000,
+    tagline: 'Kredit lebih besar untuk penggunaan intensif.',
+    priceIdr: 149000,
     credits: 10000,
-    highlight: {
-      card: 'bg-midnight text-white',
-      button: 'bg-white text-[#111111] hover:bg-white/90',
-      icon: 'bg-white/15 text-white',
-    },
-    features: [
-      {
-        text: 'Akses model sesuai saldo kredit',
-        included: true,
-        icon: 'models',
-      },
-      {
-        text: `Compare Mode hingga ${COMPARE_MAX_MODELS} model`,
-        included: true,
-        icon: 'compare',
-      },
-      { text: 'Pencarian web (Tavily)', included: true, icon: 'search' },
-    ],
+    price12xIdr: 1430000,
+    credits12x: 120000,
+    premiumAccess: true,
   },
 ]
 
+export function isPlanId(value: string): value is PlanId {
+  return (PLAN_IDS as readonly string[]).includes(value)
+}
+
 export function getPlanById(id: PlanId): PricingPlan {
-  return pricingPlans.find((p) => p.id === id) ?? pricingPlans[0]
+  return pricingPlans.find((plan) => plan.id === id) ?? pricingPlans[0]
+}
+
+/** The stronger of two packages; a purchase never downgrades entitlement. */
+export function highestPlan(a: PlanId, b: PlanId): PlanId {
+  return PLAN_RANK[a] >= PLAN_RANK[b] ? a : b
+}
+
+export function planRank(id: PlanId): number {
+  return PLAN_RANK[id]
+}
+
+export function hasPremiumAccess(id: PlanId): boolean {
+  return getPlanById(id).premiumAccess
 }
 
 export function formatPrice(idr: number): string {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: PRICING_CURRENCY,
+  return `Rp${new Intl.NumberFormat('id-ID', {
     maximumFractionDigits: 0,
-  }).format(idr)
+  }).format(idr)}`
 }
 
 export type PurchasablePlanId = 'pro' | 'ultra'
@@ -133,6 +112,16 @@ export function isBillingPeriod(value: string): value is BillingPeriod {
   return BILLING_PERIODS.includes(value)
 }
 
+/** Legacy wire value → credit pack shown in the UI. */
+export function creditPackageOf(period: BillingPeriod): CreditPackageId {
+  return period === 'yearly' ? 'credit12x' : 'standard'
+}
+
+/** Credit pack shown in the UI → legacy wire value stored with payments. */
+export function billingPeriodOf(packageId: CreditPackageId): BillingPeriod {
+  return packageId === 'credit12x' ? 'yearly' : 'monthly'
+}
+
 export interface ResolvedPurchase {
   planId: PurchasablePlanId
   billingPeriod: BillingPeriod
@@ -145,11 +134,11 @@ export function resolvePurchase(
   billingPeriod: BillingPeriod,
 ): ResolvedPurchase {
   const plan = getPlanById(planId)
-  const yearly = billingPeriod === 'yearly'
+  const twelveTimes = billingPeriod === 'yearly'
   return {
     planId,
     billingPeriod,
-    amountIdr: yearly ? plan.priceYearly : plan.priceMonthly,
-    creditsGranted: yearly ? plan.credits * 12 : plan.credits,
+    amountIdr: twelveTimes ? plan.price12xIdr : plan.priceIdr,
+    creditsGranted: twelveTimes ? plan.credits12x : plan.credits,
   }
 }

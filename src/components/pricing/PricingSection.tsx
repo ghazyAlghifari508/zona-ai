@@ -1,23 +1,21 @@
-﻿import {
-  BoltIcon,
-  Clock01Icon,
-  CpuIcon,
-  GitCompareIcon,
-  Loading03Icon,
-  RocketIcon,
-  Search01Icon,
-  Tick01Icon,
-} from '@hugeicons/core-free-icons'
+﻿import { Loading03Icon, Tick01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { loadSnapJs } from '@/lib/midtrans/snap-client'
+import type { EntitlementModel } from '@/lib/pricing/entitlement'
 import {
   type BillingPeriod,
+  billingPeriodOf,
+  CREDIT_PACKAGE_LABELS,
+  type CreditPackageId,
   formatPrice,
+  getPlanById,
   isPurchasablePlan,
+  type PlanId,
   type PricingPlan,
   type PurchasablePlanId,
+  planRank,
   pricingPlans,
   resolvePurchase,
 } from '@/lib/pricing/plans'
@@ -30,15 +28,7 @@ import {
   createPaymentFn,
   getPaymentStatusFn,
 } from '@/server/functions/payments'
-
-const FEATURE_ICONS = {
-  credits: BoltIcon,
-  models: CpuIcon,
-  compare: GitCompareIcon,
-  search: Search01Icon,
-  speed: Clock01Icon,
-  support: RocketIcon,
-} as const
+import { PremiumModelShowcase } from './PremiumModelShowcase'
 
 type PurchaseState =
   | 'idle'
@@ -54,157 +44,183 @@ interface PurchaseInfo {
   state: PurchaseState
 }
 
+const PLAN_BENEFITS = ['Compare Mode hingga 4 model', 'Pencarian web'] as const
+
+function priceOf(plan: PricingPlan, creditPackage: CreditPackageId): number {
+  if (!isPurchasablePlan(plan.id)) return 0
+  return resolvePurchase(plan.id, billingPeriodOf(creditPackage)).amountIdr
+}
+
+function creditsOf(plan: PricingPlan, creditPackage: CreditPackageId): number {
+  if (!isPurchasablePlan(plan.id)) return plan.credits
+  return resolvePurchase(plan.id, billingPeriodOf(creditPackage)).creditsGranted
+}
+
+function actionLabel(
+  plan: PricingPlan,
+  activePlanId: PlanId,
+  isAuthenticated: boolean,
+): string {
+  if (plan.id === 'free') {
+    return activePlanId === 'free' ? 'Paket saat ini' : 'Paket dasar'
+  }
+  if (!isAuthenticated) return `Masuk untuk memilih ${plan.name}`
+  if (plan.id === activePlanId) return 'Tambah kredit'
+  if (planRank(plan.id) > planRank(activePlanId)) {
+    return `Upgrade ke ${plan.name}`
+  }
+  return `Beli kredit ${plan.name}`
+}
+
 function PlanCard({
   plan,
-  yearly,
-  isCurrent,
+  creditPackage,
+  activePlanId,
+  isAuthenticated,
   paymentsEnabled,
   purchaseState,
+  premiumModels,
   onPurchase,
   onCheckStatus,
 }: {
   plan: PricingPlan
-  yearly: boolean
-  isCurrent: boolean
+  creditPackage: CreditPackageId
+  activePlanId: PlanId
+  isAuthenticated: boolean
   paymentsEnabled: boolean
   purchaseState: PurchaseState
+  premiumModels: readonly EntitlementModel[]
   onPurchase: (billingPeriod: BillingPeriod) => void
   onCheckStatus: () => void
 }) {
-  const isDark = plan.id === 'ultra'
-  const offer = isPurchasablePlan(plan.id)
-    ? resolvePurchase(plan.id, yearly ? 'yearly' : 'monthly')
-    : null
-  const price = offer?.amountIdr ?? 0
-  const muted = isDark ? 'text-white/60' : 'text-graphite'
-  const heading = isDark ? 'text-white' : 'text-ink'
   const isFree = plan.id === 'free'
+  const isCurrent = plan.id === activePlanId
   const isBusy = purchaseState === 'creating' || purchaseState === 'awaiting'
-  const buttonLabel =
-    isFree && isCurrent ? 'Paket saat ini' : `Pilih ${plan.name}`
+  const price = priceOf(plan, creditPackage)
+  const credits = creditsOf(plan, creditPackage)
   const buttonDisabled = isFree || isBusy || !paymentsEnabled
-  const showTick = !isBusy && !(isFree && isCurrent)
+  const showTick = !isBusy && !isCurrent
 
   return (
-    <div
+    <article
       data-testid={`plan-card-${plan.id}`}
       className={cn(
-        'relative flex flex-col rounded-xl border p-6',
-        isDark ? 'border-transparent' : 'border-hairline',
-        plan.highlight.card,
+        'flex flex-col rounded-xl border bg-pure-white p-6',
+        isCurrent ? 'border-hairline-strong' : 'border-hairline',
       )}
     >
-      <div className="flex items-center gap-2">
-        <h3 className="text-[20px] font-semibold tracking-[-0.011em] text-ink">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[17px] font-semibold tracking-[-0.011em] text-ink">
           {plan.name}
         </h3>
         {isCurrent && (
-          <span className="text-[11px] font-medium text-graphite">
-            {isFree ? 'Paket awal' : 'Pembelian terakhir'}
+          <span
+            data-testid={`plan-current-${plan.id}`}
+            className="rounded-full border border-hairline px-2 py-0.5 text-[10.5px] font-medium text-graphite"
+          >
+            Paket aktif
           </span>
         )}
       </div>
-      <p className={cn('mt-1 text-[13px] leading-relaxed', muted)}>
+      <p className="mt-1.5 min-h-[38px] text-[13px] leading-relaxed text-graphite">
         {plan.tagline}
       </p>
-      <p className={cn('mt-1 text-[12px]', muted)}>
-        {(offer?.creditsGranted ?? plan.credits).toLocaleString('id-ID')} kredit{' '}
-        {isFree ? 'saat daftar' : 'per pembelian'}
-      </p>
 
-      <div className="mt-5 flex items-baseline gap-1">
-        <span
-          className={cn(
-            'text-[40px] leading-none font-semibold tracking-[-0.036em]',
-            heading,
-          )}
-        >
+      <div className="mt-4 flex items-baseline gap-1.5">
+        <span className="text-[36px] leading-none font-semibold tracking-[-0.036em] text-ink">
           {price === 0 ? 'Rp0' : formatPrice(price)}
         </span>
         {!isFree && (
-          <span className={cn('text-[13px]', muted)}>sekali bayar</span>
+          <span className="text-[12.5px] text-graphite">sekali bayar</span>
         )}
       </div>
+      <p className="mt-2 text-[12.5px] text-graphite">
+        {isFree
+          ? `${credits.toLocaleString('id-ID')} kredit saat mendaftar`
+          : `${credits.toLocaleString('id-ID')} kredit per pembelian`}
+      </p>
 
-      <div
-        className={cn('my-6 h-px', isDark ? 'bg-white/15' : 'bg-hairline')}
-      />
+      <button
+        type="button"
+        data-testid={`plan-button-${plan.id}`}
+        disabled={buttonDisabled}
+        onClick={() => onPurchase(billingPeriodOf(creditPackage))}
+        className={cn(
+          'mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13.5px] font-medium transition-colors duration-200 disabled:cursor-not-allowed',
+          isFree
+            ? 'border border-hairline bg-paper text-graphite disabled:opacity-100'
+            : 'bg-accent text-white hover:bg-accent-hover disabled:opacity-50',
+        )}
+      >
+        {isBusy && (
+          <HugeiconsIcon
+            icon={Loading03Icon}
+            size={15}
+            strokeWidth={2}
+            className="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        )}
+        {actionLabel(plan, activePlanId, isAuthenticated)}
+        {showTick && !isFree && (
+          <HugeiconsIcon
+            icon={Tick01Icon}
+            size={15}
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+      {!isFree && !paymentsEnabled && (
+        <p className="mt-2 text-center text-[11.5px] text-stone">
+          Pembelian sedang tidak tersedia.
+        </p>
+      )}
 
-      <div className="flex flex-1 flex-col gap-3">
-        {plan.features.map((feature) => {
-          const FeatureIcon = FEATURE_ICONS[feature.icon]
-          return (
-            <div key={feature.text} className="flex items-center gap-3">
-              <span
-                className={cn(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                  feature.included
-                    ? plan.highlight.icon
-                    : isDark
-                      ? 'bg-white/10 text-white/40'
-                      : 'bg-ink/5 text-ink/30',
-                )}
-              >
-                <HugeiconsIcon
-                  icon={FeatureIcon}
-                  size={16}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              </span>
-              <span
-                className={cn(
-                  'text-[13px] leading-snug',
-                  feature.included
-                    ? isDark
-                      ? 'text-white/90'
-                      : 'text-ink'
-                    : muted,
-                )}
-              >
-                {feature.text}
-              </span>
-            </div>
-          )
-        })}
-      </div>
+      <div className="my-5 h-px bg-hairline" />
 
-      {(isFree || paymentsEnabled) && (
-        <button
-          type="button"
-          data-testid={`plan-button-${plan.id}`}
-          disabled={buttonDisabled}
-          onClick={() => onPurchase(yearly ? 'yearly' : 'monthly')}
-          className={cn(
-            'mt-6 flex h-11 w-full items-center justify-center gap-2 rounded-lg text-[14px] font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60',
-            plan.highlight.button,
+      <div className="flex flex-1 flex-col">
+        <div className="min-h-[104px]">
+          {plan.premiumAccess ? (
+            <PremiumModelShowcase models={premiumModels} />
+          ) : (
+            <PremiumModelShowcase models={premiumModels} tone="muted" />
           )}
-        >
-          {isBusy && (
-            <HugeiconsIcon
-              icon={Loading03Icon}
-              size={16}
-              strokeWidth={2}
-              className="animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-          )}
-          {buttonLabel}
-          {showTick && (
+        </div>
+
+        <ul className="mt-4 space-y-2">
+          <li className="flex items-start gap-2 text-[13px] leading-snug text-ink">
             <HugeiconsIcon
               icon={Tick01Icon}
-              size={16}
+              size={14}
               strokeWidth={2}
+              className="mt-0.5 shrink-0 text-stone"
               aria-hidden="true"
             />
-          )}
-        </button>
-      )}
+            {plan.premiumAccess ? 'Model standar dan premium' : 'Model standar'}
+          </li>
+          {PLAN_BENEFITS.map((benefit) => (
+            <li
+              key={benefit}
+              className="flex items-start gap-2 text-[13px] leading-snug text-ink"
+            >
+              <HugeiconsIcon
+                icon={Tick01Icon}
+                size={14}
+                strokeWidth={2}
+                className="mt-0.5 shrink-0 text-stone"
+                aria-hidden="true"
+              />
+              {benefit}
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {purchaseState === 'paid' && (
         <div
           data-testid="payment-status-paid"
-          className="mt-3 border-t border-hairline pt-3 text-[12px] text-graphite"
+          className="mt-4 border-t border-hairline pt-3 text-[12px] text-graphite"
         >
           Kredit ditambahkan.
         </div>
@@ -212,7 +228,7 @@ function PlanCard({
       {purchaseState === 'pending' && (
         <div
           data-testid="payment-status-pending"
-          className="mt-3 border-t border-hairline pt-3 text-[12px] text-graphite"
+          className="mt-4 border-t border-hairline pt-3 text-[12px] text-graphite"
         >
           <span>Menunggu pembayaran.</span>{' '}
           <button
@@ -227,51 +243,48 @@ function PlanCard({
       {purchaseState === 'failed' && (
         <div
           data-testid="payment-status-failed"
-          className="mt-3 border-t border-hairline pt-3 text-[12px] text-graphite"
+          className="mt-4 border-t border-hairline pt-3 text-[12px] text-graphite"
         >
           <span>Pembayaran gagal.</span>{' '}
           <button
             type="button"
-            onClick={() => onPurchase(yearly ? 'yearly' : 'monthly')}
+            onClick={() => onPurchase(billingPeriodOf(creditPackage))}
             className="font-medium text-notion-blue underline underline-offset-2"
           >
             Coba lagi
           </button>
         </div>
       )}
-    </div>
+    </article>
   )
 }
 
-function PricingSwitch({
-  yearly,
-  setYearly,
+function CreditPackSwitch({
+  value,
+  onChange,
 }: {
-  yearly: boolean
-  setYearly: (v: boolean) => void
+  value: CreditPackageId
+  onChange: (value: CreditPackageId) => void
 }) {
   return (
-    <div className="inline-flex w-fit items-center rounded-full border border-hairline bg-pure-white p-1">
-      <button
-        type="button"
-        onClick={() => setYearly(false)}
-        className={cn(
-          'h-9 rounded-full px-5 text-[13px] font-medium transition-colors duration-200',
-          !yearly ? 'bg-ink text-pure-white' : 'text-ink/60 hover:text-ink',
-        )}
-      >
-        Paket standar
-      </button>
-      <button
-        type="button"
-        onClick={() => setYearly(true)}
-        className={cn(
-          'flex h-9 items-center gap-2 rounded-full px-5 text-[13px] font-medium transition-colors duration-200',
-          yearly ? 'bg-ink text-pure-white' : 'text-ink/60 hover:text-ink',
-        )}
-      >
-        Paket 12× kredit
-      </button>
+    <div className="inline-flex items-center rounded-lg border border-hairline bg-pure-white p-1">
+      {(Object.keys(CREDIT_PACKAGE_LABELS) as CreditPackageId[]).map((id) => (
+        <button
+          key={id}
+          type="button"
+          data-testid={`credit-pack-${id}`}
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className={cn(
+            'h-8 rounded-md px-3.5 text-[12.5px] font-medium transition-colors duration-200',
+            value === id
+              ? 'bg-ink text-pure-white'
+              : 'text-graphite hover:text-ink',
+          )}
+        >
+          {CREDIT_PACKAGE_LABELS[id]}
+        </button>
+      ))}
     </div>
   )
 }
@@ -280,15 +293,21 @@ export function PricingSection({
   activePlanId,
   isAuthenticated,
   paymentsEnabled,
+  premiumModels = [],
+  balance,
 }: {
-  activePlanId: 'free' | PurchasablePlanId
+  activePlanId: PlanId
   isAuthenticated: boolean
   paymentsEnabled: boolean
+  premiumModels?: readonly EntitlementModel[]
+  balance?: number
 }) {
   const router = useRouter()
-  const [yearly, setYearly] = useState(false)
+  const [creditPackage, setCreditPackage] =
+    useState<CreditPackageId>('standard')
   const [purchase, setPurchase] = useState<PurchaseInfo | null>(null)
   const pollingRef = useRef<string | null>(null)
+  const activePlan = getPlanById(activePlanId)
 
   async function pollPaymentStatus(
     orderId: string,
@@ -354,18 +373,33 @@ export function PricingSection({
 
   return (
     <div>
-      {!paymentsEnabled && (
-        <p className="mb-4 text-center text-sm text-graphite">
-          Pembelian kredit sedang tidak tersedia.
-        </p>
-      )}
-      <div className="mb-8 flex justify-center">
-        <PricingSwitch yearly={yearly} setYearly={setYearly} />
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <CreditPackSwitch value={creditPackage} onChange={setCreditPackage} />
+        <div className="flex items-center gap-3 text-[12px] text-graphite">
+          {balance !== undefined && (
+            <span data-testid="pricing-balance">
+              Saldo kredit: {balance.toLocaleString('id-ID')}
+            </span>
+          )}
+          <span>
+            Paket aktif:{' '}
+            <strong className="font-medium text-ink">{activePlan.name}</strong>
+          </span>
+        </div>
       </div>
 
-      <div className="grid gap-5 md:grid-cols-3">
+      {!paymentsEnabled && (
+        <p
+          data-testid="payments-disabled-notice"
+          className="mb-5 rounded-lg border border-hairline bg-paper px-4 py-3 text-[13px] text-graphite"
+        >
+          Pembelian kredit sedang tidak tersedia. Paket dan harga tetap dapat
+          dilihat.
+        </p>
+      )}
+
+      <div className="grid items-stretch gap-5 md:grid-cols-3">
         {pricingPlans.map((plan) => {
-          const isCurrent = plan.id === activePlanId
           const isActivePurchase = purchase?.planId === plan.id
           const purchaseState: PurchaseState =
             isActivePurchase && purchase ? purchase.state : 'idle'
@@ -375,10 +409,12 @@ export function PricingSection({
             <PlanCard
               key={plan.id}
               plan={plan}
-              yearly={yearly}
-              isCurrent={isCurrent}
+              creditPackage={creditPackage}
+              activePlanId={activePlanId}
+              isAuthenticated={isAuthenticated}
               paymentsEnabled={paymentsEnabled}
               purchaseState={purchaseState}
+              premiumModels={premiumModels}
               onPurchase={(billingPeriod) => {
                 if (isPurchasablePlan(plan.id)) {
                   void handlePurchase(plan.id, billingPeriod)
