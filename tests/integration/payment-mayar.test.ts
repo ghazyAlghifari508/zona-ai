@@ -1,0 +1,352 @@
+/**
+ * @vitest-environment node
+ */
+import { eq } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  createMayarCheckout: vi.fn(),
+  getMayarTransaction: vi.fn(),
+  getMayarPaymentRequest: vi.fn(),
+}))
+
+vi.mock('../../src/lib/mayar/client', () => ({
+  createMayarCheckout: mocks.createMayarCheckout,
+  getMayarTransaction: mocks.getMayarTransaction,
+  getMayarPaymentRequest: mocks.getMayarPaymentRequest,
+}))
+
+import { db } from '../../src/lib/db/index'
+import { creditTransactions, payments, users } from '../../src/lib/db/schema'
+import { ZonaApiError } from '../../src/lib/utils/errors'
+import {
+  handleMayarWebhook,
+  verifyMayarPayment,
+} from '../../src/server/core/payment-mayar'
+
+const USER_A = 'mayar-user-a'
+const ORDER_1 = 'zona-pro-mayar-1'
+const TX_1 = 'mayar-tx-1'
+const PR_1 = 'mayar-pr-1'
+
+async function insertUser() {
+  await db.delete(users).where(eq(users.id, USER_A))
+  await db.insert(users).values({
+    id: USER_A,
+    email: 'mayar-a@test.com',
+    name: 'Mayar A',
+    credits: 100,
+  })
+}
+
+async function clean() {
+  await db.delete(payments).where(eq(payments.userId, USER_A))
+  await db.delete(users).where(eq(users.id, USER_A))
+}
+
+async function insertMayarRow(
+  orderId: string,
+  options: {
+    status?: string
+    transactionId?: string | null
+    paymentRequestId?: string | null
+    amountIdr?: number
+  } = {},
+) {
+  await db.insert(payments).values({
+    userId: USER_A,
+    planId: 'pro',
+    billingPeriod: 'monthly',
+    amountIdr: options.amountIdr ?? 49000,
+    creditsGranted: 2000,
+    status: options.status ?? 'pending',
+    orderId,
+    provider: 'mayar',
+    providerPaymentId:
+      options.paymentRequestId === null
+        ? null
+        : (options.paymentRequestId ?? PR_1),
+    providerTransactionId:
+      options.transactionId === null ? null : (options.transactionId ?? TX_1),
+  })
+}
+
+async function loadRow(orderId: string) {
+  const [row] = await db
+    .select()
+    .from(payments)
+    .where(eq(payments.orderId, orderId))
+  return row
+}
+
+async function requireRow(orderId: string) {
+  const row = await loadRow(orderId)
+  if (!row) throw new Error(`Missing payment row ${orderId}`)
+  return row
+}
+
+async function balance(): Promise<number> {
+  const [row] = await db
+    .select({ credits: users.credits, planId: users.planId })
+    .from(users)
+    .where(eq(users.id, USER_A))
+  return row?.credits ?? 0
+}
+
+async function plan(): Promise<string> {
+  const [row] = await db
+    .select({ planId: users.planId })
+    .from(users)
+    .where(eq(users.id, USER_A))
+  return row?.planId ?? 'free'
+}
+
+async function purchaseEntries(): Promise<number> {
+  const rows = await db
+    .select()
+    .from(creditTransactions)
+    .where(eq(creditTransactions.userId, USER_A))
+  return rows.filter((row) => row.type === 'purchase').length
+}
+
+function transaction(overrides: Record<string, unknown> = {}) {
+  return {
+    id: TX_1,
+    amount: 49000,
+    status: 'paid',
+    paymentMethod: 'QRIS',
+    extraData: { orderId: ORDER_1 },
+    updatedAt: 1768375112056,
+    ...overrides,
+  }
+}
+
+function paymentRequest(overrides: Record<string, unknown> = {}) {
+  return { id: PR_1, status: 'paid', amount: 49000, ...overrides }
+}
+
+function webhookPayload(
+  data: Record<string, unknown> = {},
+  event = 'payment.received',
+) {
+  return {
+    event,
+    data: {
+      id: TX_1,
+      transactionId: TX_1,
+      status: 'SUCCESS',
+      transactionStatus: 'paid',
+      amount: 49000,
+      ...data,
+    },
+  }
+}
+
+const SIGNAL = new AbortController().signal
+
+beforeEach(async () => {
+  mocks.createMayarCheckout.mockReset()
+  mocks.getMayarTransaction.mockReset()
+  mocks.getMayarPaymentRequest.mockReset()
+  await clean()
+  await insertUser()
+})
+
+afterEach(async () => {
+  await clean()
+})
+
+describe('verifyMayarPayment', () => {
+  it('settles credits and entitlement when the API confirms a paid transaction', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const row = await requireRow(ORDER_1)
+
+    const result = await verifyMayarPayment(row)
+
+    expect(result.settlement).toEqual({
+      creditsGranted: 2000,
+      balanceAfter: 2100,
+    })
+    expect(await balance()).toBe(2100)
+    expect(await plan()).toBe('pro')
+    const settled = await loadRow(ORDER_1)
+    expect(settled?.status).toBe('paid')
+    expect(settled?.fulfilledAt).not.toBeNull()
+    expect(settled?.settledAt?.toISOString()).toBe(
+      new Date(1768375112056).toISOString(),
+    )
+  })
+
+  it('grants benefits exactly once across repeated verification', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const row = await requireRow(ORDER_1)
+
+    await verifyMayarPayment(row)
+    const second = await verifyMayarPayment(await requireRow(ORDER_1))
+
+    expect(second.settlement).toBeNull()
+    expect(await balance()).toBe(2100)
+    expect(await purchaseEntries()).toBe(1)
+  })
+
+  it('rejects a paid transaction whose amount disagrees', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction({ amount: 1000 }))
+    const row = await requireRow(ORDER_1)
+
+    const failure = await verifyMayarPayment(row).then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+    expect(failure).toBeInstanceOf(ZonaApiError)
+    expect(failure).toMatchObject({ code: 'ERR-021' })
+    expect(await balance()).toBe(100)
+    expect((await loadRow(ORDER_1))?.status).toBe('pending')
+  })
+
+  it('rejects a transaction carrying another order identity', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(
+      transaction({ extraData: { orderId: 'zona-pro-attacker' } }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    await expect(verifyMayarPayment(row)).rejects.toMatchObject({
+      code: 'ERR-021',
+    })
+    expect(await balance()).toBe(100)
+  })
+
+  it('keeps the row pending while the transaction is unpaid', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(
+      transaction({ status: 'created' }),
+    )
+    mocks.getMayarPaymentRequest.mockResolvedValue(
+      paymentRequest({ status: 'unpaid' }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    const result = await verifyMayarPayment(row)
+
+    expect(result.settlement).toBeNull()
+    expect((await loadRow(ORDER_1))?.status).toBe('pending')
+    expect(await balance()).toBe(100)
+  })
+
+  it('marks an expired transaction without granting benefits', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(
+      transaction({ status: 'expired' }),
+    )
+    mocks.getMayarPaymentRequest.mockResolvedValue(
+      paymentRequest({ status: 'unpaid' }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    await verifyMayarPayment(row)
+
+    expect((await loadRow(ORDER_1))?.status).toBe('expired')
+    expect(await balance()).toBe(100)
+  })
+
+  it('marks a closed payment request as cancelled', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(
+      transaction({ status: 'created' }),
+    )
+    mocks.getMayarPaymentRequest.mockResolvedValue(
+      paymentRequest({ status: 'closed' }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    await verifyMayarPayment(row)
+
+    expect((await loadRow(ORDER_1))?.status).toBe('cancelled')
+    expect(await balance()).toBe(100)
+  })
+
+  it('never re-opens a terminal row', async () => {
+    await insertMayarRow(ORDER_1, { status: 'expired' })
+    const row = await requireRow(ORDER_1)
+
+    const result = await verifyMayarPayment(row)
+
+    expect(result.settlement).toBeNull()
+    expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+    expect((await loadRow(ORDER_1))?.status).toBe('expired')
+  })
+})
+
+describe('handleMayarWebhook', () => {
+  it('ignores unrelated events without calling the provider', async () => {
+    const result = await handleMayarWebhook(
+      webhookPayload({}, 'payment.reminder'),
+      SIGNAL,
+    )
+
+    expect(result).toBe('ignored')
+    expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+  })
+
+  it('ignores a transaction that is not ours', async () => {
+    const result = await handleMayarWebhook(
+      webhookPayload({ transactionId: 'unknown-tx' }),
+      SIGNAL,
+    )
+
+    expect(result).toBe('ignored')
+    expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed payload', async () => {
+    expect(await handleMayarWebhook({ data: {} }, SIGNAL)).toBe('invalid')
+    expect(await handleMayarWebhook(null, SIGNAL)).toBe('invalid')
+  })
+
+  it('settles a known transaction once across duplicate deliveries', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+
+    expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe('settled')
+    expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe('ignored')
+
+    expect(await balance()).toBe(2100)
+    expect(await purchaseEntries()).toBe(1)
+  })
+
+  it('reports invalid when provider data contradicts the row', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction({ amount: 1 }))
+
+    expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe('invalid')
+    expect(await balance()).toBe(100)
+  })
+
+  it('reports unavailable when the provider cannot be reached', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockRejectedValue(
+      new ZonaApiError(
+        'ERR-020: Payment service is temporarily unavailable. (down)',
+        'ERR-020',
+        502,
+        true,
+      ),
+    )
+
+    expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe(
+      'unavailable',
+    )
+    expect((await loadRow(ORDER_1))?.status).toBe('pending')
+  })
+
+  it('does not call the provider for an already terminal row', async () => {
+    await insertMayarRow(ORDER_1, { status: 'paid' })
+
+    expect(await handleMayarWebhook(webhookPayload(), SIGNAL)).toBe('ignored')
+    expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+  })
+})

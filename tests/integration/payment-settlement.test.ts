@@ -126,4 +126,23 @@ describe('settlePaymentIfPending', () => {
     expect(result).toEqual({ creditsGranted: 2000, balanceAfter: 2100 })
     expect(await getPlan(USER_ID)).toBe('pro')
   })
+
+  it('records provider identity, event and fulfillment time on settlement', async () => {
+    await insertPendingPayment('zona-pro-settle-6', 2000, 'pending')
+    const before = new Date()
+    await settlePaymentIfPending({
+      orderId: 'zona-pro-settle-6',
+      providerTransactionId: 'mayar-tx-1',
+      providerEventId: 'evt-1',
+      settledAt: new Date('2026-12-21T10:00:00Z'),
+    })
+    const [row] = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.orderId, 'zona-pro-settle-6'))
+    expect(row?.providerTransactionId).toBe('mayar-tx-1')
+    expect(row?.providerEventId).toBe('evt-1')
+    expect(row?.settledAt?.toISOString()).toBe('2026-12-21T10:00:00.000Z')
+    expect(row?.fulfilledAt?.getTime()).toBeGreaterThanOrEqual(before.getTime())
+  })
 })

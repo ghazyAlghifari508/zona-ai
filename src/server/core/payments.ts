@@ -2,13 +2,13 @@
  * Server-only payment settlement primitive.
  * NEVER import from client code.
  */
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getCreditBalance } from '../../lib/ai/credits'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
-import { creditTransactions, payments, users } from '../../lib/db/schema'
+import { payments, users } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
 import {
   createSnapTransaction,
@@ -21,6 +21,7 @@ import {
   mapMidtransStatus,
   midtransNotificationSchema,
 } from '../../lib/midtrans/status-schema'
+import { isTerminalPaymentStatus } from '../../lib/payments/status'
 import {
   isBillingPeriod,
   isPlanId,
@@ -38,69 +39,15 @@ import {
 } from '../../lib/utils/constants'
 import { AppError, throwZonaError, ZonaApiError } from '../../lib/utils/errors'
 import { logServerFailure } from '../../lib/utils/server-log'
+import { type PaymentRow, settlePaymentIfPending } from './payment-settlement'
 
-export async function settlePaymentIfPending(params: {
-  orderId: string
-  midtransTransactionId?: string
-  paymentType?: string
-  settledAt: Date
-}): Promise<{ creditsGranted: number; balanceAfter: number } | null> {
-  return db.transaction(async (tx) => {
-    const updated = await tx
-      .update(payments)
-      .set({
-        status: 'paid',
-        settledAt: params.settledAt,
-        midtransTransactionId: params.midtransTransactionId,
-        paymentType: params.paymentType,
-      })
-      .where(
-        and(
-          eq(payments.orderId, params.orderId),
-          inArray(payments.status, ['creating', 'pending']),
-        ),
-      )
-      .returning()
-    const settled = updated[0]
-    if (settled === undefined) return null
-    const balances = await tx
-      .update(users)
-      .set({
-        credits: sql`${users.credits} + ${settled.creditsGranted}`,
-        planId: sql`CASE
-          WHEN ${users.planId} = 'ultra' OR ${settled.planId} = 'ultra' THEN 'ultra'
-          WHEN ${users.planId} = 'pro' OR ${settled.planId} = 'pro' THEN 'pro'
-          ELSE 'free'
-        END`,
-      })
-      .where(eq(users.id, settled.userId))
-      .returning({ credits: users.credits })
-    const balanceAfter = balances[0]?.credits ?? 0
-    await tx.insert(creditTransactions).values({
-      userId: settled.userId,
-      amount: settled.creditsGranted,
-      type: 'purchase',
-      balanceAfter,
-      description: `Purchase ${settled.planId} ${settled.billingPeriod} (${settled.orderId})`,
-    })
-    return { creditsGranted: settled.creditsGranted, balanceAfter }
-  })
-}
+export { settlePaymentIfPending } from './payment-settlement'
 
 const createPaymentInput = z.object({
   planId: z.string(),
   billingPeriod: z.string(),
 })
 const paymentStatusInput = z.object({ orderId: z.string().min(1) })
-
-const TERMINAL_STATUSES: readonly string[] = [
-  'paid',
-  'failed',
-  'cancelled',
-  'expired',
-]
-
-type PaymentRow = typeof payments.$inferSelect
 
 async function loadRow(orderId: string): Promise<PaymentRow | undefined> {
   const rows = await db
@@ -250,6 +197,7 @@ async function applyMidtransStatus(
     const settlement = await settlePaymentIfPending({
       orderId: row.orderId,
       midtransTransactionId: status.transaction_id,
+      providerTransactionId: status.transaction_id,
       paymentType: status.payment_type,
       settledAt: Number.isNaN(providerTime.getTime())
         ? new Date()
@@ -305,7 +253,7 @@ export async function handleMidtransNotification(
   ) {
     throw new AppError('Invalid notification', 400)
   }
-  if (TERMINAL_STATUSES.includes(row.status)) return
+  if (isTerminalPaymentStatus(row.status)) return
   await applyMidtransStatus(row, signal)
 }
 
@@ -329,7 +277,7 @@ export async function getPaymentStatusCore(params: {
   if (!row || row.userId !== session.user.id) {
     throw new AppError('Payment not found', 404)
   }
-  if (TERMINAL_STATUSES.includes(row.status)) {
+  if (isTerminalPaymentStatus(row.status)) {
     return { status: row.status }
   }
   if (!env.MIDTRANS_SERVER_KEY) return { status: row.status }
