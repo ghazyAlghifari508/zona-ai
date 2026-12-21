@@ -94,6 +94,7 @@ export const p1ReportSchema = z
     generatedAt: z.iso.datetime(),
     manifestHash: z.string().regex(/^[a-f0-9]{64}$/),
     attemptsHash: z.string().regex(/^[a-f0-9]{64}$/),
+    evidenceRef: z.string().min(1).optional(),
     routes: z.array(p1RouteResultSchema).min(1),
   })
   .strict()

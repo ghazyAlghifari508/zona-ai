@@ -11,7 +11,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { evaluateGatewayJob } from '../../lib/ai/p3-gateway.server'
-import { discoverGatewayModels } from '../../lib/models/model-probe'
 import {
   identityConsistent,
   type P1Capability,
@@ -216,9 +215,6 @@ async function main() {
       save(row)
     }
 
-    const listing = await discoverGatewayModels({
-      timeoutMs: Math.min(timeout, 8000),
-    }).catch(() => [] as Awaited<ReturnType<typeof discoverGatewayModels>>)
     const stop = new AbortController()
     const cancel = () => stop.abort()
     process.on('SIGINT', cancel)
@@ -347,7 +343,6 @@ async function main() {
         capabilities[route] = await probeCapabilities(
           route,
           { baseUrl, apiKey, fetchImpl: fetch, timeoutMs: timeout },
-          listing,
           seed,
         )
       }

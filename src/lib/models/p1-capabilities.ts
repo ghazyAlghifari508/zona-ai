@@ -116,33 +116,95 @@ export function buildContextProbe(seed: number, targetTokens = 6000) {
 export async function probeCapabilities(
   route: string,
   config: P1GatewayConfig,
-  listing?: readonly {
-    id: string
-    contextWindow: number | null
-    maxOutput: number | null
-  }[],
   seed = 20261221,
 ): Promise<P1Capability> {
   const notes: string[] = []
-  const meta = listing?.find((entry) => entry.id === route) ?? null
+  const numberOrNull = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? Math.floor(value)
+      : null
+  const advertised = new Map<
+    string,
+    { context: number | null; maxOutput: number | null }
+  >()
+  try {
+    const response = await config.fetchImpl(
+      `${config.baseUrl.replace(/\/+$/, '')}/models`,
+      {
+        headers: { authorization: `Bearer ${config.apiKey}` },
+        signal: AbortSignal.timeout(Math.min(config.timeoutMs, 8000)),
+      },
+    )
+    const payload: unknown = response.ok ? await response.json() : null
+    const data =
+      payload && typeof payload === 'object'
+        ? (payload as { data?: unknown }).data
+        : null
+    for (const item of Array.isArray(data) ? data : []) {
+      if (!item || typeof item !== 'object') continue
+      const record = item as Record<string, unknown>
+      if (typeof record.id !== 'string') continue
+      const capabilities =
+        record.capabilities && typeof record.capabilities === 'object'
+          ? (record.capabilities as Record<string, unknown>)
+          : undefined
+      advertised.set(record.id, {
+        context:
+          numberOrNull(record.context_length) ??
+          numberOrNull(record.context_window) ??
+          numberOrNull(capabilities?.contextWindow),
+        maxOutput:
+          numberOrNull(record.max_completion_tokens) ??
+          numberOrNull(record.max_output) ??
+          numberOrNull(capabilities?.maxOutput),
+      })
+    }
+  } catch {
+    /* An unreachable listing leaves the advertised limits unknown. */
+  }
+  const modelKey = route.split('/').slice(1).join('/')
+  const meta =
+    advertised.get(route) ??
+    [...advertised.entries()].find(
+      ([id]) => id === modelKey || id.endsWith(`/${modelKey}`),
+    )?.[1] ??
+    null
   const maxTokens = 2048
 
   const basic = await complete(config, route, {
-    messages: [{ role: 'user', content: 'Return the JSON string "ok".' }],
+    messages: [
+      {
+        role: 'user',
+        content:
+          'A train leaves at 14:40 and takes 95 minutes. What time does it arrive? Return only HH:MM.',
+      },
+    ],
     max_tokens: maxTokens,
   })
-  const text = basic.status === 200 && contentOf(basic.body).trim().length > 0
+  const basicUsage = basic.body.usage as Record<string, unknown> | undefined
+  const basicCompletionTokens =
+    typeof basicUsage?.completion_tokens === 'number'
+      ? basicUsage.completion_tokens
+      : 0
+  const hasReasoningContent =
+    typeof messageOf(basic.body).reasoning_content === 'string' &&
+    String(messageOf(basic.body).reasoning_content).length > 0
+  const hiddenReasoning =
+    basic.status === 200 &&
+    basicCompletionTokens >= 50 &&
+    contentOf(basic.body).trim().length <= 200
+  const reasoning = hasReasoningContent || hiddenReasoning
+  const text =
+    basic.status === 200 &&
+    (contentOf(basic.body).trim().length > 0 || reasoning)
   if (!text)
     notes.push(
       `text probe failed: HTTP ${basic.status} served=${servedModel(basic.body) ?? 'unknown'}`,
     )
-
-  const reasoning =
-    basic.status === 200 &&
-    typeof messageOf(basic.body).reasoning_content === 'string' &&
-    String(messageOf(basic.body).reasoning_content).length > 0
   notes.push(
-    reasoning ? 'reasoning_content observed' : 'no reasoning_content observed',
+    reasoning
+      ? `reasoning observed (${basicCompletionTokens} completion tokens for a short answer)`
+      : 'no reasoning observed',
   )
 
   const streamResponse = await config.fetchImpl(
@@ -301,7 +363,7 @@ export async function probeCapabilities(
     structuredOutput,
     firstTokenMs,
     contextVerifiedTokens,
-    contextAdvertisedTokens: meta?.contextWindow ?? null,
+    contextAdvertisedTokens: meta?.context ?? null,
     maxOutputTokens: meta?.maxOutput ?? null,
     notes,
   })
