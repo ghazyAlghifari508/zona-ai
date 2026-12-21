@@ -88,7 +88,7 @@ diperiksa tanpa menampilkan nilai rahasia.
 | Mayar sandbox mode enabled | `MAYAR_*` variables absent from `.env`; defaults (`sandbox`, disabled) apply | NOT VERIFIED (owner action) |
 | Production credentials not used locally | No Mayar credentials at all locally; nothing from production is present | VERIFIED |
 | Local PostgreSQL connectivity | `zona_ai` reachable; 3 users; 0 payments | VERIFIED |
-| Drizzle migrations | 24 of 24 journal entries applied, including `0023_mayar_payment_lifecycle` | VERIFIED |
+| Drizzle migrations | 24 of 24 journal entries applied at the time, including `0023_mayar_payment_lifecycle` (a later follow-up added `0024_enable_nemotron_models`, see section 17) | VERIFIED |
 | Development server | Runs (port 3001 because 3000 is occupied by another project) | VERIFIED |
 | Pricing page availability | `GET /pricing` 200; canonical `Rp49.000` / `Rp149.000`; 12x switch rendered | VERIFIED |
 | Canonical package definitions | `plans.ts` matches the P2 table (Pro 49.000/2.000, Ultra 149.000/10.000, 12x 470.000/24.000 and 1.430.000/120.000) | VERIFIED |
@@ -281,7 +281,7 @@ Manual, in the browser - no automated browser QA was performed.
 | Previous production image digest | NOT VERIFIED - record it from Altare before any deployment |
 | Newly deployed image digest | None - nothing was deployed |
 | Backup location and verification | Scheduled R2 archives `zonallm/v1/YYYY-MM-DD.tar` (per `altare.md`); current archive NOT VERIFIED |
-| Database migration compatibility | `0023` additive; image rollback is safe only while the old image tolerates the extra columns |
+| Database migration compatibility | `0023` and `0024` are additive; image rollback is safe only while the old image tolerates the extra columns and rows |
 | Payment transaction recovery | Reconcile through `/payment/{orderId}` or `/pricing`; never edit payment rows by hand |
 | Credit fulfillment recovery | Settlement is idempotent; a paid-but-unsettled row grants exactly once on reconciliation |
 
@@ -321,3 +321,37 @@ Remaining blockers:
 4. Optional: approve a temporary tunnel to verify real webhook delivery.
 5. Production activation needs the production key, a verified backup, Altare
    access and explicit owner approval.
+
+## 17. Follow-up: enabling the P1 Nemotron models in existing environments
+
+**Request**: make the two P1 Nemotron models usable by users (Laguna and SubQ
+stay inactive).
+
+**Root cause of their absence outside local development**: catalog rows are
+data, and the startup bootstrap only seeds an **empty** catalog
+(`bootstrapModelCatalog` returns `initialized: false` when any row exists).
+Existing environments, including production, therefore never receive later
+catalog additions from a redeploy.
+
+**Change**: `0024_enable_nemotron_models.sql` - an additive, idempotent data
+migration that inserts the two models with the exact P1 verified metadata
+(scores, credit costs, tiers, capabilities, aliases, evidence) plus active
+`model_settings` rows, using `ON CONFLICT DO NOTHING`. It never overwrites an
+existing row or an admin's setting, and it does not touch Laguna or SubQ.
+
+**Verification**:
+
+- Ran twice inside a rolled-back transaction against the local database after
+  deleting the rows: both inserts succeeded, a second apply changed nothing,
+  and the recreated rows matched the original P1 rows exactly.
+- `bun x drizzle-kit migrate`: applied locally (25/25 migrations), data no-op.
+- Affected suites (`catalog-contract`, `catalog-identity`,
+  `legacy-catalog-seed`, `model-catalog`, `model-catalog-db`, `entitlement`):
+  28 passed, 14 skipped, 0 failed.
+- Route smoke test through the local 9Router: both model ids answer with the
+  requested served model.
+
+**Remaining prerequisites for production**: the production 9Router must have
+the NVIDIA provider configured, and the owner must deploy the image (Altare
+runs pending migrations at startup). Nemotron Nano is premium, so it stays
+subject to the Pro/Ultra entitlement; Lightning is standard.
