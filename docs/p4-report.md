@@ -197,14 +197,14 @@ the digest in the job summary).
 
 | Item | Status |
 | --- | --- |
-| Currently deployed image digest | NOT VERIFIED - requires the Altare console; the last documented digest in `altare.md` is `sha256:192b870e...` from the D4 release, not confirmed current |
+| Currently deployed image digest | VERIFIED before the deployment through `altr docker info`: `sha256:ba318a36...` (tag `sha-5fa06e3...`) |
 | Production health and readiness | VERIFIED - `https://zonallm.my.id/healthz` and `/readyz` return `{"status":"ok"}` |
-| Production backup created and verified | NOT VERIFIED - Altare/R2 owner access required |
-| Migration compatibility review | `0023` is additive (new columns, defaults, indexes); backward compatible. Production applied state NOT VERIFIED |
-| Updated combined Docker image built | NOT VERIFIED - only the local Vite/Nitro build was produced; Docker image build belongs to the CI image job |
-| Existing CI verification | Local equivalents passed (typecheck, lint, focused tests, build); the GitHub Actions run was not triggered |
-| Image published through GHCR | NOT VERIFIED - requires a push to `main`; nothing was pushed |
-| Immutable deployment candidate digest | NOT VERIFIED - no new image |
+| Production backup created and verified | NOT VERIFIED - the scheduled R2 backup is enabled, but the archive could not be inspected from this session |
+| Migration compatibility review | `0022`-`0024` are additive (columns, defaults, indexes, guarded catalog rows); backward compatible. Applied during the deployment |
+| Updated combined Docker image built | VERIFIED - CI run `50886848758`, unpacked size 362.334.833 bytes |
+| Existing CI verification | VERIFIED - GitHub Actions verify and image jobs passed |
+| Image published through GHCR | VERIFIED - tag `sha-a70da21...`, digest `sha256:0dfc422...` |
+| Immutable deployment candidate digest | VERIFIED - `sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416` |
 | Rollback instructions | Prepared (see section 14) |
 
 Nothing was deployed, and no Altare application or infrastructure was added.
@@ -230,11 +230,26 @@ shows the disabled-purchase notice.
 
 ## 11. Production deployment
 
-**NOT PERFORMED** - requires owner approval, a verified backup and Altare
-access. Current production state (read-only checks): public site healthy,
-pricing page served with payments disabled, Cloudflare Access enforced on
-`router.zonallm.my.id` (302 to the Access login). DNS, Access and Tunnel were not
-modified; 9Router was not upgraded; no dependencies were changed.
+**PERFORMED on 2026-12-22** on explicit owner instruction, through the Altare CLI
+(`altr`, app `zonallm`):
+
+- Previous digest (rollback target): `sha256:ba318a36f88af52cfe45a0e164d7aa07c0b289f806e0e7d5d84942120e32a514`
+  (tag `sha-5fa06e3...`).
+- New immutable digest:
+  `sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416`
+  (commit `a70da21`, CI run `50886848758`).
+- Command: `altr docker set zonallm --image ghcr.io/ghazyalghifari508/zona-ai@sha256:0dfc422...`.
+- Result: app reports `zonallm live` on the new digest. `/healthz` and
+  `/readyz` return `{"status":"ok"}` (a transient 502 during startup was
+  observed, then recovered). `/pricing` renders the new build, and the premium
+  showcase lists the Nemotron models, proving that migrations (including
+  `0024`) ran against the production database.
+- Environment variables were not changed (only the image was switched).
+  Cloudflare Access on `router.zonallm.my.id` still answers 302. DNS, Access
+  and Tunnel were not modified, and 9Router was not upgraded.
+- Not verified after deployment: the backup archive contents, existing
+  account balances, and actual Nemotron inference (needs a signed-in browser
+  test and the NVIDIA provider in the production 9Router).
 
 ## 12. Production payment readiness
 
@@ -278,8 +293,8 @@ Manual, in the browser - no automated browser QA was performed.
 
 | Item | Value |
 | --- | --- |
-| Previous production image digest | NOT VERIFIED - record it from Altare before any deployment |
-| Newly deployed image digest | None - nothing was deployed |
+| Previous production image digest | `sha256:ba318a36f88af52cfe45a0e164d7aa07c0b289f806e0e7d5d84942120e32a514` (tag `sha-5fa06e3...`) |
+| Newly deployed image digest | `sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416` (commit `a70da21`) |
 | Backup location and verification | Scheduled R2 archives `zonallm/v1/YYYY-MM-DD.tar` (per `altare.md`); current archive NOT VERIFIED |
 | Database migration compatibility | `0023` and `0024` are additive; image rollback is safe only while the old image tolerates the extra columns and rows |
 | Payment transaction recovery | Reconcile through `/payment/{orderId}` or `/pricing`; never edit payment rows by hand |
@@ -351,7 +366,8 @@ existing row or an admin's setting, and it does not touch Laguna or SubQ.
 - Route smoke test through the local 9Router: both model ids answer with the
   requested served model.
 
-**Remaining prerequisites for production**: the production 9Router must have
-the NVIDIA provider configured, and the owner must deploy the image (Altare
-runs pending migrations at startup). Nemotron Nano is premium, so it stays
-subject to the Pro/Ultra entitlement; Lightning is standard.
+**Remaining prerequisites for production**: the image is deployed (section 11);
+the production 9Router must still have the NVIDIA provider configured and the
+owner should sign in and send one message to each Nemotron model. Nemotron Nano
+is premium, so it stays subject to the Pro/Ultra entitlement; Lightning is
+standard.
