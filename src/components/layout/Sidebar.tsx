@@ -52,10 +52,11 @@ import { CreditWidget } from './CreditWidget'
 function getModelDisplayInfo(
   catalog: ModelCatalogEntry[],
   modelId: string,
-): { provider: string; displayName: string } {
+): { provider: string; vendor: string | undefined; displayName: string } {
   const entry = findCatalogEntry(catalog, modelId)
   return {
     provider: entry?.provider ?? 'zona-router',
+    vendor: entry?.vendor,
     displayName: entry?.displayName ?? modelId,
   }
 }
@@ -492,7 +493,7 @@ export function Sidebar({
                                 className="flex shrink-0 items-center -space-x-2"
                               >
                                 {visibleModelIds.map((modelId, index) => {
-                                  const { provider, displayName } =
+                                  const { provider, vendor, displayName } =
                                     getModelDisplayInfo(catalog, modelId)
                                   return (
                                     <span
@@ -504,6 +505,7 @@ export function Sidebar({
                                     >
                                       <ProviderIcon
                                         provider={provider}
+                                        vendor={vendor}
                                         size={11}
                                       />
                                     </span>

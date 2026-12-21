@@ -35,6 +35,9 @@ const VENDOR_ORDER = [
   'Google',
   'xAI',
   'DeepSeek',
+  'NVIDIA',
+  'Poolside',
+  'SubQ',
   'Alibaba',
   'MiniMax',
   'Meta',
@@ -221,6 +224,7 @@ export function ModelSelector({
         >
           <ProviderIcon
             provider={m.provider}
+            vendor={m.vendor}
             size={19}
             inverted={m.id === 'auto'}
           />
@@ -356,7 +360,11 @@ export function ModelSelector({
                       style={{ zIndex: index + 1 }}
                       className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-pure-white bg-paper text-ink ring-1 ring-hairline"
                     >
-                      <ProviderIcon provider={provider} size={12} />
+                      <ProviderIcon
+                        provider={provider}
+                        vendor={entry?.vendor}
+                        size={12}
+                      />
                     </span>
                   )
                 })}
@@ -365,6 +373,7 @@ export function ModelSelector({
               <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink">
                 <ProviderIcon
                   provider={selected?.provider ?? 'zona-router'}
+                  vendor={selected?.vendor}
                   size={14}
                 />
               </span>

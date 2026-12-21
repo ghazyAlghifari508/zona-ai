@@ -414,6 +414,7 @@ const MessageItem = memo(function MessageItem({
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-pure-white text-ink">
             <ProviderIcon
               provider={entry?.provider ?? 'zona-router'}
+              vendor={entry?.vendor}
               size={17}
             />
           </span>

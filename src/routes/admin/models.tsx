@@ -637,7 +637,8 @@ export function AdminModelsView({
           <TableCell>
             <div className="flex items-center gap-2.5">
               <ProviderIcon
-                provider={model.provider || model.vendor || ''}
+                provider={model.provider}
+                vendor={model.vendor}
                 size={20}
               />
               <div className="min-w-0">
@@ -1275,11 +1276,8 @@ export function AdminModelsView({
             <div className="space-y-4 text-[13px]">
               <div className="flex items-center gap-3 rounded-md border border-admin-border bg-admin-sidebar p-3">
                 <ProviderIcon
-                  provider={
-                    targetModelToDisable.provider ||
-                    targetModelToDisable.vendor ||
-                    ''
-                  }
+                  provider={targetModelToDisable.provider}
+                  vendor={targetModelToDisable.vendor}
                   size={20}
                 />
                 <div className="min-w-0">
