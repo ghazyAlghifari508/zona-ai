@@ -46,6 +46,8 @@ const NO_REQUEST_BOUNDARY = new Set([
   'history.ts',
   'inference-model.ts',
   'model-catalog.ts',
+  'payment-mayar.ts',
+  'payment-settlement.ts',
   'prd.ts',
 ])
 
