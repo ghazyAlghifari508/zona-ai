@@ -118,6 +118,14 @@ async function userBalance(userId: string): Promise<number> {
   return rows[0]?.credits ?? 0
 }
 
+async function userPlan(userId: string): Promise<string> {
+  const rows = await db
+    .select({ planId: users.planId })
+    .from(users)
+    .where(eq(users.id, userId))
+  return rows[0]?.planId ?? 'free'
+}
+
 beforeEach(async () => {
   mocks.userId = USER_A
   resetRateLimitForTest()
@@ -165,6 +173,7 @@ describe('Midtrans notification', () => {
       expect((await notify(statusPayload(orderId, 'pending'))).status).toBe(200)
       expect(await rowStatus(orderId)).toBe('paid')
       expect(await userBalance(USER_A)).toBe(2100)
+      expect(await userPlan(USER_A)).toBe('pro')
       expect(await db.select().from(creditTransactions).where(eq(creditTransactions.userId, USER_A))).toHaveLength(1)
       expect(await getPaymentHistoryCore(REQUEST)).toMatchObject([{ orderId, status: 'paid' }])
       mocks.userId = USER_B
@@ -511,7 +520,11 @@ describe('getPricingSummaryCore', () => {
     expect(await rowStatus('zona-pro-sum-1')).toBe('pending')
   })
 
-  it('derives activePlanId from the latest paid payment', async () => {
+  it('returns the stored entitlement, never the latest payment', async () => {
+    await db
+      .update(users)
+      .set({ planId: 'ultra' })
+      .where(eq(users.id, mocks.userId))
     await db.insert(payments).values({
       userId: mocks.userId,
       planId: 'pro',
@@ -519,17 +532,7 @@ describe('getPricingSummaryCore', () => {
       amountIdr: 49000,
       creditsGranted: 2000,
       status: 'paid',
-      orderId: 'zona-pro-badge-1',
-      settledAt: new Date('2026-01-01T00:00:00Z'),
-    })
-    await db.insert(payments).values({
-      userId: mocks.userId,
-      planId: 'ultra',
-      billingPeriod: 'monthly',
-      amountIdr: 149000,
-      creditsGranted: 10000,
-      status: 'paid',
-      orderId: 'zona-ultra-badge-1',
+      orderId: 'zona-pro-after-ultra-1',
       settledAt: new Date('2026-02-01T00:00:00Z'),
     })
     const summary = await getPricingSummaryCore({ request: REQUEST })

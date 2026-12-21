@@ -55,6 +55,7 @@ export const users = pgTable(
     emailVerified: boolean('email_verified').default(false),
     image: text('image'),
     credits: integer('credits').notNull().default(100),
+    planId: text('plan_id').notNull().default('free'),
     role: text('role').notNull().default('user'),
     banned: boolean('banned').notNull().default(false),
     banReason: text('ban_reason'),
@@ -65,6 +66,10 @@ export const users = pgTable(
   (table) => [
     index('users_role_idx').on(table.role),
     index('users_banned_idx').on(table.banned),
+    check(
+      'users_plan_id_check',
+      sql`${table.planId} in ('free', 'pro', 'ultra')`,
+    ),
   ],
 )
 

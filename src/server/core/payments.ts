@@ -23,7 +23,9 @@ import {
 } from '../../lib/midtrans/status-schema'
 import {
   isBillingPeriod,
+  isPlanId,
   isPurchasablePlan,
+  type PlanId,
   type PurchasablePlanId,
   resolvePurchase,
 } from '../../lib/pricing/plans'
@@ -63,7 +65,14 @@ export async function settlePaymentIfPending(params: {
     if (settled === undefined) return null
     const balances = await tx
       .update(users)
-      .set({ credits: sql`${users.credits} + ${settled.creditsGranted}` })
+      .set({
+        credits: sql`${users.credits} + ${settled.creditsGranted}`,
+        planId: sql`CASE
+          WHEN ${users.planId} = 'ultra' OR ${settled.planId} = 'ultra' THEN 'ultra'
+          WHEN ${users.planId} = 'pro' OR ${settled.planId} = 'pro' THEN 'pro'
+          ELSE 'free'
+        END`,
+      })
       .where(eq(users.id, settled.userId))
       .returning({ credits: users.credits })
     const balanceAfter = balances[0]?.credits ?? 0
@@ -394,15 +403,11 @@ export async function getPricingSummaryCore(params: {
   const session = await getAuthSession(params.request)
   await reconcilePendingPaymentsCore(params)
   const balance = await getCreditBalance(session.user.id)
-  const paid = await db
-    .select({ planId: payments.planId })
-    .from(payments)
-    .where(
-      and(eq(payments.userId, session.user.id), eq(payments.status, 'paid')),
-    )
-    .orderBy(desc(payments.settledAt))
-    .limit(1)
-  const latestPlanId: string = paid[0]?.planId ?? ''
-  const activePlanId = isPurchasablePlan(latestPlanId) ? latestPlanId : 'free'
+  const [account] = await db
+    .select({ planId: users.planId })
+    .from(users)
+    .where(eq(users.id, session.user.id))
+  const stored: string = account?.planId ?? ''
+  const activePlanId: PlanId = isPlanId(stored) ? stored : 'free'
   return { balance, activePlanId }
 }

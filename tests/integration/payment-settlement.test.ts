@@ -17,6 +17,14 @@ async function getBalance(userId: string): Promise<number> {
   return rows[0]?.credits ?? 0
 }
 
+async function getPlan(userId: string): Promise<string> {
+  const rows = await db
+    .select({ planId: users.planId })
+    .from(users)
+    .where(eq(users.id, userId))
+  return rows[0]?.planId ?? 'free'
+}
+
 describe('settlePaymentIfPending', () => {
   beforeEach(async () => {
     await db.delete(users).where(eq(users.id, USER_ID))
@@ -36,12 +44,13 @@ describe('settlePaymentIfPending', () => {
     orderId: string,
     credits: number,
     status: string,
+    planId: 'pro' | 'ultra' = 'pro',
   ) {
     await db.insert(payments).values({
       userId: USER_ID,
-      planId: 'pro',
+      planId,
       billingPeriod: 'monthly',
-      amountIdr: 49000,
+      amountIdr: planId === 'ultra' ? 149000 : 49000,
       creditsGranted: credits,
       status,
       orderId,
@@ -58,6 +67,7 @@ describe('settlePaymentIfPending', () => {
     })
     expect(first).toEqual({ creditsGranted: 2000, balanceAfter: 2100 })
     expect(await getBalance(USER_ID)).toBe(2100)
+    expect(await getPlan(USER_ID)).toBe('pro')
 
     const second = await settlePaymentIfPending({
       orderId: 'zona-pro-settle-1',
@@ -65,6 +75,7 @@ describe('settlePaymentIfPending', () => {
     })
     expect(second).toBeNull()
     expect(await getBalance(USER_ID)).toBe(2100)
+    expect(await getPlan(USER_ID)).toBe('pro')
 
     const txs = await db
       .select()
@@ -76,6 +87,25 @@ describe('settlePaymentIfPending', () => {
     expect(txs[0]?.balanceAfter).toBe(2100)
   })
 
+  it('grants Ultra and never downgrades an existing Ultra entitlement', async () => {
+    await db.update(users).set({ planId: 'ultra' }).where(eq(users.id, USER_ID))
+    await insertPendingPayment('zona-pro-settle-4', 2000, 'pending', 'pro')
+    await settlePaymentIfPending({
+      orderId: 'zona-pro-settle-4',
+      settledAt: new Date(),
+    })
+    expect(await getPlan(USER_ID)).toBe('ultra')
+    expect(await getBalance(USER_ID)).toBe(2100)
+
+    await insertPendingPayment('zona-ultra-settle-5', 10000, 'pending', 'ultra')
+    await settlePaymentIfPending({
+      orderId: 'zona-ultra-settle-5',
+      settledAt: new Date(),
+    })
+    expect(await getPlan(USER_ID)).toBe('ultra')
+    expect(await getBalance(USER_ID)).toBe(12100)
+  })
+
   it('never settles a terminal payment row', async () => {
     await insertPendingPayment('zona-pro-settle-2', 2000, 'failed')
     const result = await settlePaymentIfPending({
@@ -84,6 +114,7 @@ describe('settlePaymentIfPending', () => {
     })
     expect(result).toBeNull()
     expect(await getBalance(USER_ID)).toBe(100)
+    expect(await getPlan(USER_ID)).toBe('free')
   })
 
   it('settles rows stuck in creating', async () => {
@@ -93,5 +124,6 @@ describe('settlePaymentIfPending', () => {
       settledAt: new Date(),
     })
     expect(result).toEqual({ creditsGranted: 2000, balanceAfter: 2100 })
+    expect(await getPlan(USER_ID)).toBe('pro')
   })
 })
