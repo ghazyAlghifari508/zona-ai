@@ -232,6 +232,7 @@ describe('artifact generation', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()
@@ -562,6 +563,7 @@ describe('artifact conversation history', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()
@@ -688,6 +690,7 @@ describe('stop generation ownership', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()
@@ -890,6 +893,7 @@ describe('artifact finalization boundary', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()
@@ -1289,6 +1293,7 @@ describe('checklist artifact generation', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()

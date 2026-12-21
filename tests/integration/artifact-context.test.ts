@@ -90,6 +90,7 @@ async function resetOwner() {
     email: USER_EMAIL,
     name: 'Artifact context owner',
     credits: 1000,
+    planId: 'pro',
   })
 }
 

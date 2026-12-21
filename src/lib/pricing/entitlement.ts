@@ -1,3 +1,4 @@
+import { ZonaApiError } from '../utils/errors'
 import { hasPremiumAccess, type PlanId } from './plans'
 
 /**
@@ -22,7 +23,7 @@ export interface EntitlementModel {
   creditCost?: number | { min: number; max: number } | null
 }
 
-export function isPremiumModel(entry: EntitlementModel): boolean {
+export function isPremiumModel(entry: { creditTier: string }): boolean {
   return entry.creditTier === 'premium'
 }
 
@@ -44,9 +45,29 @@ export function isShowcaseModel(entry: EntitlementModel): boolean {
 
 export function isEntitledToModel(
   planId: PlanId,
-  entry: EntitlementModel,
+  entry: { creditTier: string },
 ): boolean {
   return !isPremiumModel(entry) || hasPremiumAccess(planId)
+}
+
+/**
+ * Server-side gate shared by every inference entry point. Throws a typed
+ * 403 before any upstream request or credit deduction when a free account
+ * asks for a premium model.
+ */
+export function assertModelEntitlement(
+  planId: PlanId,
+  model: { creditTier: string; displayName?: string },
+): void {
+  if (isEntitledToModel(planId, model)) return
+  throw new ZonaApiError(
+    model.displayName
+      ? `Model ${model.displayName} hanya tersedia untuk paket Pro atau Ultra.`
+      : 'Model ini hanya tersedia untuk paket Pro atau Ultra.',
+    'ERR-022',
+    403,
+    false,
+  )
 }
 
 export interface PremiumModelGroup {

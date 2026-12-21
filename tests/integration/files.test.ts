@@ -93,12 +93,14 @@ describe('files API', () => {
       email: 'test-files@example.com',
       name: 'TestFiles',
       credits: 100,
+      planId: 'pro',
     } as never)
     await db.insert(users).values({
       id: mockUserId2,
       email: 'test-files2@example.com',
       name: 'TestFiles2',
       credits: 100,
+      planId: 'pro',
     } as never)
     vi.clearAllMocks()
     // re-mock r2 after clear

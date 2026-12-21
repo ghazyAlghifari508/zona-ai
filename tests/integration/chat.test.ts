@@ -155,12 +155,14 @@ describe('sendMessage integration', () => {
       email: 'test1@example.com',
       name: 'Test1',
       credits: 100,
+      planId: 'pro',
     } as never)
     await db.insert(users).values({
       id: mockUserId2,
       email: 'test2@example.com',
       name: 'Test2',
       credits: 100,
+      planId: 'pro',
     } as never)
     vi.clearAllMocks()
   })

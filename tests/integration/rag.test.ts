@@ -151,6 +151,7 @@ describe('processDocument', () => {
       id: mockUserId,
       email: 'rag-process@example.com',
       name: 'RAG',
+      planId: 'pro',
     } as never)
     const [conv] = await db
       .insert(conversations)
@@ -341,7 +342,12 @@ describe('retrieveContext scoped', () => {
       await db.delete(users).where(eq(users.id, uid))
       await db
         .insert(users)
-        .values({ id: uid, email: `${uid}@example.com`, name: uid } as never)
+        .values({
+          id: uid,
+          email: `${uid}@example.com`,
+          name: uid,
+          planId: 'pro',
+        } as never)
     }
     const [a] = await db
       .insert(conversations)
@@ -532,6 +538,7 @@ describe('injection chat rag', () => {
       id: mockUserId,
       email: 'inject@example.com',
       name: 'Inject',
+      planId: 'pro',
     } as never)
     const [conv] = await db
       .insert(conversations)

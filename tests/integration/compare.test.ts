@@ -124,6 +124,7 @@ describe.sequential('sendCompareMessage integration', () => {
       email: 'compare@example.com',
       name: 'CompareUser',
       credits: 100,
+      planId: 'pro',
     } as never)
     vi.clearAllMocks()
   })

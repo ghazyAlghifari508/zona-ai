@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assertModelEntitlement,
   buildPremiumShowcase,
   isPremiumModel,
   isShowcaseModel,
@@ -132,6 +133,24 @@ describe('premium model showcase', () => {
       isShowcaseModel(model({ ...premium, evaluationStatus: 'inconclusive' })),
     ).toBe(false)
     expect(isShowcaseModel(model({ ...premium, creditCost: null }))).toBe(false)
+  })
+
+  it('rejects premium models for free accounts before inference', () => {
+    expect(() =>
+      assertModelEntitlement('free', {
+        creditTier: 'premium',
+        displayName: 'GPT 6.2 Sol',
+      }),
+    ).toThrowError(/Pro atau Ultra/)
+    expect(() =>
+      assertModelEntitlement('free', { creditTier: 'balanced' }),
+    ).not.toThrow()
+    expect(() =>
+      assertModelEntitlement('pro', { creditTier: 'premium' }),
+    ).not.toThrow()
+    expect(() =>
+      assertModelEntitlement('ultra', { creditTier: 'premium' }),
+    ).not.toThrow()
   })
 
   it('groups the complete inventory by deduplicated developer', () => {

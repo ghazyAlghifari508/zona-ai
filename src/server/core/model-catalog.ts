@@ -58,6 +58,8 @@ interface AutoResolutionInput {
   requireVision?: boolean
   requireFiles?: boolean
   purpose?: 'chat' | 'title'
+  /** When false, premium models are excluded from automatic selection. */
+  premiumAccess?: boolean
 }
 
 const SNAPSHOT_TTL_MS = 30_000
@@ -271,6 +273,9 @@ export async function resolveAutoForInference(
   const snapshot = await loadCatalogSnapshot(database)
   const candidates: AutoCandidate[] = snapshot.rows
     .filter((row) => isCatalogEntryEligible(row))
+    .filter(
+      (row) => input.premiumAccess !== false || row.creditTier !== 'premium',
+    )
     .map((row) => ({
       id: row.id,
       routerModelId: row.routerModelId,

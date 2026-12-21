@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
 import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
@@ -26,16 +26,12 @@ import {
   getOwnedArtifactVersion,
 } from './artifact-repository'
 import { readArtifactVersionContentCore } from './artifact-workspace'
+import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { resolveInferenceModel } from './inference-model'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/artifacts.ts is server-only')
-}
-
-function getRows<T>(result: unknown): T[] {
-  if (Array.isArray(result)) return result as T[]
-  return (result as { rows: T[] }).rows
 }
 
 export { finalizeTerminalRun }
@@ -165,15 +161,12 @@ async function retryArtifactWithinCapacity(
     gen.requestMessageId,
   )
 
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const rows = getRows<{ credits: number }>(creditRes)
-  const cur = rows[0]?.credits ?? 0
+  const { credits: cur, planId } = await getAccountPlanAndCredits(userId)
   const resolved = await resolveInferenceModel({
     modelId: gen.modelId,
     prompt: instruction,
     credits: cur,
+    planId,
   })
   const routerModelId = resolved.routerModelId
   const cost = resolved.cost

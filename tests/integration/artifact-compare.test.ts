@@ -301,6 +301,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
         email: `${id}@example.com`,
         name: id,
         credits: 1000,
+        planId: 'pro',
       })
     }
     vi.clearAllMocks()

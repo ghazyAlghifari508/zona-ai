@@ -1,3 +1,5 @@
+import { assertModelEntitlement } from '../../lib/pricing/entitlement'
+import { hasPremiumAccess, type PlanId } from '../../lib/pricing/plans'
 import { AppError } from '../../lib/utils/errors'
 import {
   type CatalogDatabase,
@@ -18,6 +20,7 @@ export interface ResolveInferenceModelInput {
   modelId: string
   prompt: string
   credits: number
+  planId: PlanId
   requireVision?: boolean
   requireFiles?: boolean
   purpose?: 'chat' | 'title'
@@ -35,12 +38,14 @@ export async function resolveInferenceModel(
         requireVision: input.requireVision,
         requireFiles: input.requireFiles,
         purpose: input.purpose,
+        premiumAccess: hasPremiumAccess(input.planId),
       },
       database,
     )
     if (!resolved) {
       throw new AppError('Model Auto tidak tersedia', 400, 'ERR-003')
     }
+    assertModelEntitlement(input.planId, { creditTier: resolved.tier })
     return {
       modelId: resolved.id,
       routerModelId: resolved.routerModelId,
@@ -58,6 +63,11 @@ export async function resolveInferenceModel(
     }
     throw new AppError('Model tidak ditemukan', 400, 'ERR-003')
   }
+
+  assertModelEntitlement(input.planId, {
+    creditTier: entry.creditTier,
+    displayName: entry.displayName,
+  })
 
   if (entry.creditCost === null) {
     throw new AppError('Model belum dievaluasi', 400, 'ERR-MODEL-UNVERIFIED')

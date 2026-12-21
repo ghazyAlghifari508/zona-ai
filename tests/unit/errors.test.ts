@@ -38,13 +38,20 @@ describe('errors', () => {
     }
   })
 
-  it('all 21 codes defined (ERR-001..ERR-021)', () => {
-    expect(ZONA_ERROR_CODES).toHaveLength(21)
-    for (let i = 1; i <= 21; i++) {
+  it('all 22 codes defined (ERR-001..ERR-022)', () => {
+    expect(ZONA_ERROR_CODES).toHaveLength(22)
+    for (let i = 1; i <= 22; i++) {
       const code = `ERR-${String(i).padStart(3, '0')}`
       expect(getZonaError(code)).toBeDefined()
       expect(getZonaError(code).code).toBe(code)
     }
+  })
+
+  it('ERR-022 maps to premium access denial with an upgrade action', () => {
+    const e = getZonaError('ERR-022')
+    expect(e.status).toBe(403)
+    expect(e.retryable).toBe(false)
+    expect(e.action).toBe('upgrade-plan')
   })
 
   it('unknown code throws', () => {

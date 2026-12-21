@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai'
 import { createTextStreamResponse, streamText, toTextStream } from 'ai'
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { z } from 'zod'
 import { nineRouter } from '../../lib/ai/9router'
 import {
@@ -64,6 +64,7 @@ import {
 import { listConversationArtifactSummaries } from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
+import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
@@ -132,11 +133,6 @@ async function failChatGeneration({
   } finally {
     controllers.delete(genId)
   }
-}
-
-function getRows<T>(result: unknown): T[] {
-  if (Array.isArray(result)) return result as T[]
-  return (result as { rows: T[] }).rows
 }
 
 async function waitForOneCompareGenerationTerminal(
@@ -225,16 +221,14 @@ async function sendMessageWithinCapacity(
   userId: string,
   signal: AbortSignal,
 ) {
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const creditRows = getRows<{ credits: number }>(creditRes)
-  const currentCredits = creditRows[0]?.credits ?? 0
+  const { credits: currentCredits, planId } =
+    await getAccountPlanAndCredits(userId)
 
   const resolvedModel = await resolveInferenceModel({
     modelId: data.modelId,
     prompt: data.content,
     credits: currentCredits,
+    planId,
   })
   const input = data
   const routerModelId = resolvedModel.routerModelId
@@ -706,11 +700,8 @@ async function sendCompareWithinCapacity(
   signal: AbortSignal,
 ) {
   // Validate catalog eligibility and collect costs/routerIds
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const creditRows = getRows<{ credits: number }>(creditRes)
-  const currentCredits = creditRows[0]?.credits ?? 0
+  const { credits: currentCredits, planId } =
+    await getAccountPlanAndCredits(userId)
 
   const costs: number[] = []
   const routerModelIds: string[] = []
@@ -719,6 +710,7 @@ async function sendCompareWithinCapacity(
       modelId: mid,
       prompt: data.content,
       credits: currentCredits,
+      planId,
     })
     costs.push(resolved.cost)
     routerModelIds.push(resolved.routerModelId)
@@ -1487,15 +1479,12 @@ async function retryChatWithinCapacity(
   userId: string,
   signal: AbortSignal,
 ) {
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const rows = getRows<{ credits: number }>(creditRes)
-  const cur = rows[0]?.credits ?? 0
+  const { credits: cur, planId } = await getAccountPlanAndCredits(userId)
   const resolved = await resolveInferenceModel({
     modelId: gen.modelId,
     prompt: '',
     credits: cur,
+    planId,
   })
   const cost = resolved.cost
   if (cur < cost) throwZonaError('ERR-019')

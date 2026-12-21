@@ -162,6 +162,7 @@ describe('sendMessage enableWebSearch', () => {
       email: 'search-msg@example.com',
       name: 'SearchMsg',
       credits: 100,
+      planId: 'pro',
     })
     // Mock auth to return this user
     const { getAuthSession } = await import('../../src/lib/auth/session')
@@ -327,6 +328,7 @@ describe('Fair Compare', () => {
       email: 'compare-search@example.com',
       name: 'CompareSearch',
       credits: 100,
+      planId: 'pro',
     })
     const { getAuthSession } = await import('../../src/lib/auth/session')
     vi.mocked(getAuthSession).mockResolvedValue({

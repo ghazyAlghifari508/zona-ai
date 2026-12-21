@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai'
 import { streamText } from 'ai'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { nineRouter } from '../../lib/ai/9router'
 import {
   type ArtifactStreamEvent,
@@ -60,16 +60,12 @@ import {
 } from './artifact-repository'
 import { readArtifactVersionContentCore } from './artifact-workspace'
 import { autoTitleConversation, controllers } from './chat'
+import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/artifact-generation.ts is server-only')
-}
-
-function getRows<T>(result: unknown): T[] {
-  if (Array.isArray(result)) return result as T[]
-  return (result as { rows: T[] }).rows
 }
 
 function extractMentions(operation: ArtifactOperation) {
@@ -1023,16 +1019,14 @@ async function generateArtifactsWithinCapacity(
     })
   }
 
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const creditRows = getRows<{ credits: number }>(creditRes)
-  const currentCredits = creditRows[0]?.credits ?? 0
+  const { credits: currentCredits, planId } =
+    await getAccountPlanAndCredits(userId)
 
   const resolvedModel = await resolveInferenceModel({
     modelId: data.modelId,
     prompt: data.content,
     credits: currentCredits,
+    planId,
   })
   const routerModelId = resolvedModel.routerModelId
   const cost = resolvedModel.cost
@@ -1610,11 +1604,8 @@ async function generateCompareArtifactsWithinCapacity(
     }
   }
 
-  const creditRes = await db.execute(
-    sql`SELECT credits FROM users WHERE id=${userId}`,
-  )
-  const creditRows = getRows<{ credits: number }>(creditRes)
-  const currentCredits = creditRows[0]?.credits ?? 0
+  const { credits: currentCredits, planId } =
+    await getAccountPlanAndCredits(userId)
 
   const modelCosts = new Map<string, { cost: number; routerModelId: string }>()
   for (const modelId of data.modelIds) {
@@ -1622,6 +1613,7 @@ async function generateCompareArtifactsWithinCapacity(
       modelId,
       prompt: data.content,
       credits: currentCredits,
+      planId,
     })
     modelCosts.set(modelId, {
       cost: resolved.cost,

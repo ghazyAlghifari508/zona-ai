@@ -14,7 +14,7 @@ type ErrorEntry = {
 }
 
 /**
- * Error Taxonomy — 21 codes ERR-001..ERR-021 (docs/ERROR-HANDLING.md).
+ * Error Taxonomy — 22 codes ERR-001..ERR-022 (docs/ERROR-HANDLING.md).
  * HTTP mapping: 400/401/402/403/404/413/429/500/502/504 (200 = stream-level error).
  */
 const ZONA_ERROR_MAP: Record<string, ErrorEntry> = {
@@ -140,6 +140,12 @@ const ZONA_ERROR_MAP: Record<string, ErrorEntry> = {
       'Payment verification failed. Please contact support if credits are missing.',
     status: 500,
     retryable: false,
+  },
+  'ERR-022': {
+    message: 'Model ini hanya tersedia untuk paket Pro atau Ultra.',
+    status: 403,
+    retryable: false,
+    action: 'upgrade-plan',
   },
 }
 
