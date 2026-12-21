@@ -10,6 +10,7 @@ import { env } from '@/lib/env.server'
 import {
   createPaymentCore,
   getPaymentHistoryCore,
+  getPaymentResultCore,
   getPaymentStatusCore,
   getPricingSummaryCore,
 } from '../core/payments'
@@ -31,6 +32,12 @@ export const getPaymentStatusFn = createServerFn({ method: 'GET' })
   .validator((data: unknown) => paymentStatusData.parse(data))
   .handler(({ data }) =>
     getPaymentStatusCore({ data, request: getRequest() as Request }),
+  )
+
+export const getPaymentResultFn = createServerFn({ method: 'GET' })
+  .validator((data: unknown) => paymentStatusData.parse(data))
+  .handler(({ data }) =>
+    getPaymentResultCore({ data, request: getRequest() as Request }),
   )
 
 export const getPricingSummaryFn = createServerFn({ method: 'GET' }).handler(

@@ -512,6 +512,81 @@ export async function getPaymentHistoryCore(request: Request) {
     .limit(25)
 }
 
+export interface PaymentResultSummary {
+  orderId: string
+  planId: string
+  billingPeriod: string
+  provider: string
+  status: string
+  amountIdr: number
+  creditsGranted: number
+  createdAt: Date | null
+  settledAt: Date | null
+  fulfilledAt: Date | null
+  balance: number
+  activePlanId: PlanId
+}
+
+/**
+ * Owner-scoped payment result for the return page. The state is read from the
+ * database and, when still open, re-verified with the provider; browser
+ * redirect parameters are never trusted as proof of payment.
+ */
+export async function getPaymentResultCore(params: {
+  request: Request
+  data: { orderId: string }
+}): Promise<PaymentResultSummary> {
+  const session = await getAuthSession(params.request)
+  enforceRateLimit({
+    key: `payment:result:${session.user.id}`,
+    limit: RATE_LIMIT_PAYMENT_STATUS_PER_MINUTE,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  })
+  const input = paymentStatusInput.parse(params.data)
+  const row = await loadRow(input.orderId)
+  if (!row || row.userId !== session.user.id) {
+    throw new AppError('Payment not found', 404)
+  }
+
+  let current = row
+  if (!isTerminalPaymentStatus(row.status)) {
+    const configured =
+      row.provider === 'mayar'
+        ? isMayarConfigured()
+        : Boolean(env.MIDTRANS_SERVER_KEY)
+    if (configured) {
+      try {
+        current = (await applyProviderStatus(row)).row
+      } catch (error) {
+        logServerFailure('payment.result_failed')
+        if (error instanceof ZonaApiError && error.code === 'ERR-021') {
+          throw error
+        }
+      }
+    }
+  }
+
+  const [account] = await db
+    .select({ credits: users.credits, planId: users.planId })
+    .from(users)
+    .where(eq(users.id, session.user.id))
+  const stored: string = account?.planId ?? ''
+  return {
+    orderId: current.orderId,
+    planId: current.planId,
+    billingPeriod: current.billingPeriod,
+    provider: current.provider,
+    status: current.status,
+    amountIdr: current.amountIdr,
+    creditsGranted: current.creditsGranted,
+    createdAt: current.createdAt,
+    settledAt: current.settledAt,
+    fulfilledAt: current.fulfilledAt,
+    balance: account?.credits ?? 0,
+    activePlanId: isPlanId(stored) ? stored : 'free',
+  }
+}
+
 export async function getPricingSummaryCore(params: {
   request: Request
 }): Promise<{ balance: number; activePlanId: 'free' | PurchasablePlanId }> {

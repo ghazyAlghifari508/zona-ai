@@ -31,6 +31,7 @@ import { Route as AuthSignInRouteImport } from './routes/auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/auth/sign-up'
 import { Route as ChatIndexRouteImport } from './routes/chat/index'
 import { Route as ChatConversationIdRouteImport } from './routes/chat/$conversationId'
+import { Route as PaymentOrderIdRouteImport } from './routes/payment/$orderId'
 import { Route as ApiAttachmentsIndexRouteImport } from './routes/api/attachments/index'
 import { Route as ApiAttachmentsAttachmentIdRouteImport } from './routes/api/attachments/$attachmentId'
 import { Route as ApiAttachmentsReprocessRouteImport } from './routes/api/attachments/reprocess'
@@ -39,6 +40,7 @@ import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
 import { Route as ApiFeedbackAttachmentRouteImport } from './routes/api/feedback/attachment'
 import { Route as ApiFeedbackUploadRouteImport } from './routes/api/feedback/upload'
 import { Route as ApiFilesUploadRouteImport } from './routes/api/files/upload'
+import { Route as ApiPaymentsMayarWebhookRouteImport } from './routes/api/payments/mayar/webhook'
 import { Route as ApiPaymentsMidtransWebhookRouteImport } from './routes/api/payments/midtrans/webhook'
 import { Route as ApiArtifactsArtifactIdVersionsVersionIdRouteImport } from './routes/api/artifacts/$artifactId/versions/$versionId'
 
@@ -152,6 +154,11 @@ const ChatConversationIdRoute = ChatConversationIdRouteImport.update({
   path: '/chat/$conversationId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PaymentOrderIdRoute = PaymentOrderIdRouteImport.update({
+  id: '/payment/$orderId',
+  path: '/payment/$orderId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAttachmentsIndexRoute = ApiAttachmentsIndexRouteImport.update({
   id: '/api/attachments/',
   path: '/api/attachments/',
@@ -193,6 +200,11 @@ const ApiFilesUploadRoute = ApiFilesUploadRouteImport.update({
   path: '/api/files/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPaymentsMayarWebhookRoute = ApiPaymentsMayarWebhookRouteImport.update({
+  id: '/api/payments/mayar/webhook',
+  path: '/api/payments/mayar/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPaymentsMidtransWebhookRoute =
   ApiPaymentsMidtransWebhookRouteImport.update({
     id: '/api/payments/midtrans/webhook',
@@ -227,6 +239,7 @@ export interface FileRoutesByFullPath {
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/payment/$orderId': typeof PaymentOrderIdRoute
   '/admin/': typeof AdminIndexRoute
   '/chat/': typeof ChatIndexRoute
   '/api/attachments/$attachmentId': typeof ApiAttachmentsAttachmentIdRoute
@@ -237,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
+  '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
@@ -260,6 +274,7 @@ export interface FileRoutesByTo {
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/payment/$orderId': typeof PaymentOrderIdRoute
   '/admin': typeof AdminIndexRoute
   '/chat': typeof ChatIndexRoute
   '/api/attachments/$attachmentId': typeof ApiAttachmentsAttachmentIdRoute
@@ -270,6 +285,7 @@ export interface FileRoutesByTo {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments': typeof ApiAttachmentsIndexRoute
+  '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
@@ -295,6 +311,7 @@ export interface FileRoutesById {
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
+  '/payment/$orderId': typeof PaymentOrderIdRoute
   '/admin/': typeof AdminIndexRoute
   '/chat/': typeof ChatIndexRoute
   '/api/attachments/$attachmentId': typeof ApiAttachmentsAttachmentIdRoute
@@ -305,6 +322,7 @@ export interface FileRoutesById {
   '/api/feedback/upload': typeof ApiFeedbackUploadRoute
   '/api/files/upload': typeof ApiFilesUploadRoute
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
+  '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
   '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
@@ -331,6 +349,7 @@ export interface FileRouteTypes {
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
+    | '/payment/$orderId'
     | '/admin/'
     | '/chat/'
     | '/api/attachments/$attachmentId'
@@ -341,6 +360,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments/'
+    | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   fileRoutesByTo: FileRoutesByTo
@@ -364,6 +384,7 @@ export interface FileRouteTypes {
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
+    | '/payment/$orderId'
     | '/admin'
     | '/chat'
     | '/api/attachments/$attachmentId'
@@ -374,6 +395,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments'
+    | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   id:
@@ -398,6 +420,7 @@ export interface FileRouteTypes {
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
+    | '/payment/$orderId'
     | '/admin/'
     | '/chat/'
     | '/api/attachments/$attachmentId'
@@ -408,6 +431,7 @@ export interface FileRouteTypes {
     | '/api/feedback/upload'
     | '/api/files/upload'
     | '/api/attachments/'
+    | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
   fileRoutesById: FileRoutesById
@@ -428,6 +452,7 @@ export interface RootRouteChildren {
   AuthSignInRoute: typeof AuthSignInRoute
   AuthSignUpRoute: typeof AuthSignUpRoute
   ChatConversationIdRoute: typeof ChatConversationIdRoute
+  PaymentOrderIdRoute: typeof PaymentOrderIdRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ApiAttachmentsAttachmentIdRoute: typeof ApiAttachmentsAttachmentIdRoute
   ApiAttachmentsReprocessRoute: typeof ApiAttachmentsReprocessRoute
@@ -437,6 +462,7 @@ export interface RootRouteChildren {
   ApiFeedbackUploadRoute: typeof ApiFeedbackUploadRoute
   ApiFilesUploadRoute: typeof ApiFilesUploadRoute
   ApiAttachmentsIndexRoute: typeof ApiAttachmentsIndexRoute
+  ApiPaymentsMayarWebhookRoute: typeof ApiPaymentsMayarWebhookRoute
   ApiPaymentsMidtransWebhookRoute: typeof ApiPaymentsMidtransWebhookRoute
   ApiArtifactsArtifactIdVersionsVersionIdRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
 }
@@ -597,6 +623,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatConversationIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/payment/$orderId': {
+      id: '/payment/$orderId'
+      path: '/payment/$orderId'
+      fullPath: '/payment/$orderId'
+      preLoaderRoute: typeof PaymentOrderIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/attachments/': {
       id: '/api/attachments/'
       path: '/api/attachments'
@@ -653,6 +686,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFilesUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/payments/mayar/webhook': {
+      id: '/api/payments/mayar/webhook'
+      path: '/api/payments/mayar/webhook'
+      fullPath: '/api/payments/mayar/webhook'
+      preLoaderRoute: typeof ApiPaymentsMayarWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/payments/midtrans/webhook': {
       id: '/api/payments/midtrans/webhook'
       path: '/api/payments/midtrans/webhook'
@@ -706,6 +746,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthSignInRoute: AuthSignInRoute,
   AuthSignUpRoute: AuthSignUpRoute,
   ChatConversationIdRoute: ChatConversationIdRoute,
+  PaymentOrderIdRoute: PaymentOrderIdRoute,
   ChatIndexRoute: ChatIndexRoute,
   ApiAttachmentsAttachmentIdRoute: ApiAttachmentsAttachmentIdRoute,
   ApiAttachmentsReprocessRoute: ApiAttachmentsReprocessRoute,
@@ -715,6 +756,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFeedbackUploadRoute: ApiFeedbackUploadRoute,
   ApiFilesUploadRoute: ApiFilesUploadRoute,
   ApiAttachmentsIndexRoute: ApiAttachmentsIndexRoute,
+  ApiPaymentsMayarWebhookRoute: ApiPaymentsMayarWebhookRoute,
   ApiPaymentsMidtransWebhookRoute: ApiPaymentsMidtransWebhookRoute,
   ApiArtifactsArtifactIdVersionsVersionIdRoute:
     ApiArtifactsArtifactIdVersionsVersionIdRoute,

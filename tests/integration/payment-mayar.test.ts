@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  userId: 'mayar-user-a',
   createMayarCheckout: vi.fn(),
   getMayarTransaction: vi.fn(),
   getMayarPaymentRequest: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('../../src/lib/mayar/client', () => ({
 vi.mock('../../src/lib/auth/session', () => ({
   getAuthSession: vi.fn(async () => ({
     user: {
-      id: 'mayar-user-a',
+      id: mocks.userId,
       email: 'mayar-a@test.com',
       name: 'Mayar A',
     },
@@ -31,11 +32,15 @@ import { creditTransactions, payments, users } from '../../src/lib/db/schema'
 import { env } from '../../src/lib/env.server'
 import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
 import { ZonaApiError } from '../../src/lib/utils/errors'
+import { mayarWebhook } from '../../src/routes/api/payments/mayar/webhook'
 import {
   handleMayarWebhook,
   verifyMayarPayment,
 } from '../../src/server/core/payment-mayar'
-import { createPaymentCore } from '../../src/server/core/payments'
+import {
+  createPaymentCore,
+  getPaymentResultCore,
+} from '../../src/server/core/payments'
 
 const USER_A = 'mayar-user-a'
 const ORDER_1 = 'zona-pro-mayar-1'
@@ -162,7 +167,18 @@ function webhookPayload(
 const SIGNAL = new AbortController().signal
 const REQUEST = new Request('http://localhost:3000/pricing')
 
+async function withMayarKey<T>(run: () => Promise<T>): Promise<T> {
+  const previous = env.MAYAR_API_KEY
+  env.MAYAR_API_KEY = 'mayar-test-key'
+  try {
+    return await run()
+  } finally {
+    env.MAYAR_API_KEY = previous
+  }
+}
+
 beforeEach(async () => {
+  mocks.userId = USER_A
   mocks.createMayarCheckout.mockReset()
   mocks.getMayarTransaction.mockReset()
   mocks.getMayarPaymentRequest.mockReset()
@@ -484,5 +500,131 @@ describe('Mayar checkout creation', () => {
       }),
     ).rejects.toMatchObject({ status: 400 })
     expect(mocks.createMayarCheckout).not.toHaveBeenCalled()
+  })
+})
+
+describe('Mayar webhook endpoint', () => {
+  function post(body: string) {
+    return mayarWebhook(
+      new Request('http://localhost/api/payments/mayar/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      }),
+    )
+  }
+
+  it('answers 200 for an ignored event', async () => {
+    const response = await post(
+      JSON.stringify(webhookPayload({}, 'payment.reminder')),
+    )
+    expect(response.status).toBe(200)
+  })
+
+  it('answers 400 for a malformed payload', async () => {
+    expect((await post('{')).status).toBe(400)
+    expect((await post(JSON.stringify({ data: {} }))).status).toBe(400)
+  })
+
+  it('answers 200 after settling a known transaction', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const response = await post(JSON.stringify(webhookPayload()))
+    expect(response.status).toBe(200)
+    expect(await balance()).toBe(2100)
+  })
+
+  it('answers 400 when provider data contradicts the row', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction({ amount: 1 }))
+    const response = await post(JSON.stringify(webhookPayload()))
+    expect(response.status).toBe(400)
+    expect(await balance()).toBe(100)
+  })
+
+  it('answers 503 so Mayar retries when the provider is unavailable', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockRejectedValue(
+      new ZonaApiError(
+        'ERR-020: Payment service is temporarily unavailable. (down)',
+        'ERR-020',
+        502,
+        true,
+      ),
+    )
+    const response = await post(JSON.stringify(webhookPayload()))
+    expect(response.status).toBe(503)
+  })
+})
+
+describe('getPaymentResultCore', () => {
+  it('returns the owner payment with the live balance and package', async () => {
+    await insertMayarRow(ORDER_1, { status: 'paid' })
+    const result = await getPaymentResultCore({
+      request: REQUEST,
+      data: { orderId: ORDER_1 },
+    })
+    expect(result).toMatchObject({
+      orderId: ORDER_1,
+      status: 'paid',
+      planId: 'pro',
+      amountIdr: 49000,
+      creditsGranted: 2000,
+      balance: 100,
+      activePlanId: 'free',
+    })
+  })
+
+  it('settles a pending Mayar payment through the authenticated API', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const result = await withMayarKey(() =>
+      getPaymentResultCore({
+        request: REQUEST,
+        data: { orderId: ORDER_1 },
+      }),
+    )
+    expect(result).toMatchObject({
+      status: 'paid',
+      balance: 2100,
+      activePlanId: 'pro',
+    })
+  })
+
+  it('keeps the pending state when the provider is unavailable', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockRejectedValue(
+      new ZonaApiError(
+        'ERR-020: Payment service is temporarily unavailable. (down)',
+        'ERR-020',
+        502,
+        true,
+      ),
+    )
+    const result = await withMayarKey(() =>
+      getPaymentResultCore({
+        request: REQUEST,
+        data: { orderId: ORDER_1 },
+      }),
+    )
+    expect(result.status).toBe('pending')
+    expect(mocks.getMayarTransaction).toHaveBeenCalled()
+  })
+
+  it('never exposes another account payment', async () => {
+    await insertMayarRow(ORDER_1, { status: 'paid' })
+    mocks.userId = 'mayar-user-b'
+    try {
+      const failure = await getPaymentResultCore({
+        request: REQUEST,
+        data: { orderId: ORDER_1 },
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      )
+      expect(failure).toMatchObject({ status: 404 })
+    } finally {
+      mocks.userId = USER_A
+    }
   })
 })
