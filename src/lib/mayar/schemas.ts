@@ -52,22 +52,14 @@ export type MayarPaymentRequest = z.infer<
 >['data']
 
 /**
- * Documented webhook shape for `payment.received`. Mayar sends no signature,
- * so this payload is only a trigger; benefits are granted after an
- * authenticated API verification.
+ * Documented webhook envelope. The exact `data` fields vary per event and the
+ * official table documents `data.id` as the webhook id (the history examples
+ * show a transaction id), so `data` stays untrusted and tolerant: it is only
+ * used to locate a stored payment, never to grant anything.
  */
 export const mayarWebhookSchema = z.object({
   event: z.string().min(1).max(64),
-  data: z.object({
-    id: z.string().max(64).optional(),
-    transactionId: z.string().max(64).optional(),
-    status: z.string().max(32).optional(),
-    transactionStatus: z.string().max(32).optional(),
-    amount: z.number().optional(),
-    productId: z.string().max(64).optional(),
-    productType: z.string().max(64).optional(),
-    paymentMethod: z.string().max(64).nullish(),
-  }),
+  data: z.record(z.string(), z.unknown()),
 })
 
 export type MayarWebhookPayload = z.infer<typeof mayarWebhookSchema>

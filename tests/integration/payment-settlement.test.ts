@@ -145,4 +145,29 @@ describe('settlePaymentIfPending', () => {
     expect(row?.settledAt?.toISOString()).toBe('2026-12-21T10:00:00.000Z')
     expect(row?.fulfilledAt?.getTime()).toBeGreaterThanOrEqual(before.getTime())
   })
+
+  it('grants exactly once under concurrent settlement', async () => {
+    await insertPendingPayment('zona-pro-settle-concurrent', 2000, 'pending')
+    const results = await Promise.all([
+      settlePaymentIfPending({
+        orderId: 'zona-pro-settle-concurrent',
+        settledAt: new Date(),
+      }),
+      settlePaymentIfPending({
+        orderId: 'zona-pro-settle-concurrent',
+        settledAt: new Date(),
+      }),
+      settlePaymentIfPending({
+        orderId: 'zona-pro-settle-concurrent',
+        settledAt: new Date(),
+      }),
+    ])
+    expect(results.filter((result) => result !== null)).toHaveLength(1)
+    expect(await getBalance(USER_ID)).toBe(2100)
+    const txs = await db
+      .select()
+      .from(creditTransactions)
+      .where(eq(creditTransactions.userId, USER_ID))
+    expect(txs).toHaveLength(1)
+  })
 })

@@ -25,13 +25,21 @@ interface MayarRequestOptions {
   signal?: AbortSignal
 }
 
-function throwMayarError(details: string, retryable = true): never {
-  throw new ZonaApiError(
+function throwMayarError(
+  details: string,
+  retryable = true,
+  retryAfterSeconds?: number,
+): never {
+  const error = new ZonaApiError(
     `ERR-020: Payment service is temporarily unavailable. Please try again. (${details})`,
     'ERR-020',
     502,
     retryable,
   )
+  if (retryAfterSeconds !== undefined) {
+    error.retryAfterSeconds = retryAfterSeconds
+  }
+  throw error
 }
 
 function parseEnvelope(payload: unknown): void {
@@ -83,9 +91,15 @@ async function mayarRequest(
         continue
       }
       if (!response.ok) {
+        const retryAfter = Number(response.headers.get('retry-after'))
         throwMayarError(
           `Mayar returned ${response.status}`,
           response.status >= 500 || response.status === 429,
+          response.status === 429 &&
+            Number.isFinite(retryAfter) &&
+            retryAfter > 0
+            ? retryAfter
+            : undefined,
         )
       }
       return await readJson(response)

@@ -4,7 +4,7 @@
  * benefits are granted after an authenticated API verification.
  * NEVER import from client code.
  */
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, or } from 'drizzle-orm'
 import { db } from '../../lib/db/index'
 import { payments } from '../../lib/db/schema'
 import {
@@ -104,6 +104,9 @@ export async function verifyMayarPayment(
       await markTerminal(row.orderId, 'expired')
       return { row: (await loadRow(row.orderId)) ?? row, settlement: null }
     }
+    // One provider read per verification: the payment request is only needed
+    // when no transaction identity is stored (shared 50 req/min API quota).
+    return { row: (await loadRow(row.orderId)) ?? row, settlement: null }
   }
 
   if (row.providerPaymentId) {
@@ -114,7 +117,7 @@ export async function verifyMayarPayment(
     if (request.id !== row.providerPaymentId) throwZonaError('ERR-021')
     if (request.amount !== row.amountIdr) throwZonaError('ERR-021')
     const mapped = mapMayarPaymentRequestStatus(request.status)
-    if (mapped === 'paid' && !row.providerTransactionId) {
+    if (mapped === 'paid') {
       const settlement = await settlePaymentIfPending({
         orderId: row.orderId,
         providerEventId: options.providerEventId,
@@ -139,6 +142,9 @@ export type MayarWebhookResult =
 /**
  * Handles a Mayar notification. The payload is untrusted: it only locates the
  * stored payment, and verifyMayarPayment decides whether anything is granted.
+ * The identity field is not formally documented (the field table lists
+ * `data.id` as the webhook id while delivery examples show a transaction id),
+ * so both values are tried against the stored transaction and payment ids.
  */
 export async function handleMayarWebhook(
   payload: unknown,
@@ -149,34 +155,41 @@ export async function handleMayarWebhook(
   if (parsed.data.event !== 'payment.received') return 'ignored'
 
   const data = parsed.data.data
-  const transactionId = data.transactionId ?? data.id
-  if (!transactionId) return 'ignored'
+  const candidates = [data.transactionId, data.id].filter(
+    (value): value is string =>
+      typeof value === 'string' && value.length > 0 && value.length <= 64,
+  )
 
-  const rows = await db
-    .select()
-    .from(payments)
-    .where(
-      and(
-        eq(payments.provider, 'mayar'),
-        eq(payments.providerTransactionId, transactionId),
-      ),
-    )
-  const row = rows[0]
-  if (!row || isTerminalPaymentStatus(row.status)) return 'ignored'
+  for (const candidate of candidates) {
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.provider, 'mayar'),
+          or(
+            eq(payments.providerTransactionId, candidate),
+            eq(payments.providerPaymentId, candidate),
+          ),
+        ),
+      )
+      .limit(1)
+    const row = rows[0]
+    if (!row) continue
+    if (isTerminalPaymentStatus(row.status)) return 'ignored'
 
-  try {
-    const result = await verifyMayarPayment(row, {
-      signal,
-      providerEventId:
-        data.id && data.id !== transactionId ? data.id : undefined,
-    })
-    return result.settlement ? 'settled' : 'ignored'
-  } catch (error) {
-    if (error instanceof ZonaApiError && error.code === 'ERR-021') {
-      logServerFailure('payment.mayar_verification_mismatch', row.orderId)
-      return 'invalid'
+    try {
+      const result = await verifyMayarPayment(row, { signal })
+      return result.settlement ? 'settled' : 'ignored'
+    } catch (error) {
+      if (error instanceof ZonaApiError && error.code === 'ERR-021') {
+        logServerFailure('payment.mayar_verification_mismatch', row.orderId)
+        return 'invalid'
+      }
+      logServerFailure('payment.mayar_webhook_failed')
+      return 'unavailable'
     }
-    logServerFailure('payment.mayar_webhook_failed')
-    return 'unavailable'
   }
+
+  return 'ignored'
 }

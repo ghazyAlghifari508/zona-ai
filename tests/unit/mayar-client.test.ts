@@ -107,9 +107,9 @@ describe('Mayar base URL', () => {
   })
 
   it('honors an explicit override without a trailing slash', () => {
-    expect(getMayarBaseUrl('sandbox', 'https://proxy.example.test/hl/v2/')).toBe(
-      'https://proxy.example.test/hl/v2',
-    )
+    expect(
+      getMayarBaseUrl('sandbox', 'https://proxy.example.test/hl/v2/'),
+    ).toBe('https://proxy.example.test/hl/v2')
   })
 })
 
@@ -265,6 +265,26 @@ describe('getMayarTransaction', () => {
 
     await expectErr020(getMayarTransaction('tx-1'))
 
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes Retry-After on a 429 without retrying', async () => {
+    const fetchFn = fetchMock(
+      () =>
+        new Response(JSON.stringify({ statusCode: 429 }), {
+          status: 429,
+          headers: { 'Retry-After': '30' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchFn)
+
+    const failure = await getMayarTransaction('tx-1').then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+    expect(failure).toBeInstanceOf(ZonaApiError)
+    expect(failure).toMatchObject({ code: 'ERR-020', retryAfterSeconds: 30 })
     expect(fetchFn).toHaveBeenCalledTimes(1)
   })
 

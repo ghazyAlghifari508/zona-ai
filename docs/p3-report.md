@@ -39,7 +39,9 @@ Verified contracts:
 - `GET /transactions/{id}` → `data.status` (`created | unpaid | paid | expired`),
   `amount`, `extraData`, `paymentMethod`, timestamps.
 - Webhook: plain `POST application/json`, events include `payment.received`,
-  payload carries `data.transactionId`; no signature documented.
+  payload carries `data.transactionId` in delivery examples (the field table
+  documents `data.id` as the webhook id, so the handler tolerates both); no
+  signature documented.
 - Rate limit 50 requests/minute per API key, `429` + `Retry-After`.
 
 ## C. Environment configuration
@@ -121,16 +123,23 @@ Validation:
 - `bun run build`: production build succeeds.
 - Production server started with the local env and Mayar disabled:
   `GET /healthz` → `{"status":"ok"}`.
-- New focused suites: `mayar-client` 25, `payment-mayar` 28,
-  `admin-payments` 4, plus extended `env`, `payments-schema`,
-  `payment-settlement` and `payments-core` (history fixture).
-- Full suite: 1595 tests, 1514 passed, 72 skipped, 9 failed at that run.
-  Two were the security audit flagging the new provider primitives; that was
-  fixed by registering them in the audit's documented exemption set
-  (`security.test.ts` now passes). The remaining 7 are pre-existing and
-  unrelated: `payments-core` 3 (need `PAYMENTS_ENABLED=true` and provider
-  keys), `auth-pages` 2 (copy), `extract` 1, `p3-cutover` 1
-  (model-catalog test, fails in isolation on the untouched code path).
+- New focused suites after the review fix pass: `mayar-client` 26,
+  `payment-mayar` 34, `payment-settlement` 6, `admin-payments` 4, `env` 36,
+  plus extended `payments-schema` and `payments-core` (history fixture).
+- Review fix pass: tolerant webhook parsing with dual identity lookup (the
+  documented payload's boolean `data.status` no longer rejects the event), one
+  provider read per verification to stay inside Mayar's shared 50 req/min
+  quota, `Retry-After` surfaced on 429, empty Mayar env values treated as
+  absent, and regression guards for concurrent settlement and non-HTTPS
+  checkout links.
+- Full suite: unstable on this shared machine under load (runs showed 9 to 19
+  failures). Every failure outside the known baseline was a 5000/30000 ms
+  timeout in untouched domains (artifact, compare, files, admin views,
+  composer) that passed in earlier runs; the only assertion failure was a
+  cascade inside a file whose earlier tests had timed out. Baseline failures
+  are unchanged: `payments-core` 3 (need `PAYMENTS_ENABLED=true` and provider
+  keys), `auth-pages` 2 (copy), `extract` 1, `p3-cutover` 1 (model-catalog
+  test, fails in isolation on the untouched code path).
 
 Atomic commits (oldest first):
 
@@ -143,7 +152,8 @@ Atomic commits (oldest first):
 - `ecffe2d` feat(admin): expose payment history and provider status
 - `dc55811` feat(pricing): surface checkout errors from the payment provider
 - `c9ca9b2` test(security): exempt provider payment primitives from request-boundary audit
-- The commit carrying this report and `docs/mayar-integration.md`.
+- `fe02698` docs: add P3 Mayar integration report and owner setup guide
+- `c4cb6a5` fix(payments): harden Mayar webhook parsing and provider quota handling (also carries the final report edits)
 
 ## F. P4 handoff
 

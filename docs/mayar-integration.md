@@ -28,8 +28,9 @@ GET  /hl/v2/transactions/{id} transaction status (created | unpaid | paid | expi
 
 The invoice endpoint (`POST /hl/v2/invoices/create`) is not used because it
 requires the customer's mobile number, which ZonaLLM does not collect. The
-payment request accepts `redirectUrl` and `extraData` and only requires
-`amount`.
+payment request accepts `redirectUrl` and `extraData`; the migration guide
+calls `amount` its only required field, and ZonaLLM also sends `name` as the
+payment title.
 
 Flow:
 
@@ -71,7 +72,11 @@ Flow:
 Mayar documents **no webhook signature or HMAC**. There is therefore no
 `MAYAR_WEBHOOK_SECRET`: authenticity comes from verifying the payment with the
 authenticated API before granting benefits. The payload only locates the stored
-payment through `data.transactionId`.
+payment; its identity fields are parsed tolerantly (`data.transactionId` and
+`data.id` are both tried against the stored provider transaction and payment
+request ids) because the official field table documents `data.id` as the
+webhook id while delivery examples show a transaction id. This identity
+assumption must be confirmed during P4 sandbox verification.
 
 ## Environment variables
 
@@ -183,8 +188,10 @@ through the normal release process (not automatically).
 
 - Mayar exposes no signed webhook; this integration compensates with API
   verification, as required.
-- The webhook payload has no ZonaLLM order id; matching uses the transaction id
-  stored when the checkout was created.
+- The webhook identity field is not formally documented (the field table says
+  `data.id` is the webhook id; delivery examples show a transaction id). The
+  handler tries both against stored transaction and payment request ids; real
+  delivery must be confirmed in P4.
 - Mayar payloads carry no currency field. IDR is implied by the merchant
   account; the integration enforces exact amount equality.
 - `POST /hl/v2/payments/simulate` is documented as sandbox-only in the

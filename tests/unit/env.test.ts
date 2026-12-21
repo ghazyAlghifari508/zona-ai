@@ -334,6 +334,23 @@ describe('Mayar environment', () => {
     ).toBe(true)
   })
 
+  it('treats empty Mayar values as absent', () => {
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_API_KEY: '',
+        MAYAR_API_BASE_URL: '',
+      }).success,
+    ).toBe(true)
+    expect(
+      envSchema.safeParse({
+        ...validEnv,
+        MAYAR_ENABLED: 'true',
+        MAYAR_API_KEY: '',
+      }).success,
+    ).toBe(false)
+  })
+
   it('allows payments to be enabled with only Mayar configured', () => {
     const {
       MIDTRANS_SERVER_KEY: _serverKey,

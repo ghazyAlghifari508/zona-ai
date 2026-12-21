@@ -56,8 +56,16 @@ export const envSchema = z
     PAYMENTS_ENABLED: z.enum(['true', 'false']).default('false'),
     MAYAR_ENABLED: z.enum(['true', 'false']).default('false'),
     MAYAR_ENVIRONMENT: z.enum(['sandbox', 'production']).default('sandbox'),
-    MAYAR_API_KEY: z.string().trim().min(1).optional(),
-    MAYAR_API_BASE_URL: z.string().url().optional(),
+    MAYAR_API_KEY: z.preprocess(
+      (value) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().trim().min(1).optional(),
+    ),
+    MAYAR_API_BASE_URL: z.preprocess(
+      (value) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      z.string().url().optional(),
+    ),
     MIDTRANS_SERVER_KEY: z.string().trim().min(1).optional(),
     MIDTRANS_CLIENT_KEY: z.string().trim().min(1).optional(),
     MIDTRANS_SIGNATURE_SECRET_KEY: z.string().trim().min(1).optional(),

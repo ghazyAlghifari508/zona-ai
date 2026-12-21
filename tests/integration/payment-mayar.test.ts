@@ -288,7 +288,7 @@ describe('verifyMayarPayment', () => {
   })
 
   it('marks a closed payment request as cancelled', async () => {
-    await insertMayarRow(ORDER_1)
+    await insertMayarRow(ORDER_1, { transactionId: null })
     mocks.getMayarTransaction.mockResolvedValue(
       transaction({ status: 'created' }),
     )
@@ -625,6 +625,129 @@ describe('getPaymentResultCore', () => {
       expect(failure).toMatchObject({ status: 404 })
     } finally {
       mocks.userId = USER_A
+    }
+  })
+})
+
+describe('Mayar webhook payload tolerance', () => {
+  function post(body: string) {
+    return mayarWebhook(
+      new Request('http://localhost/api/payments/mayar/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      }),
+    )
+  }
+
+  it('accepts the documented payload where data.status is a boolean', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const response = await post(
+      JSON.stringify({
+        event: 'payment.received',
+        data: {
+          id: TX_1,
+          status: true,
+          transactionStatus: 'paid',
+          amount: 49000,
+        },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(await balance()).toBe(2100)
+  })
+
+  it('resolves a stored payment request id from the payload id', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(transaction())
+    const response = await post(
+      JSON.stringify({
+        event: 'payment.received',
+        data: { id: PR_1, status: 'SUCCESS' },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(await balance()).toBe(2100)
+  })
+
+  it('ignores a membership event with an unrelated payload shape', async () => {
+    const response = await post(
+      JSON.stringify({
+        event: 'membership.memberExpired',
+        data: { memberId: 'MBR8X2QK', customerEmail: 'x@example.test' },
+      }),
+    )
+    expect(response.status).toBe(200)
+    expect(mocks.getMayarTransaction).not.toHaveBeenCalled()
+  })
+})
+
+describe('Mayar verification call budget', () => {
+  it('reads only the transaction when a transaction id exists', async () => {
+    await insertMayarRow(ORDER_1)
+    mocks.getMayarTransaction.mockResolvedValue(
+      transaction({ status: 'created' }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    await verifyMayarPayment(row)
+
+    expect(mocks.getMayarTransaction).toHaveBeenCalledTimes(1)
+    expect(mocks.getMayarPaymentRequest).not.toHaveBeenCalled()
+  })
+
+  it('settles from the payment request when no transaction id is stored', async () => {
+    await insertMayarRow(ORDER_1, { transactionId: null })
+    mocks.getMayarPaymentRequest.mockResolvedValue(
+      paymentRequest({ status: 'paid' }),
+    )
+    const row = await requireRow(ORDER_1)
+
+    const result = await verifyMayarPayment(row)
+
+    expect(result.settlement).toEqual({
+      creditsGranted: 2000,
+      balanceAfter: 2100,
+    })
+    expect(await balance()).toBe(2100)
+    expect(await plan()).toBe('pro')
+  })
+})
+
+describe('Mayar checkout link safety', () => {
+  it('rejects a non-HTTPS checkout link and fails the transaction', async () => {
+    const previous = {
+      payments: env.PAYMENTS_ENABLED,
+      mayar: env.MAYAR_ENABLED,
+      key: env.MAYAR_API_KEY,
+    }
+    env.PAYMENTS_ENABLED = 'true'
+    env.MAYAR_ENABLED = 'true'
+    env.MAYAR_API_KEY = 'mayar-test-key'
+    try {
+      mocks.createMayarCheckout.mockResolvedValue({
+        id: PR_1,
+        transactionId: TX_1,
+        link: 'http://store.myr.id/pl/abc',
+      })
+      await expect(
+        createPaymentCore({
+          request: REQUEST,
+          data: { planId: 'pro', billingPeriod: 'monthly' },
+        }),
+      ).rejects.toMatchObject({ status: 503 })
+      const rows = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.userId, USER_A))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.status).toBe('failed')
+      expect(rows[0]?.checkoutUrl).toBeNull()
+    } finally {
+      env.PAYMENTS_ENABLED = previous.payments
+      env.MAYAR_ENABLED = previous.mayar
+      env.MAYAR_API_KEY = previous.key
     }
   })
 })
