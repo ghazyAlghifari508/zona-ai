@@ -169,6 +169,13 @@
       "when": 1797870927256,
       "tag": "0023_mayar_payment_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797882476621,
+      "tag": "0024_enable_nemotron_models",
+      "breakpoints": true
     }
   ]
 }
