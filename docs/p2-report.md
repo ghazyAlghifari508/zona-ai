@@ -162,6 +162,10 @@ entitlement. Applied to the local development database with
   no-downgrade, premium classification/showcase filtering, free denial before
   inference with no credit consumption (single chat and Compare), settlement
   granting and never downgrading Ultra.
+- Auto routing: `auto-policy` 9/9 and `router` 6/6, including that a premium
+  candidate is only eligible when premium access is explicitly true (the
+  default is closed, so internal helpers such as title generation stay
+  non-premium).
 
 ## 11. Modified files and atomic commits
 
@@ -199,6 +203,10 @@ Commits:
   - `src/routes/chat/$conversationId.tsx`
 - `898cc0f` test(entitlement): cover premium denial in chat and compare
   - `tests/integration/chat.test.ts`, `tests/integration/security.test.ts`
+- `5465465` fix(auto): fail closed on premium routes without package access
+  - `src/lib/models/auto-policy.ts`, `src/server/core/model-catalog.ts`,
+    `tests/unit/auto-policy.test.ts`, `tests/unit/router.test.ts`,
+    `tests/integration/chat.test.ts`
 - The commit carrying this report: `docs/p2-report.md`.
 
 ## 12. Remaining limitations and owner-side manual verification
@@ -212,9 +220,8 @@ Commits:
   unrelated to P2.
 - The internal `billing_period` values remain `monthly`/`yearly` for stored
   payment compatibility; they are presented only as credit packs.
-- Automatic conversation titling may still use a premium model for a Free
-  account: it is an internal, non-billable helper that does not consume user
-  credits. Say if it should also be restricted.
+- Automatic conversation titling is an internal, non-billable helper; it now
+  also resolves only non-premium routes (premium access must be explicit).
 - Admin credit adjustments do not change the package; package changes only come
   from verified payment settlement (and an explicit admin action if added in P3).
 
@@ -244,3 +251,5 @@ Canonical identifiers and values:
   settlement, grant credits and entitlement in one transaction, keep the
   settlement idempotent (the payment row transition is the lock), and never
   expose an entitlement mutation to the client.
+
+Final decision: **PASS**. P3 is not started.
