@@ -26,6 +26,7 @@ import { Route as AdminAuditLogRouteImport } from './routes/admin/audit-log'
 import { Route as AdminCreditsRouteImport } from './routes/admin/credits'
 import { Route as AdminFeedbackRouteImport } from './routes/admin/feedback'
 import { Route as AdminModelsRouteImport } from './routes/admin/models'
+import { Route as AdminPaymentsRouteImport } from './routes/admin/payments'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as AuthSignInRouteImport } from './routes/auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/auth/sign-up'
@@ -127,6 +128,11 @@ const AdminFeedbackRoute = AdminFeedbackRouteImport.update({
 const AdminModelsRoute = AdminModelsRouteImport.update({
   id: '/models',
   path: '/models',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPaymentsRoute = AdminPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminUsersRoute = AdminUsersRouteImport.update({
@@ -235,6 +241,7 @@ export interface FileRoutesByFullPath {
   '/admin/credits': typeof AdminCreditsRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/models': typeof AdminModelsRoute
+  '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
@@ -270,6 +277,7 @@ export interface FileRoutesByTo {
   '/admin/credits': typeof AdminCreditsRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/models': typeof AdminModelsRoute
+  '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
@@ -307,6 +315,7 @@ export interface FileRoutesById {
   '/admin/credits': typeof AdminCreditsRoute
   '/admin/feedback': typeof AdminFeedbackRoute
   '/admin/models': typeof AdminModelsRoute
+  '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
@@ -345,6 +354,7 @@ export interface FileRouteTypes {
     | '/admin/credits'
     | '/admin/feedback'
     | '/admin/models'
+    | '/admin/payments'
     | '/admin/users'
     | '/auth/sign-in'
     | '/auth/sign-up'
@@ -380,6 +390,7 @@ export interface FileRouteTypes {
     | '/admin/credits'
     | '/admin/feedback'
     | '/admin/models'
+    | '/admin/payments'
     | '/admin/users'
     | '/auth/sign-in'
     | '/auth/sign-up'
@@ -416,6 +427,7 @@ export interface FileRouteTypes {
     | '/admin/credits'
     | '/admin/feedback'
     | '/admin/models'
+    | '/admin/payments'
     | '/admin/users'
     | '/auth/sign-in'
     | '/auth/sign-up'
@@ -588,6 +600,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminModelsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/payments': {
+      id: '/admin/payments'
+      path: '/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof AdminPaymentsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/users': {
       id: '/admin/users'
       path: '/users'
@@ -715,6 +734,7 @@ interface AdminRouteChildren {
   AdminCreditsRoute: typeof AdminCreditsRoute
   AdminFeedbackRoute: typeof AdminFeedbackRoute
   AdminModelsRoute: typeof AdminModelsRoute
+  AdminPaymentsRoute: typeof AdminPaymentsRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminIndexRoute: typeof AdminIndexRoute
 }
@@ -724,6 +744,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminCreditsRoute: AdminCreditsRoute,
   AdminFeedbackRoute: AdminFeedbackRoute,
   AdminModelsRoute: AdminModelsRoute,
+  AdminPaymentsRoute: AdminPaymentsRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminIndexRoute: AdminIndexRoute,
 }

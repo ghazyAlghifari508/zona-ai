@@ -4,6 +4,7 @@ import {
   Coins01Icon,
   CpuIcon,
   DashboardSquare01Icon,
+  Invoice01Icon,
   Message01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
@@ -59,6 +60,12 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
     to: '/admin/credits',
     icon: Coins01Icon,
     testId: 'admin-nav-credits',
+  },
+  {
+    name: 'Pembayaran',
+    to: '/admin/payments',
+    icon: Invoice01Icon,
+    testId: 'admin-nav-payments',
   },
   {
     name: 'Log Aktivitas',

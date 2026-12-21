@@ -3,7 +3,14 @@ import { useEffect } from 'react'
 import { MarketingLayout } from '@/components/layout/MarketingLayout'
 import { PricingSection } from '@/components/pricing/PricingSection'
 import { authClient } from '@/lib/auth/auth-client'
-import { formatPrice } from '@/lib/pricing/plans'
+import {
+  CREDIT_PACKAGE_LABELS,
+  creditPackageOf,
+  formatPrice,
+  getPlanById,
+  isBillingPeriod,
+  isPlanId,
+} from '@/lib/pricing/plans'
 import { getModelCatalog } from '@/server/functions/models'
 import {
   getCheckoutDetailsFn,
@@ -72,8 +79,20 @@ function PricingPage() {
                 className="flex flex-wrap items-center justify-between gap-2 py-3 text-[13px] text-graphite"
               >
                 <span>
-                  {payment.planId.toUpperCase()} ·{' '}
-                  {formatPrice(payment.amountIdr)} ·{' '}
+                  {isPlanId(payment.planId)
+                    ? getPlanById(payment.planId).name
+                    : payment.planId.toUpperCase()}{' '}
+                  ·{' '}
+                  {
+                    CREDIT_PACKAGE_LABELS[
+                      creditPackageOf(
+                        isBillingPeriod(payment.billingPeriod)
+                          ? payment.billingPeriod
+                          : 'monthly',
+                      )
+                    ]
+                  }{' '}
+                  · {formatPrice(payment.amountIdr)} ·{' '}
                   {payment.creditsGranted.toLocaleString('id-ID')} kredit
                 </span>
                 <span>

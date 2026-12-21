@@ -501,6 +501,8 @@ export async function getPaymentHistoryCore(request: Request) {
     .select({
       orderId: payments.orderId,
       planId: payments.planId,
+      billingPeriod: payments.billingPeriod,
+      provider: payments.provider,
       status: payments.status,
       amountIdr: payments.amountIdr,
       creditsGranted: payments.creditsGranted,
