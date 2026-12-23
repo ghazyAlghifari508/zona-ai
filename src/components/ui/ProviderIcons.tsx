@@ -356,7 +356,7 @@ export function ProviderIcon({
         viewBox="0 407.8 278.6 184.4"
         width={size}
         height={size}
-        fill="currentColor"
+        fill="#76B900"
         aria-hidden="true"
       >
         <title>NVIDIA</title>
