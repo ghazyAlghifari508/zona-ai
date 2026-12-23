@@ -250,6 +250,13 @@ shows the disabled-purchase notice.
 - Not verified after deployment: the backup archive contents, existing
   account balances, and actual Nemotron inference (needs a signed-in browser
   test and the NVIDIA provider in the production 9Router).
+- Second deployment the same day: digest
+  `sha256:ea09656b2137b5c28951cdeb3c29db97b31526d048b5e457ccf19d53a8b22071`
+  (commit `8d57098`: shortened Nemotron display names via `0025`, official
+  NVIDIA green logo). Rollback target: the `a70da21` digest above. Verified
+  live: `/healthz` and `/readyz` 200, `/pricing` shows "Nemotron 3 Nano Omni"
+  as visible text (the long name remains only as a search alias) and the
+  `#76B900` fill in the rendered HTML.
 
 ## 12. Production payment readiness
 

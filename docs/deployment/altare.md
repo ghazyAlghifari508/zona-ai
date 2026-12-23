@@ -23,14 +23,14 @@ internet
 
 ## Image dan pengaturan Altare
 
-Gunakan reference **Image** di bawah. Rilis D4 terbit dengan tag `sha-09380cded55f8135b5ae6ed8fb84d2405e0c748f` dan ukuran image terukur **308.509.140 byte** (294,2 MiB). Deployment 2026-12-22 memakai digest `sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416` (commit `a70da21`, image 362.334.833 byte); digest sebelumnya untuk rollback: `sha256:ba318a36f88af52cfe45a0e164d7aa07c0b289f806e0e7d5d84942120e32a514`. GitHub Actions menguji start, migrasi, restart, redeploy, recovery, dan proxy sebelum publikasi. [Hasil CI rilis D4](https://github.com/ghazyAlghifari508/zona-ai/actions/runs/49280246992), [GHCR ZonaLLM](https://github.com/ghazyAlghifari508/zona-ai/pkgs/container/zona-ai)
+Gunakan reference **Image** di bawah. Rilis D4 terbit dengan tag `sha-09380cded55f8135b5ae6ed8fb84d2405e0c748f` dan ukuran image terukur **308.509.140 byte** (294,2 MiB). Deployment 2026-12-22 memakai digest `sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416` (commit `a70da21`), lalu digest `sha256:ea09656b2137b5c28951cdeb3c29db97b31526d048b5e457ccf19d53a8b22071` (commit `8d57098`, image 362.334.833 byte); digest sebelumnya untuk rollback: `sha256:0dfc422d...` lalu `sha256:ba318a36f88af52cfe45a0e164d7aa07c0b289f806e0e7d5d84942120e32a514`. GitHub Actions menguji start, migrasi, restart, redeploy, recovery, dan proxy sebelum publikasi. [Hasil CI rilis D4](https://github.com/ghazyAlghifari508/zona-ai/actions/runs/49280246992), [GHCR ZonaLLM](https://github.com/ghazyAlghifari508/zona-ai/pkgs/container/zona-ai)
 
 Untuk rilis berikutnya, ambil **Deploy by digest** dari Summary job **image**. Workflow berjalan saat commit masuk ke `main`. Rilis juga bisa dipicu dari **CI → Run workflow → main → Run workflow**.
 
 | Field Altare | Nilai |
 |---|---|
 | App type | Docker image |
-| Image | `ghcr.io/ghazyalghifari508/zona-ai@sha256:0dfc422d9d23fe6297db5f825066c705ae1f164e2f317647bacce901db4bd416` |
+| Image | `ghcr.io/ghazyalghifari508/zona-ai@sha256:ea09656b2137b5c28951cdeb3c29db97b31526d048b5e457ccf19d53a8b22071` |
 | Port | `3000`, primary HTTPS |
 | Data folder | `/data` |
 | Start command | Kosongkan supaya image menjalankan default `/usr/bin/tini -- /opt/deployment/start.sh` |
