@@ -176,6 +176,13 @@
       "when": 1797882476621,
       "tag": "0024_enable_nemotron_models",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798027609990,
+      "tag": "0025_shorten_nemotron_names",
+      "breakpoints": true
     }
   ]
 }

@@ -1602,7 +1602,7 @@
     {
       "id": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "routerModelId": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-      "displayName": "Nemotron 3 Nano Omni 30B A3B Reasoning",
+      "displayName": "Nemotron 3 Nano Omni",
       "provider": "nvidia",
       "vendor": "NVIDIA",
       "description": "NVIDIA Nemotron 3 Nano Omni 30B A3B Reasoning via 9Router.",
@@ -1651,7 +1651,7 @@
     {
       "id": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
       "routerModelId": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
-      "displayName": "Nemotron 3.5 Lightning 30B A3B",
+      "displayName": "Nemotron 3.5 Lightning",
       "provider": "nvidia",
       "vendor": "NVIDIA",
       "description": "NVIDIA Nemotron 3.5 Lightning 30B A3B via 9Router.",
