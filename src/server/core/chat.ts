@@ -65,6 +65,7 @@ import {
 import { logServerFailure } from '../../lib/utils/server-log'
 import { generateTitle } from '../../lib/utils/title'
 import { type chatSchema, compareSchema } from '../../lib/utils/validation'
+import { resolveGenerativeUiStrategy } from '../generative-ui'
 import { buildArtifactCatalogContext } from './artifact-catalog-context'
 import {
   type ArtifactMentionSource,
@@ -78,7 +79,6 @@ import { listConversationArtifactSummaries } from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
 import { getAccountPlanAndCredits } from './entitlement'
-import { resolveGenerativeUiStrategy } from '../generative-ui'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
