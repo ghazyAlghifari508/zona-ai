@@ -63,6 +63,7 @@ export async function getMessagesCore({
         skillId: generationRuns.skillId,
         status: generationRuns.status,
         content: generationRuns.content,
+        contentParts: generationRuns.contentParts,
         reasoningContent: generationRuns.reasoningContent,
         promptTokens: generationRuns.promptTokens,
         completionTokens: generationRuns.completionTokens,
@@ -178,6 +179,7 @@ export async function getMessagesCore({
     return {
       ...run,
       content: isArtifactRun ? null : run.content,
+      contentParts: isArtifactRun ? null : run.contentParts,
       artifact,
     }
   })

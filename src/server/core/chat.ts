@@ -1,5 +1,10 @@
 import type { ModelMessage } from 'ai'
-import { createTextStreamResponse, streamText, toTextStream } from 'ai'
+import {
+  createTextStreamResponse,
+  isStepCount,
+  streamText,
+  toTextStream,
+} from 'ai'
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { z } from 'zod'
 import { nineRouter } from '../../lib/ai/9router'
@@ -34,6 +39,14 @@ import {
   webSources,
 } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
+import { buildResponsePartsFromAiContent } from '../../lib/generative-ui/ai-content'
+import { GENERATIVE_UI_LIMITS } from '../../lib/generative-ui/schema'
+import { createGenerativeUiSseStream } from '../../lib/generative-ui/sse'
+import {
+  GENERATIVE_UI_TOOL_NAME,
+  generativeUiTool,
+  readGenerativeUiToolSpec,
+} from '../../lib/generative-ui/tool'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { searchProvider } from '../../lib/tavily/client'
@@ -65,8 +78,11 @@ import { listConversationArtifactSummaries } from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
 import { getAccountPlanAndCredits } from './entitlement'
+import { resolveGenerativeUiStrategy } from './generative-ui'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
+
+const generativeUiTools = { [GENERATIVE_UI_TOOL_NAME]: generativeUiTool }
 
 export async function autoTitleConversation(
   convId: string,
@@ -473,8 +489,16 @@ async function sendMessageWithinCapacity(
   const webContext = hasWeb
     ? `\n\nWeb context (cite as [1], [2]):\n${webResults.map((r, i) => `[${i + 1}] ${r.title} - ${r.url}\n${r.content.slice(0, 500)}`).join('\n\n')}`
     : ''
+  const generativeUiStrategy = await resolveGenerativeUiStrategy({
+    modelId: input.modelId,
+    skillId: input.skillId,
+  })
   const systemPrompt =
-    buildSystemPrompt({ skillId: input.skillId, hasWebSources: hasWeb }) +
+    buildSystemPrompt({
+      skillId: input.skillId,
+      hasWebSources: hasWeb,
+      generativeUi: generativeUiStrategy,
+    }) +
     ragSuffix +
     webContext +
     (catalogContext ? `\n\n${catalogContext}` : '')
@@ -499,10 +523,14 @@ async function sendMessageWithinCapacity(
 
   try {
     signal.throwIfAborted()
+    const useNativeTools = generativeUiStrategy === 'native-tools'
     const result = streamText({
       model: nineRouter(routerModelId),
       system: systemPrompt,
       messages: aiMessages,
+      tools: useNativeTools ? generativeUiTools : undefined,
+      stopWhen: useNativeTools ? isStepCount(4) : undefined,
+      maxRetries: useNativeTools ? 0 : undefined,
       abortSignal: AbortSignal.any([signal, abortController.signal]),
       onAbort: () =>
         failChatGeneration({
@@ -515,17 +543,22 @@ async function sendMessageWithinCapacity(
       onChunk: () => {
         if (firstTokenAt === null) firstTokenAt = Date.now()
       },
-      onFinish: async ({ text, usage, reasoningText }) => {
+      onFinish: async ({ content, usage, reasoningText }) => {
         const latencyMs = Date.now() - startTime
         const ttft = firstTokenAt ? firstTokenAt - startTime : null
-        const hasFinalAnswer = Boolean(text && text.trim().length > 0)
+        const assembled = buildResponsePartsFromAiContent(content ?? [])
+        const finalText = assembled.text
+        const hasFinalAnswer =
+          finalText.trim().length > 0 || assembled.hasRenderableParts
         try {
           const u = usage as UsageLike
           if (hasFinalAnswer) {
             await db
               .update(generationRuns)
               .set({
-                content: text,
+                content: finalText,
+                contentParts:
+                  assembled.parts.length > 0 ? assembled.parts : null,
                 reasoningContent: reasoningText ?? null,
                 promptTokens: u?.inputTokens ?? u?.promptTokens ?? null,
                 completionTokens:
@@ -540,7 +573,7 @@ async function sendMessageWithinCapacity(
 
             await db
               .update(messages)
-              .set({ content: text })
+              .set({ content: finalText })
               .where(eq(messages.id, assistantMsg.id))
 
             if (usage) {
@@ -608,6 +641,21 @@ async function sendMessageWithinCapacity(
         }
       },
     })
+
+    if (useNativeTools) {
+      return new Response(createGenerativeUiSseStream(result.fullStream), {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Generation-Id': genId,
+          'X-Conversation-Id': convId,
+          'X-Router-Model-Id': routerModelId,
+          ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+          ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
+        },
+      })
+    }
 
     // cast boundary: AI SDK StreamTextResult version variance
     const anyResult = result as {
@@ -993,14 +1041,21 @@ async function sendCompareWithinCapacity(
   const webContextCompare = hasWebCompare
     ? `\n\nWeb context (cite as [1], [2]):\n${webResultsCompare.map((r, i) => `[${i + 1}] ${r.title} - ${r.url}\n${r.content.slice(0, 500)}`).join('\n\n')}`
     : ''
-  const systemPrompt =
-    buildSystemPrompt({
-      skillId: data.skillId,
-      hasWebSources: hasWebCompare,
-    }) +
+  const generativeUiStrategies = await Promise.all(
+    data.modelIds.map((modelId) =>
+      resolveGenerativeUiStrategy({ modelId, skillId: data.skillId }),
+    ),
+  )
+  const promptSuffix =
     ragSuffix +
     webContextCompare +
     (catalogContext ? `\n\n${catalogContext}` : '')
+  const systemPromptFor = (index: number) =>
+    buildSystemPrompt({
+      skillId: data.skillId,
+      hasWebSources: hasWebCompare,
+      generativeUi: generativeUiStrategies[index] ?? 'plain-markdown',
+    }) + promptSuffix
 
   const aiMessages: ModelMessage[] = history
     .filter((m) => !(m.role === 'assistant' && m.content === ''))
@@ -1044,6 +1099,9 @@ async function sendCompareWithinCapacity(
     const modelId = data.modelIds[i]
     const routerId = routerModelIds[i]
     const assistantMsg = assistantMessages[i]
+    const strategy = generativeUiStrategies[i] ?? 'plain-markdown'
+    const useNativeTools = strategy === 'native-tools'
+    const systemPrompt = systemPromptFor(i)
     const abortController = new AbortController()
     const generationSignal = AbortSignal.any([signal, abortController.signal])
     controllers.set(genId, abortController)
@@ -1061,6 +1119,9 @@ async function sendCompareWithinCapacity(
         let accumulatedContent = ''
         let accumulatedReasoning = ''
         let finishReason = 'stop'
+        let hasUiEvents = false
+        let uiSpecCount = 0
+        const uiSpecIds = new Set<string>()
         const streamState: { errorMessage?: string } = {}
         const eventTypes = new Set<string>(['generation-start'])
 
@@ -1070,6 +1131,9 @@ async function sendCompareWithinCapacity(
             model: nineRouter(routerId),
             system: systemPrompt,
             messages: aiMessages,
+            tools: useNativeTools ? generativeUiTools : undefined,
+            stopWhen: useNativeTools ? isStepCount(4) : undefined,
+            maxRetries: useNativeTools ? 0 : undefined,
             abortSignal: generationSignal,
             onAbort: () =>
               failChatGeneration({
@@ -1084,7 +1148,7 @@ async function sendCompareWithinCapacity(
                 firstTokenAts.set(genId, Date.now())
             },
             onFinish: async ({
-              text,
+              content,
               usage,
               reasoningText,
               finishReason: fr,
@@ -1095,12 +1159,14 @@ async function sendCompareWithinCapacity(
               const ttft = firstTokenAts.has(genId)
                 ? (firstTokenAts.get(genId) ?? 0) - (startTimes.get(genId) ?? 0)
                 : null
-              const finalText = text || accumulatedContent
+              const assembled = buildResponsePartsFromAiContent(content ?? [])
+              const finalText = assembled.text || accumulatedContent
               const finalReasoning =
                 reasoningText || accumulatedReasoning || null
               const settlement = settleGeneration({
                 finalText,
                 finishReason: fr,
+                hasRenderableParts: assembled.hasRenderableParts || hasUiEvents,
               })
               const hasFinalAnswer = settlement === 'completed'
 
@@ -1115,6 +1181,8 @@ async function sendCompareWithinCapacity(
                     .update(generationRuns)
                     .set({
                       content: finalText,
+                      contentParts:
+                        assembled.parts.length > 0 ? assembled.parts : null,
                       reasoningContent: finalReasoning,
                       promptTokens: u?.inputTokens ?? u?.promptTokens ?? null,
                       completionTokens:
@@ -1221,6 +1289,33 @@ async function sendCompareWithinCapacity(
                         text: tText,
                       } as StreamEvent)
                     }
+                  } else if (
+                    v.type === 'tool-call' &&
+                    v.toolName === GENERATIVE_UI_TOOL_NAME
+                  ) {
+                    const spec = readGenerativeUiToolSpec(v.input)
+                    hasUiEvents = true
+                    if (
+                      !spec.ok ||
+                      uiSpecCount >= GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||
+                      uiSpecIds.has(spec.spec.id)
+                    ) {
+                      controller.enqueue({
+                        generationId: genId,
+                        modelId,
+                        type: 'ui-fallback',
+                      } as StreamEvent)
+                    } else {
+                      uiSpecIds.add(spec.spec.id)
+                      uiSpecCount += 1
+                      eventTypes.add('ui-spec')
+                      controller.enqueue({
+                        generationId: genId,
+                        modelId,
+                        type: 'ui-spec',
+                        spec: spec.spec,
+                      } as StreamEvent)
+                    }
                   } else if (v.type === 'finish') {
                     if (typeof v.finishReason === 'string') {
                       finishReason = v.finishReason
@@ -1283,13 +1378,17 @@ async function sendCompareWithinCapacity(
           }
 
           const sdkFinish = await Promise.all([
-            result.text,
+            result.content,
             result.finishReason,
           ]).then(
-            ([text, reason]) => ({
-              finalText: text || accumulatedContent,
-              finishReason: reason,
-            }),
+            ([content, reason]) => {
+              const assembled = buildResponsePartsFromAiContent(content)
+              return {
+                finalText: assembled.text || accumulatedContent,
+                finishReason: reason,
+                hasRenderableParts: assembled.hasRenderableParts || hasUiEvents,
+              }
+            },
             () => null,
           )
           generationSignal.throwIfAborted()
@@ -1565,10 +1664,21 @@ async function retryChatWithinCapacity(
   controllers.set(newGenId, abortController)
   const startTime = Date.now()
   let firstTokenAt: number | null = null
+  const generativeUiStrategy = await resolveGenerativeUiStrategy({
+    modelId: gen.modelId,
+    skillId: gen.skillId,
+  })
+  const useNativeTools = generativeUiStrategy === 'native-tools'
   const result = streamText({
     model: nineRouter(gen.routerModelId),
-    system: buildSystemPrompt({ skillId: gen.skillId ?? 'none' }),
+    system: buildSystemPrompt({
+      skillId: gen.skillId ?? 'none',
+      generativeUi: generativeUiStrategy,
+    }),
     messages: aiMessages,
+    tools: useNativeTools ? generativeUiTools : undefined,
+    stopWhen: useNativeTools ? isStepCount(4) : undefined,
+    maxRetries: useNativeTools ? 0 : undefined,
     abortSignal: AbortSignal.any([signal, abortController.signal]),
     onAbort: () =>
       failChatGeneration({
@@ -1581,16 +1691,20 @@ async function retryChatWithinCapacity(
     onChunk: () => {
       if (firstTokenAt === null) firstTokenAt = Date.now()
     },
-    onFinish: async ({ text, usage, reasoningText }) => {
+    onFinish: async ({ content, usage, reasoningText }) => {
       const latencyMs = Date.now() - startTime
       const ttft = firstTokenAt ? firstTokenAt - startTime : null
-      const hasFinalAnswer = Boolean(text && text.trim().length > 0)
+      const assembled = buildResponsePartsFromAiContent(content ?? [])
+      const finalText = assembled.text
+      const hasFinalAnswer =
+        finalText.trim().length > 0 || assembled.hasRenderableParts
       const u = usage as UsageLike
       if (hasFinalAnswer) {
         await db
           .update(generationRuns)
           .set({
-            content: text,
+            content: finalText,
+            contentParts: assembled.parts.length > 0 ? assembled.parts : null,
             reasoningContent: reasoningText ?? null,
             promptTokens: u?.inputTokens ?? null,
             completionTokens: u?.outputTokens ?? null,
@@ -1603,7 +1717,7 @@ async function retryChatWithinCapacity(
           .where(eq(generationRuns.id, newGenId))
         await db
           .update(messages)
-          .set({ content: text })
+          .set({ content: finalText })
           .where(eq(messages.id, newMsg.id))
         if (usage) {
           await db.insert(usageRecords).values({
@@ -1653,6 +1767,18 @@ async function retryChatWithinCapacity(
       })
     },
   })
+  if (useNativeTools) {
+    return new Response(createGenerativeUiSseStream(result.fullStream), {
+      headers: {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Generation-Id': newGenId,
+        'X-Conversation-Id': gen.conversationId,
+      },
+    })
+  }
+
   // cast boundary: AI SDK StreamTextResult version variance
   const anyResult = result as {
     toUIMessageStreamResponse?: (opts?: unknown) => Response

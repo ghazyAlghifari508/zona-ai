@@ -78,6 +78,13 @@ import {
 } from '@/lib/chat/response-rating-sync'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { artifactKindForSkill, buildArtifactAck } from '@/lib/chat/skills'
+import type { ResponsePart } from '@/lib/generative-ui/parts'
+import {
+  appendFallbackPart,
+  appendTextPart,
+  appendUiSpecPart,
+} from '@/lib/generative-ui/parts-state'
+import { validateGenerativeUiSpec } from '@/lib/generative-ui/schema'
 import { getDefaultModelPreference } from '@/lib/models/preference'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
 import {
@@ -1153,6 +1160,7 @@ function ChatThread() {
       }
       const decoder = new TextDecoder()
       let fullText = ''
+      let streamParts: ResponsePart[] = []
       let sseBuffer = ''
       const processSingleLine = (line: string) => {
         if (!line.startsWith('data:')) return
@@ -1161,6 +1169,27 @@ function ChatThread() {
         let delta = data
         try {
           const parsed = JSON.parse(data)
+          if (parsed.type === 'ui-spec') {
+            const validated = validateGenerativeUiSpec(parsed.spec)
+            streamParts = validated.ok
+              ? appendUiSpecPart(streamParts, validated.spec)
+              : appendFallbackPart(streamParts)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+              ),
+            )
+            return
+          }
+          if (parsed.type === 'ui-fallback') {
+            streamParts = appendFallbackPart(streamParts)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+              ),
+            )
+            return
+          }
           if (parsed.type === 'text-delta' && parsed.delta) delta = parsed.delta
           else if (parsed.textDelta) delta = parsed.textDelta
           else if (typeof parsed === 'string') delta = parsed
@@ -1169,9 +1198,12 @@ function ChatThread() {
           delta = data
         }
         fullText += delta
+        streamParts = appendTextPart(streamParts, delta)
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === assistantId ? { ...m, content: fullText } : m,
+            m.id === assistantId
+              ? { ...m, content: fullText, contentParts: streamParts }
+              : m,
           ),
         )
       }
@@ -1192,15 +1224,23 @@ function ChatThread() {
           processSingleLine(line)
         }
       }
-      const hasFinalText = Boolean(fullText && fullText.trim().length > 0)
+      const hasFinalText =
+        Boolean(fullText && fullText.trim().length > 0) ||
+        streamParts.some((part) => part.kind !== 'text')
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
             ? hasFinalText
-              ? { ...m, content: fullText, streaming: false }
+              ? {
+                  ...m,
+                  content: fullText,
+                  contentParts: streamParts,
+                  streaming: false,
+                }
               : {
                   ...m,
                   content: '',
+                  contentParts: undefined,
                   streaming: false,
                   errorCode: 'ERR-001',
                   errorMessage:
@@ -1582,7 +1622,54 @@ function ChatThread() {
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
-                      ? { ...g, content: (g.content ?? '') + event.text }
+                      ? {
+                          ...g,
+                          content: (g.content ?? '') + event.text,
+                          contentParts: appendTextPart(
+                            g.contentParts ?? [],
+                            event.text,
+                          ),
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'ui-spec') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                const validated = validateGenerativeUiSpec(event.spec)
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          contentParts: validated.ok
+                            ? appendUiSpecPart(
+                                g.contentParts ?? [],
+                                validated.spec,
+                              )
+                            : appendFallbackPart(g.contentParts ?? []),
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'ui-fallback') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          contentParts: appendFallbackPart(
+                            g.contentParts ?? [],
+                          ),
+                        }
                       : g,
                   ),
                 )
@@ -1599,9 +1686,11 @@ function ChatThread() {
                 updateCompareGen((gens) =>
                   gens.map((g, i) => {
                     if (i !== idx) return g
-                    const hasValidAnswer = Boolean(
-                      g.content && g.content.trim().length > 0,
-                    )
+                    const hasValidAnswer =
+                      Boolean(g.content && g.content.trim().length > 0) ||
+                      (g.contentParts ?? []).some(
+                        (part) => part.kind !== 'text',
+                      )
                     if (!hasValidAnswer) {
                       return {
                         ...g,
@@ -1912,6 +2001,7 @@ function ChatThread() {
                       ...g,
                       status: 'streaming',
                       content: '',
+                      contentParts: undefined,
                       error: undefined,
                       artifact: undefined,
                       serverGenerationId: undefined,
@@ -1987,24 +2077,73 @@ function ChatThread() {
       }
       const decoder = new TextDecoder()
       let full = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        full += decoder.decode(value, { stream: true })
+      let retryParts: ResponsePart[] = []
+      let retryBuffer = ''
+      function applyRetryLine(line: string) {
+        if (!line.startsWith('data:')) return
+        const data = line.slice(5).trim()
+        if (!data) return
+        let parsed: Record<string, unknown> | null = null
+        try {
+          const value: unknown = JSON.parse(data)
+          parsed =
+            value && typeof value === 'object'
+              ? (value as Record<string, unknown>)
+              : null
+        } catch {
+          parsed = null
+        }
+        if (parsed?.type === 'ui-spec') {
+          const validated = validateGenerativeUiSpec(parsed.spec)
+          retryParts = validated.ok
+            ? appendUiSpecPart(retryParts, validated.spec)
+            : appendFallbackPart(retryParts)
+        } else if (parsed?.type === 'ui-fallback') {
+          retryParts = appendFallbackPart(retryParts)
+        } else if (parsed) {
+          const delta =
+            typeof parsed.delta === 'string'
+              ? parsed.delta
+              : typeof parsed.textDelta === 'string'
+                ? parsed.textDelta
+                : null
+          if (delta === null) return
+          full += delta
+          retryParts = appendTextPart(retryParts, delta)
+        } else {
+          full += data
+          retryParts = appendTextPart(retryParts, data)
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.compareGenerations
               ? {
                   ...m,
                   compareGenerations: m.compareGenerations.map((g) =>
-                    g.id === genId ? { ...g, content: full } : g,
+                    g.id === genId
+                      ? { ...g, content: full, contentParts: retryParts }
+                      : g,
                   ),
                 }
               : m,
           ),
         )
       }
-      const hasRetryContent = Boolean(full && full.trim().length > 0)
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        retryBuffer += decoder.decode(value, { stream: true })
+        const lines = retryBuffer.split('\n')
+        retryBuffer = lines.pop() ?? ''
+        for (const line of lines) applyRetryLine(line)
+      }
+      retryBuffer += decoder.decode()
+      if (retryBuffer.trim()) {
+        for (const line of retryBuffer.split('\n')) applyRetryLine(line)
+      }
+      const hasRetryContent =
+        Boolean(full && full.trim().length > 0) ||
+        retryParts.some((part) => part.kind !== 'text')
       setMessages((prev) =>
         prev.map((m) =>
           m.compareGenerations
@@ -2016,12 +2155,14 @@ function ChatThread() {
                       ? {
                           ...g,
                           content: full,
+                          contentParts: retryParts,
                           status: 'completed',
                           error: undefined,
                         }
                       : {
                           ...g,
                           content: '',
+                          contentParts: undefined,
                           status: 'failed',
                           error: {
                             message:
@@ -2051,6 +2192,7 @@ function ChatThread() {
                         status: 'failed',
                         error: { message: msg, code: 'ERR-001' },
                         content: '',
+                        contentParts: undefined,
                       }
                     : g,
                 ),

@@ -1,0 +1,1 @@
+ALTER TABLE "generation_runs" ADD COLUMN "content_parts" jsonb;

@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { ChecklistAwareContent } from '@/components/chat/ChecklistAwareContent'
+import { AssistantContent } from '@/components/chat/AssistantContent'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import type { ArtifactPhase } from '@/lib/ai/artifact-stream'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
@@ -28,6 +28,11 @@ import {
   type ResponseRatingState,
 } from '@/lib/chat/response-rating'
 import type { ArtifactKind } from '@/lib/chat/skills'
+import type { ResponsePart } from '@/lib/generative-ui/parts'
+import {
+  getResponseCopyText,
+  hasRenderableResponseContent,
+} from '@/lib/generative-ui/parts'
 import { getModelProviderName } from '@/lib/models/filter'
 import { ArtifactMentionTokens } from '../artifacts/ArtifactMentionTokens'
 import { ArtifactProgress } from './ArtifactProgress'
@@ -64,6 +69,7 @@ export type ChatMessage = {
   routerModelId?: string
   routingReason?: string
   streaming?: boolean
+  contentParts?: ResponsePart[]
   webSources?: CitationSource[]
   errorCode?: string
   errorMessage?: string
@@ -82,6 +88,7 @@ export type ChatMessage = {
     modelId: string
     status: string
     content: string
+    contentParts?: ResponsePart[]
     reasoningContent?: string | null
     promptTokens?: number | null
     completionTokens?: number | null
@@ -106,7 +113,7 @@ function getCopyTextForMessage(content: string): string {
   const display = resolveChecklistDisplay(content, false)
   return display?.status === 'ready'
     ? getChecklistCopyText(display.checklist)
-    : content
+    : getResponseCopyText(content)
 }
 
 function prefersReducedMotion(): boolean {
@@ -376,6 +383,7 @@ const MessageItem = memo(function MessageItem({
           ? 'failed'
           : 'completed',
       content: message.content,
+      contentParts: message.contentParts,
       error: message.errorMessage
         ? { message: message.errorMessage, code: message.errorCode }
         : undefined,
@@ -401,9 +409,9 @@ const MessageItem = memo(function MessageItem({
 
   const responseRatingRunId = message.generationRunId
   const providerName = getModelProviderName(entry, message.modelId)
-  const hasVisibleContent = Boolean(
-    message.content && message.content.trim().length > 0,
-  )
+  const hasVisibleContent =
+    (message.contentParts?.length ?? 0) > 0 ||
+    hasRenderableResponseContent(message.content, Boolean(message.streaming))
   const isWaiting =
     Boolean(message.streaming) && !hasVisibleContent && !message.artifactStatus
 
@@ -466,8 +474,9 @@ const MessageItem = memo(function MessageItem({
           {hasVisibleContent &&
             (!message.artifactStatus ||
               message.artifactStatus === 'completed') && (
-              <ChecklistAwareContent
+              <AssistantContent
                 content={message.content}
+                contentParts={message.contentParts}
                 isStreaming={Boolean(message.streaming)}
                 storageKey={`msg:${message.id}`}
                 renderMarkdown={(text) => <MarkdownContent text={text} />}

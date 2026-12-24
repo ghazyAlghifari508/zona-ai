@@ -1,3 +1,5 @@
+import type { GenerativeUiSpec } from '../generative-ui/schema'
+
 export type BaseEvent = { generationId: string; modelId: string }
 
 export type StreamEvent =
@@ -11,6 +13,8 @@ export type StreamEvent =
   | (BaseEvent & { type: 'reasoning-start' })
   | (BaseEvent & { type: 'reasoning-delta'; text: string })
   | (BaseEvent & { type: 'tool-call'; toolName: string; args: unknown })
+  | (BaseEvent & { type: 'ui-spec'; spec: GenerativeUiSpec })
+  | (BaseEvent & { type: 'ui-fallback' })
   | (BaseEvent & {
       type: 'source'
       sources: Array<{ title: string; url: string }>
@@ -33,6 +37,8 @@ const validTypes = new Set([
   'reasoning-start',
   'reasoning-delta',
   'tool-call',
+  'ui-spec',
+  'ui-fallback',
   'source',
   'usage',
   'generation-finish',

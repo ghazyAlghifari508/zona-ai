@@ -56,4 +56,29 @@ describe('system prompt', () => {
     expect(prompt).toContain('Never use the old shallow format')
     expect(prompt).toContain('Definition of Done')
   })
+  it('adds native tool guidance only when the strategy allows it', () => {
+    const prompt = buildSystemPrompt({
+      skillId: 'none',
+      generativeUi: 'native-tools',
+    })
+    expect(prompt).toContain('render_zona_ui')
+    expect(prompt).toContain('at most twice')
+    expect(prompt).not.toContain('```zona-ui')
+  })
+  it('adds fenced structured-text guidance for structured-output models', () => {
+    const prompt = buildSystemPrompt({
+      skillId: 'none',
+      generativeUi: 'structured-text',
+    })
+    expect(prompt).toContain('zona-ui')
+    expect(prompt).not.toContain('render_zona_ui')
+  })
+  it('does not add generative UI guidance to artifact skills', () => {
+    const prompt = buildSystemPrompt({
+      skillId: 'checklist',
+      generativeUi: 'native-tools',
+    })
+    expect(prompt).not.toContain('render_zona_ui')
+    expect(prompt).not.toContain('```zona-ui')
+  })
 })

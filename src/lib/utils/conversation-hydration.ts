@@ -7,6 +7,7 @@ import type {
   ResponseRatingState,
 } from '../chat/response-rating'
 import { artifactKindForSkill } from '../chat/skills'
+import { normalizeResponseParts } from '../generative-ui/parts'
 
 type PersistedMessage = {
   id: string
@@ -27,6 +28,7 @@ type PersistedMessage = {
     skillId?: string | null
     status: string
     content?: string | null
+    contentParts?: unknown
     reasoningContent?: string | null
     comparisonRunId?: string | null
     messageId?: string
@@ -99,6 +101,8 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
 
     if (!compRunId) {
       const responseRating = run ? toResponseRatingState(run) : undefined
+      const contentParts =
+        normalizeResponseParts(run?.contentParts) ?? undefined
       const rawContent = hasSafeArtifact
         ? (message.content ?? '')
         : (message.content ?? run?.content ?? '')
@@ -116,6 +120,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
               modelId: run.modelId,
               routerModelId: run.routerModelId,
               webSources: run.webSources ?? undefined,
+              ...(contentParts ? { contentParts } : {}),
               ...(run.status === 'streaming' ? { streaming: true } : {}),
             }
           : {}),
@@ -188,12 +193,14 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
           : r.error
 
       const responseRating = toResponseRatingState(r)
+      const contentParts = normalizeResponseParts(r.contentParts) ?? undefined
       compareGenerations.push({
         id: r.id,
         serverGenerationId: r.id,
         modelId: r.modelId,
         status: finalStatus,
         content: isFailed && !hasContent ? '' : rawContent,
+        ...(contentParts ? { contentParts } : {}),
         reasoningContent: r.reasoningContent,
         promptTokens: r.promptTokens,
         completionTokens: r.completionTokens,

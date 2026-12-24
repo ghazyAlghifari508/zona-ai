@@ -1,0 +1,73 @@
+import { type ReactNode, useMemo } from 'react'
+import { resolveChecklistDisplay } from '@/lib/chat/checklist'
+import {
+  parseResponseParts,
+  type ResponsePart,
+} from '@/lib/generative-ui/parts'
+import { ChecklistView } from './ChecklistView'
+import { GenerativeUiPart } from './generative-ui/GenerativeUiPart'
+import { TypingDots } from './TypingDots'
+
+type Props = {
+  content: string
+  contentParts?: ResponsePart[]
+  isStreaming: boolean
+  storageKey: string
+  renderMarkdown: (content: string) => ReactNode
+}
+
+export function AssistantContent({
+  content,
+  contentParts,
+  isStreaming,
+  storageKey,
+  renderMarkdown,
+}: Props) {
+  const display = resolveChecklistDisplay(content, isStreaming)
+  const parsed = useMemo(
+    () => parseResponseParts(content, { streaming: isStreaming }),
+    [content, isStreaming],
+  )
+
+  if (display?.status === 'pending') return <TypingDots />
+  if (display?.status === 'ready') {
+    return (
+      <ChecklistView checklist={display.checklist} storageKey={storageKey} />
+    )
+  }
+
+  const parts =
+    contentParts && contentParts.length > 0 ? contentParts : parsed.parts
+  if (parts.length === 0) return <>{renderMarkdown('')}</>
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {parts.map((part) => {
+        if (part.kind === 'text') {
+          return (
+            <div key={part.id} className="min-w-0">
+              {renderMarkdown(part.text)}
+            </div>
+          )
+        }
+        if (part.kind === 'ui') {
+          return (
+            <GenerativeUiPart
+              key={`${storageKey}:${part.id}`}
+              spec={part.spec}
+            />
+          )
+        }
+        return (
+          <p
+            key={part.id}
+            role="note"
+            className="text-[13px] leading-relaxed text-stone"
+          >
+            Komponen tidak dapat ditampilkan.
+          </p>
+        )
+      })}
+    </div>
+  )
+}

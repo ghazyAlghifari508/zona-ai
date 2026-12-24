@@ -1,3 +1,7 @@
+import { isArtifactSkill } from '../chat/skills'
+import type { GenerativeUiStrategy } from '../generative-ui/capability'
+import { buildGenerativeUiGuide } from '../generative-ui/prompt'
+
 const BASE_TONE = [
   '# Identity',
   'You are the ZonaLLM assistant: an objective, highly capable, and restrained workspace assistant designed for multi-model reasoning, search grounding, and task execution.',
@@ -129,11 +133,16 @@ const SKILL_GUIDES: Record<string, string> = {
 export function buildSystemPrompt({
   skillId,
   hasWebSources,
+  generativeUi = 'plain-markdown',
 }: {
   skillId: string
   hasWebSources?: boolean
+  generativeUi?: GenerativeUiStrategy
 }): string {
   const base = `${BASE_TONE}${hasWebSources ? '\nWhen sources are present, cite them inline as [1], [2], [3].' : ''}`
   const skill = SKILL_GUIDES[skillId]
-  return skill ? `${base}\n${skill}` : base
+  const guide = isArtifactSkill(skillId)
+    ? null
+    : buildGenerativeUiGuide(generativeUi)
+  return [base, skill, guide].filter(Boolean).join('\n')
 }

@@ -11,10 +11,15 @@ import {
   NEUTRAL_RESPONSE_RATING,
   type ResponseRatingState,
 } from '@/lib/chat/response-rating'
+import {
+  getResponseCopyText,
+  hasRenderableResponseContent,
+  type ResponsePart,
+} from '@/lib/generative-ui/parts'
 import { getModelProviderName } from '@/lib/models/filter'
 import { cn } from '@/lib/utils'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
-import { ChecklistAwareContent } from './ChecklistAwareContent'
+import { AssistantContent } from './AssistantContent'
 import { CitationDrawer, type CitationSource } from './CitationDrawer'
 import { useCompareReadingMode } from './CompareReadingMode'
 import { CompareReadingToggle } from './CompareReadingToggle'
@@ -35,6 +40,7 @@ type Generation = {
   modelId: string
   status: string
   content?: string | null
+  contentParts?: ResponsePart[]
   reasoningContent?: string | null
   promptTokens?: number | null
   completionTokens?: number | null
@@ -95,12 +101,15 @@ export const ModelColumn = memo(function ModelColumn({
     const display = resolveChecklistDisplay(generation.content, false)
     return display?.status === 'ready'
       ? getChecklistCopyText(display.checklist)
-      : generation.content
+      : getResponseCopyText(generation.content)
   }
 
-  const hasVisibleContent = Boolean(
-    generation.content && generation.content.trim().length > 0,
-  )
+  const hasVisibleContent =
+    (generation.contentParts?.length ?? 0) > 0 ||
+    hasRenderableResponseContent(
+      generation.content ?? '',
+      generation.status === 'streaming',
+    )
   const isWaiting =
     (generation.status === 'streaming' || generation.status === 'queued') &&
     !hasVisibleContent
@@ -257,8 +266,9 @@ export const ModelColumn = memo(function ModelColumn({
             </div>
           ) : (
             <>
-              <ChecklistAwareContent
+              <AssistantContent
                 content={generation.content ?? ''}
+                contentParts={generation.contentParts}
                 isStreaming={generation.status === 'streaming'}
                 storageKey={`gen:${generation.id}`}
                 renderMarkdown={(text) => (

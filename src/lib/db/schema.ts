@@ -25,6 +25,7 @@ import {
   RESPONSE_RATINGS,
   type ResponseRating,
 } from '../chat/response-rating'
+import type { ResponsePart } from '../generative-ui/parts'
 import type { CatalogCapabilities } from '../models/catalog-contract'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
@@ -274,6 +275,7 @@ export const generationRuns = pgTable(
     skillId: text('skill_id'),
     status: text('status').notNull(),
     content: text('content'),
+    contentParts: jsonb('content_parts').$type<ResponsePart[] | null>(),
     reasoningContent: text('reasoning_content'),
     error: jsonb('error').$type<{ message: string; code?: string } | null>(),
     promptTokens: integer('prompt_tokens'),
