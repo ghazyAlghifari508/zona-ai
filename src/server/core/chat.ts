@@ -78,7 +78,7 @@ import { listConversationArtifactSummaries } from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
 import { getAccountPlanAndCredits } from './entitlement'
-import { resolveGenerativeUiStrategy } from './generative-ui'
+import { resolveGenerativeUiStrategy } from '../generative-ui'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
@@ -543,10 +543,10 @@ async function sendMessageWithinCapacity(
       onChunk: () => {
         if (firstTokenAt === null) firstTokenAt = Date.now()
       },
-      onFinish: async ({ content, usage, reasoningText }) => {
+      onFinish: async ({ content, text, usage, reasoningText }) => {
         const latencyMs = Date.now() - startTime
         const ttft = firstTokenAt ? firstTokenAt - startTime : null
-        const assembled = buildResponsePartsFromAiContent(content ?? [])
+        const assembled = buildResponsePartsFromAiContent(content, text)
         const finalText = assembled.text
         const hasFinalAnswer =
           finalText.trim().length > 0 || assembled.hasRenderableParts
@@ -1149,6 +1149,7 @@ async function sendCompareWithinCapacity(
             },
             onFinish: async ({
               content,
+              text,
               usage,
               reasoningText,
               finishReason: fr,
@@ -1159,7 +1160,10 @@ async function sendCompareWithinCapacity(
               const ttft = firstTokenAts.has(genId)
                 ? (firstTokenAts.get(genId) ?? 0) - (startTimes.get(genId) ?? 0)
                 : null
-              const assembled = buildResponsePartsFromAiContent(content ?? [])
+              const assembled = buildResponsePartsFromAiContent(
+                content,
+                text || accumulatedContent,
+              )
               const finalText = assembled.text || accumulatedContent
               const finalReasoning =
                 reasoningText || accumulatedReasoning || null
@@ -1382,7 +1386,10 @@ async function sendCompareWithinCapacity(
             result.finishReason,
           ]).then(
             ([content, reason]) => {
-              const assembled = buildResponsePartsFromAiContent(content)
+              const assembled = buildResponsePartsFromAiContent(
+                content,
+                accumulatedContent,
+              )
               return {
                 finalText: assembled.text || accumulatedContent,
                 finishReason: reason,
@@ -1691,10 +1698,10 @@ async function retryChatWithinCapacity(
     onChunk: () => {
       if (firstTokenAt === null) firstTokenAt = Date.now()
     },
-    onFinish: async ({ content, usage, reasoningText }) => {
+    onFinish: async ({ content, text, usage, reasoningText }) => {
       const latencyMs = Date.now() - startTime
       const ttft = firstTokenAt ? firstTokenAt - startTime : null
-      const assembled = buildResponsePartsFromAiContent(content ?? [])
+      const assembled = buildResponsePartsFromAiContent(content, text)
       const finalText = assembled.text
       const hasFinalAnswer =
         finalText.trim().length > 0 || assembled.hasRenderableParts

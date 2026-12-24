@@ -28,10 +28,20 @@ export type AssembledResponseContent = {
 }
 
 export function buildResponsePartsFromAiContent(
-  content: readonly unknown[],
+  content: readonly unknown[] | undefined,
+  fallbackText?: string,
 ): AssembledResponseContent {
+  if ((!content || content.length === 0) && fallbackText) {
+    const parts = appendTextPart([], fallbackText)
+    return {
+      parts,
+      text: fallbackText,
+      hasUi: false,
+      hasRenderableParts: parts.length > 0,
+    }
+  }
   let parts: ResponsePart[] = []
-  for (const raw of content) {
+  for (const raw of content ?? []) {
     const text = textContentSchema.safeParse(raw)
     if (text.success) {
       parts = appendTextPart(parts, text.data.text)

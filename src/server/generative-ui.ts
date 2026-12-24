@@ -1,10 +1,10 @@
-import { isArtifactSkill } from '../../lib/chat/skills'
+import { isArtifactSkill } from '../lib/chat/skills'
 import {
   type GenerativeUiStrategy,
   selectGenerativeUiStrategy,
-} from '../../lib/generative-ui/capability'
-import { logServerFailure } from '../../lib/utils/server-log'
-import { getEligibleModel } from './model-catalog'
+} from '../lib/generative-ui/capability'
+import { logServerFailure } from '../lib/utils/server-log'
+import { getEligibleModel } from './core/model-catalog'
 
 export async function resolveGenerativeUiStrategy({
   modelId,
