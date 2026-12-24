@@ -1,0 +1,137 @@
+{
+  "meta": {
+    "probe_date": "2026-12-25",
+    "gateway_base_url_env": "NINE_ROUTER_BASE_URL",
+    "gateway_auth_env": "NINE_ROUTER_API_KEY",
+    "gateway_reachable": true,
+    "gateway_models_endpoint_status": 200,
+    "models_listed": 1482,
+    "distinct_owned_by_groups": 27,
+    "models_probed": 6,
+    "budget_note": "All inference requests used max_tokens<=200, temperature=0. Total requests issued during probe (incl. smoke screening, retries, fallback readiness) ~87; effective evidence probes ~25. No rate-limit/quota/credential errors.",
+    "json_fallback_needed": false,
+    "json_fallback_status": "NOT TESTED"
+  },
+  "gateway_metadata": {
+    "endpoint": "GET {base}/v1/models",
+    "response_shape": "{\"object\":\"list\",\"data\":[...]}",
+    "capability_fields_per_model": [
+      "vision", "pdf", "audioInput", "videoInput", "imageOutput", "audioOutput",
+      "search", "tools", "reasoning", "thinkingFormat", "thinkingCanDisable",
+      "thinkingRange", "thinkingEffortSupported", "contextWindow", "maxOutput"
+    ],
+    "top_level_fields": ["context_length", "max_completion_tokens"],
+    "notes": "No explicit structured_output capability flag is exposed by the gateway; structured output was verified behaviorally."
+  },
+  "rows": [
+    {
+      "model": "openrouter/openai/gpt-6.2-sol",
+      "provider": "OpenAI",
+      "streaming": "VERIFIED",
+      "markdown": "VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "VERIFIED",
+      "observed_limitations": "None",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "SSE deltas '1, 2, 3.'"},
+        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+      }
+    },
+    {
+      "model": "openrouter/anthropic/claude-opus-5.6",
+      "provider": "Anthropic (Claude)",
+      "streaming": "VERIFIED",
+      "markdown": "VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "VERIFIED",
+      "observed_limitations": "None",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "SSE deltas '1, 2, 3'"},
+        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+      }
+    },
+    {
+      "model": "openrouter/google/gemini-4-carbon",
+      "provider": "Google",
+      "streaming": "PARTIALLY VERIFIED",
+      "markdown": "VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "PARTIALLY VERIFIED",
+      "observed_limitations": "Reasoning/token overhead: at max_tokens=120 text and structured returned empty with finish_reason='length'; succeeded at max_tokens=200. SSE streaming delivered chunks but no visible content delta in the sampled window.",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "4 SSE chunks, delta ''"},
+        "markdown": {"http": 200, "excerpt": "at 120: finish=length empty; at 200: table '| City | Country |...'"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "at 200: {\"answer\":\"forty-two\"}"}
+      }
+    },
+    {
+      "model": "gcli/grok-4.7",
+      "provider": "xAI",
+      "streaming": "VERIFIED",
+      "markdown": "VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "VERIFIED",
+      "observed_limitations": "None",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "SSE deltas '1\\n2\\n3'"},
+        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+      }
+    },
+    {
+      "model": "openrouter/deepseek/deepseek-chat",
+      "provider": "DeepSeek",
+      "streaming": "VERIFIED",
+      "markdown": "VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "VERIFIED",
+      "observed_limitations": "None",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "SSE deltas '1  \\n2  \\n3'"},
+        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+      }
+    },
+    {
+      "model": "openrouter/tencent/hy4.1-flash",
+      "provider": "Tencent",
+      "streaming": "PARTIALLY VERIFIED",
+      "markdown": "NOT VERIFIED",
+      "tool_calling": "VERIFIED",
+      "structured_output": "VERIFIED",
+      "status": "PARTIALLY VERIFIED",
+      "observed_limitations": "Text generation truncates to empty under max_tokens<=200 (finish_reason='length'), even with thinking disabled; structured output still succeeds. Markdown not verifiable within token budget.",
+      "evidence": {
+        "streaming": {"http": 200, "excerpt": "23 SSE chunks, delta ''"},
+        "markdown": {"http": 200, "excerpt": "empty content, finish=length (max_tokens=200)"},
+        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
+        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+      }
+    }
+  ],
+  "route_failures_classified": {
+    "PROVIDER_OUTAGE": [
+      "kr/claude-opus-5.5",
+      "wus-prod/tn/gemini-4-carbon:jailbreak",
+      "nous/tencent/hy4.1-flash",
+      "nvidia/bigcode/starcoder2-15b",
+      "tokenharbor/claude-opus-5.5",
+      "cc/claude-fable-5-2"
+    ],
+    "DEPRECATED": [
+      "cf/@cf/meta/llama-3.1-8b-instruct-awq (HTTP 410)"
+    ]
+  }
+}
