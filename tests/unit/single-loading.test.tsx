@@ -53,7 +53,9 @@ describe('Single Mode loading indicator (TypingDots)', () => {
   it('renders typing dots when assistant message is streaming and content is empty', () => {
     render(<MessageList messages={[pendingAssistant()]} />)
 
-    expect(screen.getByTestId('typing-dots')).toBeTruthy()
+    const dots = screen.getByTestId('typing-dots')
+    expect(dots).toBeTruthy()
+    expect(dots.children).toHaveLength(3)
     expect(screen.getByLabelText('Sedang menulis')).toBeTruthy()
   })
 

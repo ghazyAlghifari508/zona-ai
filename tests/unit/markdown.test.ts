@@ -109,6 +109,22 @@ describe('markdown math', () => {
     expect(container.querySelector('math')).toBeTruthy()
   })
 
+  it('keeps rendered list items mounted while text streams in', () => {
+    const { container, rerender } = render(
+      React.createElement(MarkdownContent, { text: '- first\n- second' }),
+    )
+    const firstItem = container.querySelector('li')
+
+    rerender(
+      React.createElement(MarkdownContent, {
+        text: '- first\n- second\n- third\n\nPartial **bold',
+      }),
+    )
+
+    expect(container.querySelector('li')).toBe(firstItem)
+    expect(container.textContent ?? '').toContain('Partial')
+  })
+
   it('renders unclosed math and fenced blocks while streaming', () => {
     const { container } = render(
       React.createElement(MarkdownContent, {
