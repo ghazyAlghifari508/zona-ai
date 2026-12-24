@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "katex/dist/katex.min.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -341,89 +342,254 @@ textarea::-webkit-scrollbar-button {
   }
 }
 
-/* Chat markdown typography — replaces inert prose plugin classes.
-   Tailwind preflight zeroes block margins, so paragraph/list/heading
-   spacing is restored here explicitly. Compact, chat-readable rhythm.
-   Do not add bare `p { margin: 0 }`-style resets here: their higher
-   specificity would override the sibling rhythm rule below. */
+/* Chat markdown typography — Tailwind preflight zeroes block margins, so
+   paragraph, list, and heading rhythm is restored here explicitly.
+   Do not add bare `p { margin: 0 }` resets: their higher specificity
+   would override the sibling rhythm rule below. */
 .chat-prose > * + * {
-  margin-top: 0.75em;
+  margin-top: 0.7em;
 }
-.chat-prose h3 {
-  margin-top: 1.35em;
-  font-size: 1.05em;
-  font-weight: 700;
+.chat-prose h1,
+.chat-prose h2,
+.chat-prose h3,
+.chat-prose h4 {
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.35;
   letter-spacing: -0.01em;
 }
-.chat-prose h3 + p,
-.chat-prose h2 + p,
-.chat-prose h1 + p {
-  margin-top: 0.5em;
+.chat-prose h1 {
+  margin-top: 1.5em;
+  font-size: 1.35em;
+}
+.chat-prose h2 {
+  margin-top: 1.4em;
+  font-size: 1.18em;
+}
+.chat-prose h3 {
+  margin-top: 1.3em;
+  font-size: 1.05em;
+}
+.chat-prose h4 {
+  margin-top: 1.2em;
+  font-size: 0.98em;
+  color: var(--graphite);
+}
+.chat-prose h1 + *,
+.chat-prose h2 + *,
+.chat-prose h3 + *,
+.chat-prose h4 + * {
+  margin-top: 0.45em;
+}
+.chat-prose ul,
+.chat-prose ol {
+  margin: 0.45em 0;
+  padding-left: 1.35em;
 }
 .chat-prose ul {
-  list-style-type: disc;
-  padding-left: 1.6em;
-  margin-top: 0.5em;
-  margin-bottom: 0.5em;
+  list-style: disc outside;
 }
 .chat-prose ol {
-  list-style-type: decimal;
-  padding-left: 1.6em;
-  margin-top: 0.5em;
-  margin-bottom: 0.5em;
+  list-style: decimal outside;
 }
 .chat-prose ul ul {
-  list-style-type: circle;
+  list-style: circle outside;
 }
 .chat-prose ul ul ul {
-  list-style-type: square;
+  list-style: square outside;
 }
 .chat-prose ol ol {
-  list-style-type: lower-alpha;
+  list-style: lower-alpha outside;
 }
 .chat-prose li {
   display: list-item;
+  padding-left: 0.15em;
 }
 .chat-prose li + li {
-  margin-top: 0.35em;
+  margin-top: 0.25em;
 }
 .chat-prose li > ul,
 .chat-prose li > ol {
-  margin-top: 0.35em;
-  margin-bottom: 0;
-  padding-left: 1.4em;
+  margin: 0.25em 0 0;
+  padding-left: 1.25em;
 }
-.chat-prose ul.contains-task-list,
-.chat-prose ul:has(> li.task-list-item),
-.chat-prose ul:has(> li > input[type="checkbox"]) {
-  list-style-type: none;
-  padding-left: 0.25em;
+.chat-prose li > p {
+  margin: 0;
 }
-.chat-prose li.task-list-item,
-.chat-prose li:has(> input[type="checkbox"]) {
-  list-style-type: none;
+.chat-prose li > p + p {
+  margin-top: 0.4em;
+}
+.chat-prose ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.1em;
+}
+.chat-prose li.task-list-item {
+  list-style: none;
+  padding-left: 0;
+}
+.chat-prose li.task-list-item > ul,
+.chat-prose li.task-list-item > ol {
+  padding-left: 1.6em;
+}
+.chat-prose blockquote {
+  padding-left: 0.9em;
+  border-left: 2px solid var(--hairline-strong);
+  color: var(--graphite);
+}
+.chat-prose blockquote > * + * {
+  margin-top: 0.5em;
+}
+.chat-prose hr {
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+.chat-prose a {
+  color: var(--notion-blue);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.chat-prose a:hover {
+  color: var(--blue-hover);
+}
+.chat-prose del {
+  color: var(--graphite);
+  text-decoration-thickness: 1px;
+}
+.chat-prose strong {
+  font-weight: 600;
+}
+.chat-prose :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+/* Tables: semantic markup, hairline separators, scroll on narrow columns. */
+.chat-table-wrap {
+  margin: 0.75em 0;
+  max-width: 100%;
+  overflow-x: auto;
 }
 .chat-prose table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.5;
 }
-.chat-prose th,
+.chat-prose th {
+  padding: 0.5em 0.75em;
+  border-bottom: 1px solid var(--hairline-strong);
+  color: var(--graphite);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
 .chat-prose td {
   padding: 0.5em 0.75em;
-  border: 1px solid var(--hairline-strong);
-  text-align: left;
+  border-bottom: 1px solid var(--hairline);
   vertical-align: top;
 }
-.chat-prose li > input[type="checkbox"] {
-  margin-right: 0.5em;
+.chat-prose tbody tr:last-child td {
+  border-bottom: 0;
 }
-.chat-prose blockquote {
-  padding-left: 1em;
-  border-left: 2px solid var(--hairline-strong);
-  color: var(--graphite);
+
+/* Fenced code: single restrained container, language label, copy, scroll. */
+.chat-code-block {
+  margin: 0.75em 0;
+  max-width: 100%;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--paper);
+  overflow: hidden;
 }
-.chat-prose hr {
-  margin-top: 1.25em;
-  border: 0;
-  border-top: 1px solid var(--hairline);
+.chat-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+.chat-code-lang {
+  color: var(--stone);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.chat-code-lang:empty {
+  display: none;
+}
+.chat-code-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  tab-size: 2;
+}
+.chat-prose .chat-code-pre code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+
+/* KaTeX: inherit theme text color, keep wide equations scrollable. */
+.chat-prose .katex {
+  font-size: 1.05em;
+}
+.chat-prose .katex-display {
+  margin: 0.85em 0;
+  padding: 0.15em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* A2 Elastic Wave — three dots, vertical travel with elastic deformation. */
+.elastic-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+}
+.elastic-dots > span {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: elastic-wave 1.45s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.elastic-dots > span:nth-child(2) {
+  animation-delay: 140ms;
+}
+.elastic-dots > span:nth-child(3) {
+  animation-delay: 280ms;
+}
+@keyframes elastic-wave {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  25% {
+    transform: translateY(-9px) scale(0.88, 1.12);
+  }
+  48% {
+    transform: translateY(2px) scale(1.2, 0.8);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .elastic-dots > span {
+    animation: none;
+  }
 }

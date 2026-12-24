@@ -1,16 +1,18 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import React from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/components/chat/useModelCatalog', () => ({
   useModelCatalog: () => [],
   findCatalogEntry: () => null,
 }))
 
-import { CodeBlock } from '../../src/components/chat/CodeBlock'
+import { CodeBlock, getCodeLanguage } from '../../src/components/chat/CodeBlock'
 import { MarkdownContent } from '../../src/components/chat/MarkdownContent'
 import { MessageList } from '../../src/components/chat/MessageList'
+
+afterEach(cleanup)
 
 describe('shared markdown renderer', () => {
   it('renders GFM tables and unchecked task items accessibly', () => {
@@ -61,10 +63,68 @@ describe('shared markdown renderer', () => {
   })
 })
 
+describe('markdown math', () => {
+  it('renders inline and block math as MathML instead of raw TeX', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: 'Inline $$x^2 + \\frac{a}{b}$$ text.\n\n$$\n\\int_0^1 x\\,dx\n$$',
+      }),
+    )
+
+    expect(container.querySelectorAll('math').length).toBe(2)
+    expect(container.querySelector('code')).toBeNull()
+  })
+
+  it('renders math inside table cells and fenced math blocks', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: '| Value |\n| --- |\n| $$a^2$$ |\n\n```math\nb^2\n```',
+      }),
+    )
+
+    expect(screen.getAllByRole('cell').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('math').length).toBe(2)
+  })
+
+  it('keeps single-dollar currency as literal text', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: 'Harga $5 dan $10, rentang $5-$10.',
+      }),
+    )
+
+    expect(container.querySelector('math')).toBeNull()
+    expect(container.textContent ?? '').toContain('$5 dan $10')
+    expect(container.textContent ?? '').toContain('$5-$10')
+  })
+
+  it('does not turn untrusted math commands into links', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: '$$\\href{javascript:alert(1)}{klik}$$',
+      }),
+    )
+
+    expect(container.querySelector('a')).toBeNull()
+    expect(container.querySelector('math')).toBeTruthy()
+  })
+
+  it('renders unclosed math and fenced blocks while streaming', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: 'Sedang menulis:\n\n```ts\nconst a = 1\n\n$$\\frac{1',
+      }),
+    )
+
+    expect(container.querySelector('pre')).toBeTruthy()
+    expect(container.textContent ?? '').toContain('const a = 1')
+  })
+})
+
 describe('markdown code block', () => {
   it('renders copy button', () => {
     render(React.createElement(CodeBlock, null, 'const x=1'))
-    const btn = screen.getByText(/salin/i)
+    const btn = screen.getByTestId('codeblock-copy')
     expect(btn).toBeTruthy()
     expect(btn.textContent?.toLowerCase()).toContain('salin')
   })
@@ -72,6 +132,12 @@ describe('markdown code block', () => {
     render(React.createElement(CodeBlock, null, 'const hello = "world"'))
     const code = screen.getByText(/const hello/)
     expect(code).toBeTruthy()
+  })
+  it('reads the fence language for the code block label', () => {
+    expect(getCodeLanguage('hljs language-typescript')).toBe('typescript')
+    expect(getCodeLanguage('language-c++')).toBe('c++')
+    expect(getCodeLanguage('hljs')).toBeNull()
+    expect(getCodeLanguage(undefined)).toBeNull()
   })
   it('renders fenced code blocks without leaking React node tokens', () => {
     const content = [
