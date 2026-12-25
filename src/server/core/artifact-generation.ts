@@ -130,7 +130,7 @@ export async function finalizeTerminalRun({
 }: {
   genId: string
   status: 'completed' | 'failed' | 'cancelled'
-  error?: { message: string; code?: string }
+  error?: { message: string; code?: string } | null
 }): Promise<boolean> {
   const rows = await db
     .update(generationRuns)

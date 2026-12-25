@@ -127,6 +127,7 @@ if (typeof window !== 'undefined') {
 }
 
 export const controllers = new Map<string, AbortController>()
+const cancelledGenerations = new Set<string>()
 
 async function failChatGeneration({
   genId,
@@ -134,29 +135,48 @@ async function failChatGeneration({
   modelId,
   amount,
   signal,
+  partialText,
+  assistantMessageId,
 }: {
   genId: string
   userId: string
   modelId: string
   amount: number
   signal: AbortSignal
+  partialText?: string
+  assistantMessageId?: string
 }) {
   const timedOut =
     signal.reason instanceof DOMException &&
     signal.reason.name === 'TimeoutError'
+  const cancelled =
+    !timedOut && (signal.aborted || cancelledGenerations.has(genId))
   const code = timedOut ? 'ERR-004' : 'ERR-001'
+  const keptText = cancelled ? (partialText ?? '') : ''
   try {
     const won = await finalizeTerminalRun({
       genId,
-      status: signal.aborted && !timedOut ? 'cancelled' : 'failed',
-      error: { code, message: getZonaError(code).message },
+      status: cancelled ? 'cancelled' : 'failed',
+      error: cancelled ? null : { code, message: getZonaError(code).message },
     })
-    if (won)
+    if (won) {
+      if (keptText.trim().length > 0 && assistantMessageId) {
+        await db
+          .update(generationRuns)
+          .set({ content: keptText })
+          .where(eq(generationRuns.id, genId))
+        await db
+          .update(messages)
+          .set({ content: keptText })
+          .where(eq(messages.id, assistantMessageId))
+      }
       await refundCredits({ userId, generationRunId: genId, modelId, amount })
+    }
   } catch {
     logServerFailure('inference.settlement_failed')
   } finally {
     controllers.delete(genId)
+    cancelledGenerations.delete(genId)
   }
 }
 
@@ -395,6 +415,7 @@ async function sendMessageWithinCapacity(
 
   const startedAt = new Date()
   let firstTokenAt: number | null = null
+  let partialText = ''
   const startTime = Date.now()
 
   await db.insert(generationRuns).values({
@@ -548,9 +569,12 @@ async function sendMessageWithinCapacity(
           modelId: input.modelId,
           amount: cost,
           signal,
+          partialText,
+          assistantMessageId: assistantMsg.id,
         }),
-      onChunk: () => {
+      onChunk: ({ chunk }) => {
         if (firstTokenAt === null) firstTokenAt = Date.now()
+        if (chunk.type === 'text-delta') partialText += chunk.text
       },
       onFinish: async ({ content, text, usage, reasoningText }) => {
         const latencyMs = Date.now() - startTime
@@ -1153,6 +1177,8 @@ async function sendCompareWithinCapacity(
                 modelId,
                 amount: costs[i],
                 signal: generationSignal,
+                partialText: accumulatedContent,
+                assistantMessageId: assistantMsg.id,
               }),
             onChunk: () => {
               if (!firstTokenAts.has(genId))
@@ -1710,6 +1736,7 @@ async function retryChatWithinCapacity(
   controllers.set(newGenId, abortController)
   const startTime = Date.now()
   let firstTokenAt: number | null = null
+  let partialText = ''
   const generativeUiStrategy = await resolveGenerativeUiStrategy({
     modelId: gen.modelId,
     skillId: gen.skillId,
@@ -1733,9 +1760,12 @@ async function retryChatWithinCapacity(
         modelId: gen.modelId,
         amount: cost,
         signal: AbortSignal.any([signal, abortController.signal]),
+        partialText,
+        assistantMessageId: newMsg.id,
       }),
-    onChunk: () => {
+    onChunk: ({ chunk }) => {
       if (firstTokenAt === null) firstTokenAt = Date.now()
+      if (chunk.type === 'text-delta') partialText += chunk.text
     },
     onFinish: async ({ content, text, usage, reasoningText }) => {
       const latencyMs = Date.now() - startTime
@@ -1873,7 +1903,10 @@ export async function stopGenerationCore({
   if (!conv || conv.userId !== session.user.id)
     throw new AppError('Forbidden', 403, 'ERR-003')
   const ctrl = controllers.get(generationId)
-  if (ctrl) ctrl.abort()
+  if (ctrl) {
+    cancelledGenerations.add(generationId)
+    ctrl.abort()
+  }
   const usageRows = await db
     .select()
     .from(creditTransactions)
