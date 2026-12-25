@@ -277,7 +277,9 @@ describe('Compare Card Layout: Fixed Header and Scrollable Content', () => {
 
     render(<CompareGrid generations={generations} />)
     const grid = screen.getByTestId('compare-grid')
-    expect(grid.className).toContain('md:grid-cols-2')
+    expect(grid.className).toContain(
+      'md:grid-cols-[repeat(2,minmax(520px,1fr))]',
+    )
     const columns = screen.getAllByTestId('model-column')
     expect(columns.length).toBe(2)
   })
@@ -306,7 +308,9 @@ describe('Compare Card Layout: Fixed Header and Scrollable Content', () => {
 
     render(<CompareGrid generations={generations} />)
     const grid = screen.getByTestId('compare-grid')
-    expect(grid.className).toContain('md:grid-cols-2')
+    expect(grid.className).toContain(
+      'md:grid-cols-[repeat(2,minmax(520px,1fr))]',
+    )
     const columns = screen.getAllByTestId('model-column')
     expect(columns.length).toBe(3)
   })
@@ -336,7 +340,7 @@ describe('Compare Card Layout: Fixed Header and Scrollable Content', () => {
     expect(headerGpt.textContent).toContain('OpenAI')
   })
 
-  it('applies items-stretch and adaptive min/max height classes to ensure equal height', () => {
+  it('keeps natural independent heights with adaptive min/max height classes', () => {
     const generations = [
       {
         id: 'gen-short',
@@ -354,11 +358,11 @@ describe('Compare Card Layout: Fixed Header and Scrollable Content', () => {
 
     render(<CompareGrid generations={generations} />)
     const grid = screen.getByTestId('compare-grid')
-    expect(grid.className).toContain('items-stretch')
+    expect(grid.className).toContain('items-start')
 
     const columns = screen.getAllByTestId('model-column')
     for (const col of columns) {
-      expect(col.className).toContain('h-full')
+      expect(col.className).not.toContain('h-full')
       expect(col.className).toContain('min-h-[140px]')
       expect(col.className).toContain('max-h-[640px]')
     }

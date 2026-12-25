@@ -140,7 +140,7 @@ export const ModelColumn = memo(function ModelColumn({
     <div
       ref={cardRef}
       data-testid="model-column"
-      className="flex h-full min-h-[140px] max-h-[640px] sm:max-h-[680px] min-w-0 max-w-full w-full flex-col overflow-hidden rounded-lg border border-hairline bg-pure-white"
+      className="flex min-h-[140px] max-h-[640px] sm:max-h-[680px] min-w-0 max-w-full w-full flex-col overflow-hidden rounded-lg border border-hairline bg-pure-white"
     >
       <div
         data-testid="model-column-header"
@@ -271,6 +271,7 @@ export const ModelColumn = memo(function ModelColumn({
                 contentParts={generation.contentParts}
                 isStreaming={generation.status === 'streaming'}
                 storageKey={`gen:${generation.id}`}
+                modelLabel={entry?.displayName ?? generation.modelId}
                 renderMarkdown={(text) => (
                   <div className="min-w-0">
                     {text ? (

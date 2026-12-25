@@ -16,11 +16,13 @@ describe('compare grid layout constants & sizing', () => {
     expect(COMPARE_CONTAINER_CLASS).toContain('w-full')
   })
 
-  it('defines stable 2-column responsive grid with items-stretch', () => {
+  it('defines stable 2-column grid with a 520px minimum column width and natural heights', () => {
     expect(COMPARE_GRID_CLASS).toContain('grid')
     expect(COMPARE_GRID_CLASS).toContain('grid-cols-1')
-    expect(COMPARE_GRID_CLASS).toContain('md:grid-cols-2')
-    expect(COMPARE_GRID_CLASS).toContain('items-stretch')
+    expect(COMPARE_GRID_CLASS).toContain(
+      'md:grid-cols-[repeat(2,minmax(520px,1fr))]',
+    )
+    expect(COMPARE_GRID_CLASS).toContain('items-start')
     expect(COMPARE_GRID_CLASS).toContain('gap-4')
   })
 
@@ -32,7 +34,9 @@ describe('compare grid layout constants & sizing', () => {
     const sizing = getCompareGridClasses(shortGenerations)
     expect(sizing.containerClass).toBe(COMPARE_CONTAINER_CLASS)
     expect(sizing.gridClass).toBe(COMPARE_GRID_CLASS)
-    expect(sizing.gridClass).toContain('md:grid-cols-2')
+    expect(sizing.gridClass).toContain(
+      'md:grid-cols-[repeat(2,minmax(520px,1fr))]',
+    )
   })
 
   it('returns identical grid classes regardless of long response lengths or asymmetric contents', () => {
@@ -43,7 +47,9 @@ describe('compare grid layout constants & sizing', () => {
     const sizing = getCompareGridClasses(mixedGenerations)
     expect(sizing.containerClass).toBe(COMPARE_CONTAINER_CLASS)
     expect(sizing.gridClass).toBe(COMPARE_GRID_CLASS)
-    expect(sizing.gridClass).toContain('md:grid-cols-2')
+    expect(sizing.gridClass).toContain(
+      'md:grid-cols-[repeat(2,minmax(520px,1fr))]',
+    )
   })
 
   it('maintains stable 2-column grid for 3 models without asymmetric width distortion', () => {

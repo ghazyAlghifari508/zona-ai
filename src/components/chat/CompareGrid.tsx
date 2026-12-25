@@ -1,7 +1,10 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
-import { getCompareGridClasses } from '@/lib/chat/compare-card-width'
+import {
+  COMPARE_SCROLL_CLASS,
+  getCompareGridClasses,
+} from '@/lib/chat/compare-card-width'
 import type { ResponseRatingState } from '@/lib/chat/response-rating'
 import { ModelColumn } from './ModelColumn'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
@@ -94,44 +97,46 @@ export function CompareGrid({
           </button>
         </div>
       ) : null}
-      <div data-testid="compare-grid" className={gridClass}>
-        {generations.map((g) => {
-          const entry = findCatalogEntry(catalog, g.modelId)
-          const isDisabled = entry?.isActive === false
-          return (
-            <div
-              key={g.id}
-              data-testid={`compare-column-${g.modelId}`}
-              className="flex h-full flex-col min-w-0"
-            >
-              {isDisabled && (
-                <div
-                  data-testid={`column-disabled-indicator-${g.modelId}`}
-                  className="mb-2.5 flex items-start gap-1.5 text-[11.5px] leading-snug text-coral"
-                >
-                  <HugeiconsIcon
-                    icon={Alert02Icon}
-                    size={13}
-                    strokeWidth={2}
-                    className="mt-0.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 break-words">
-                    <span className="font-medium">Tidak tersedia</span>
-                    {entry.disabledReason ? ` — ${entry.disabledReason}` : ''}
-                  </span>
-                </div>
-              )}
-              <ModelColumn
-                generation={g}
-                onRetry={isDisabled ? undefined : onRetry}
-                onStop={onStop}
-                onOpenArtifact={onOpenArtifact}
-                onRateResponse={onRateResponse}
-              />
-            </div>
-          )
-        })}
+      <div className={COMPARE_SCROLL_CLASS}>
+        <div data-testid="compare-grid" className={gridClass}>
+          {generations.map((g) => {
+            const entry = findCatalogEntry(catalog, g.modelId)
+            const isDisabled = entry?.isActive === false
+            return (
+              <div
+                key={g.id}
+                data-testid={`compare-column-${g.modelId}`}
+                className="flex flex-col min-w-0"
+              >
+                {isDisabled && (
+                  <div
+                    data-testid={`column-disabled-indicator-${g.modelId}`}
+                    className="mb-2.5 flex items-start gap-1.5 text-[11.5px] leading-snug text-coral"
+                  >
+                    <HugeiconsIcon
+                      icon={Alert02Icon}
+                      size={13}
+                      strokeWidth={2}
+                      className="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 break-words">
+                      <span className="font-medium">Tidak tersedia</span>
+                      {entry.disabledReason ? ` — ${entry.disabledReason}` : ''}
+                    </span>
+                  </div>
+                )}
+                <ModelColumn
+                  generation={g}
+                  onRetry={isDisabled ? undefined : onRetry}
+                  onStop={onStop}
+                  onOpenArtifact={onOpenArtifact}
+                  onRateResponse={onRateResponse}
+                />
+              </div>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
