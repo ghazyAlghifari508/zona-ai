@@ -88,9 +88,19 @@ export type SvgTransformValue = z.infer<typeof svgTransformValueSchema>
 
 const SVG_POINTS_ARRAY_MAX = 64
 
+const svgPointPairSchema = z
+  .string()
+  .max(64)
+  .regex(
+    /^-?(?:\d+\.?\d*|\.\d+)(?:[\s,]+-?(?:\d+\.?\d*|\.\d+))$/,
+    'Invalid SVG point',
+  )
+
+const svgPointsItemSchema = z.union([numericValueSchema, svgPointPairSchema])
+
 const svgPointsValueSchema = z.union([
   z.string().max(SVG_LIMITS.maxPathLength),
-  z.array(numericValueSchema).min(2).max(SVG_POINTS_ARRAY_MAX),
+  z.array(svgPointsItemSchema).min(1).max(SVG_POINTS_ARRAY_MAX),
 ])
 
 export type SvgPointsValue = z.infer<typeof svgPointsValueSchema>
@@ -650,15 +660,23 @@ export function validateSvgDocument(doc: SvgDocument): SvgValidationResult {
       }
     }
     if (Array.isArray(props.points)) {
-      if (props.points.length < 2 || props.points.length % 2 !== 0) {
+      let coordinates = 0
+      for (const item of props.points) {
+        if (typeof item === 'string') {
+          coordinates += 2
+        } else {
+          coordinates += 1
+          if (
+            typeof item === 'number' &&
+            Math.abs(item) > SVG_LIMITS.maxCoordinate
+          ) {
+            return 'svg-invalid-points'
+          }
+        }
+      }
+      if (coordinates < 2 || coordinates % 2 !== 0) {
         return 'svg-invalid-points'
       }
-      const outOfRange = props.points.some(
-        (value) =>
-          typeof value === 'number' &&
-          Math.abs(value) > SVG_LIMITS.maxCoordinate,
-      )
-      if (outOfRange) return 'svg-invalid-points'
     }
     if (
       typeof props.content === 'string' &&

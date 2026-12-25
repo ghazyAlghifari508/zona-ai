@@ -92,10 +92,17 @@ function pointsAttr(
 ): string | undefined {
   if (value === undefined) return undefined
   if (typeof value === 'string') return value
-  const numbers = value
-    .map((item) => resolveNumber(item, ctx))
-    .filter((item): item is number => item !== undefined)
-  return numbers.length === value.length ? numbers.join(' ') : undefined
+  const parts: string[] = []
+  for (const item of value) {
+    if (typeof item === 'string') {
+      parts.push(item)
+      continue
+    }
+    const resolved = resolveNumber(item, ctx)
+    if (resolved === undefined) return undefined
+    parts.push(String(resolved))
+  }
+  return parts.join(' ')
 }
 
 function transformFromProps(
