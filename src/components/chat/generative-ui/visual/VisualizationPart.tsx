@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { svgNamespace } from '@/lib/generative-ui/svg'
 import type { VisualizationSpec } from '@/lib/generative-ui/visual-schema'
+import { ExpandableVisualization } from '../ExpandableVisualization'
 import { SvgCanvas } from '../SvgCanvas'
 import { AnimationView } from './AnimationView'
 import { DiagramView } from './DiagramView'
@@ -72,16 +73,24 @@ function VisualizationBody({
 export function VisualizationPart({
   spec,
   storageKey,
+  modelLabel,
 }: {
   spec: VisualizationSpec
   storageKey: string
+  modelLabel?: string
 }) {
   const namespace = svgNamespace(`${storageKey}-${spec.id}`)
   return (
     <VisualizationErrorBoundary>
-      <div className="min-w-0" data-visualization-id={spec.id}>
-        <VisualizationBody spec={spec} namespace={namespace} />
-      </div>
+      <ExpandableVisualization
+        kind="visual"
+        spec={spec}
+        modelLabel={modelLabel}
+      >
+        <div className="min-w-0" data-visualization-id={spec.id}>
+          <VisualizationBody spec={spec} namespace={namespace} />
+        </div>
+      </ExpandableVisualization>
     </VisualizationErrorBoundary>
   )
 }

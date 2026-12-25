@@ -238,12 +238,28 @@ function resolveNumericValue(
   return null
 }
 
+function compactLayoutProps(
+  props: GenerativeUiLayoutProps | undefined,
+  compact: boolean,
+): GenerativeUiLayoutProps | undefined {
+  if (!compact) return props
+  return {
+    gap: props?.gap === 'xs' ? 'xs' : 'sm',
+    width: props?.width,
+    padding: props?.padding,
+    border: props?.border,
+    background: props?.background,
+  }
+}
+
 function StackPrimitive({ node, children }: PrimitiveProps<'Stack'>) {
+  const { mode } = usePresentation()
+  const compact = mode === 'compact'
   return (
     <div
       className={cn(
         'flex min-w-0 flex-col',
-        layoutClass(node.props, {
+        layoutClass(compactLayoutProps(node.props, compact), {
           padding: 'none',
           border: false,
           background: 'none',
@@ -256,11 +272,14 @@ function StackPrimitive({ node, children }: PrimitiveProps<'Stack'>) {
 }
 
 function RowPrimitive({ node, children }: PrimitiveProps<'Row'>) {
+  const { mode } = usePresentation()
+  const compact = mode === 'compact'
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-row flex-wrap',
-        layoutClass(node.props, {
+        'flex min-w-0',
+        compact ? 'flex-col items-stretch' : 'flex-row flex-wrap',
+        layoutClass(compactLayoutProps(node.props, compact), {
           padding: 'none',
           border: false,
           background: 'none',
@@ -273,12 +292,14 @@ function RowPrimitive({ node, children }: PrimitiveProps<'Row'>) {
 }
 
 function GridPrimitive({ node, children }: PrimitiveProps<'Grid'>) {
+  const { mode } = usePresentation()
+  const compact = mode === 'compact'
   return (
     <div
       className={cn(
         'grid min-w-0',
-        GRID_COLUMN_CLASS[node.props?.columns ?? 2],
-        layoutClass(node.props, {
+        GRID_COLUMN_CLASS[compact ? 1 : (node.props?.columns ?? 2)],
+        layoutClass(compactLayoutProps(node.props, compact), {
           padding: 'none',
           border: false,
           background: 'none',
@@ -291,12 +312,14 @@ function GridPrimitive({ node, children }: PrimitiveProps<'Grid'>) {
 }
 
 function ContainerPrimitive({ node, children }: PrimitiveProps<'Container'>) {
-  return (
+  const { mode, viewportOverride } = usePresentation()
+  const compact = mode === 'compact'
+  const content = (
     <div
       className={cn(
         'flex min-w-0 flex-col',
-        layoutClass(node.props, {
-          padding: 'md',
+        layoutClass(compactLayoutProps(node.props, compact), {
+          padding: compact ? 'sm' : 'md',
           border: true,
           background: 'surface',
         }),
@@ -307,6 +330,11 @@ function ContainerPrimitive({ node, children }: PrimitiveProps<'Container'>) {
       {children}
     </div>
   )
+  const viewport = viewportOverride ?? node.props?.viewport
+  if (viewport) {
+    return <VirtualViewport viewport={viewport}>{content}</VirtualViewport>
+  }
+  return content
 }
 
 function DividerPrimitive(_props: PrimitiveProps<'Divider'>) {

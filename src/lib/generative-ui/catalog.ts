@@ -54,7 +54,7 @@ export const GENERATIVE_UI_CATALOG: Record<
     description:
       'Bordered surface for one composed unit or a UI preview. Defaults: border true, background surface, padding md. Use sparingly.',
     usage:
-      'Container(gap?, align?, justify?, width?, padding?: none|sm|md, border?: boolean, background?: surface|paper|muted|success|warning|danger|info|accent-blue|accent-coral|accent-marigold|accent-midnight|ink, radius?: none|sm|md|lg, elevation?: none|subtle)',
+      'Container(gap?, align?, justify?, width?, padding?: none|sm|md, border?: boolean, background?: surface|paper|muted|success|warning|danger|info|accent-blue|accent-coral|accent-marigold|accent-midnight|ink, radius?: none|sm|md|lg, elevation?: none|subtle, viewport?: desktop|tablet|mobile|{width,height})',
     allowedChildren: true,
     actions: [],
     stateBindings: [],

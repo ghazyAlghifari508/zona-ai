@@ -14,6 +14,7 @@ type Props = {
   contentParts?: ResponsePart[]
   isStreaming: boolean
   storageKey: string
+  modelLabel?: string
   renderMarkdown: (content: string) => ReactNode
 }
 
@@ -22,6 +23,7 @@ export function AssistantContent({
   contentParts,
   isStreaming,
   storageKey,
+  modelLabel,
   renderMarkdown,
 }: Props) {
   const display = resolveChecklistDisplay(content, isStreaming)
@@ -57,6 +59,7 @@ export function AssistantContent({
               key={`${storageKey}:${part.id}`}
               spec={part.spec}
               namespace={`${storageKey}:${part.id}`}
+              modelLabel={modelLabel}
             />
           )
         }
@@ -66,6 +69,7 @@ export function AssistantContent({
               key={`${storageKey}:${part.id}`}
               spec={part.spec}
               storageKey={storageKey}
+              modelLabel={modelLabel}
             />
           )
         }

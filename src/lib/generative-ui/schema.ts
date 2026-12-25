@@ -227,6 +227,7 @@ const containerPropsSchema = z
     ...layoutFields,
     radius: z.enum(['none', 'sm', 'md', 'lg']).optional(),
     elevation: z.enum(['none', 'subtle']).optional(),
+    viewport: previewViewportSchema.optional(),
   })
   .strict()
 

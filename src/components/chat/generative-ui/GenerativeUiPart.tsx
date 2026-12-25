@@ -13,6 +13,7 @@ import {
   isGenerativeUiNodeVisible,
 } from '@/lib/generative-ui/state'
 import { svgNamespace } from '@/lib/generative-ui/svg'
+import { ExpandableVisualization } from './ExpandableVisualization'
 import {
   GENERATIVE_UI_REGISTRY,
   type GenerativeUiRenderContext,
@@ -167,9 +168,11 @@ function GenerativeUiNodeView({
 export function GenerativeUiPart({
   spec,
   namespace,
+  modelLabel,
 }: {
   spec: GenerativeUiSpec
   namespace?: string
+  modelLabel?: string
 }) {
   const [state, setState] = useState(() => createGenerativeUiState(spec))
   const recentUpdates = useRef<number[]>([])
@@ -196,9 +199,11 @@ export function GenerativeUiPart({
 
   return (
     <GenerativeUiErrorBoundary>
-      <div className="@container min-w-0" data-generative-ui-id={spec.id}>
-        <GenerativeUiNodeView node={spec.root} ctx={ctx} />
-      </div>
+      <ExpandableVisualization kind="ui" spec={spec} modelLabel={modelLabel}>
+        <div className="@container min-w-0" data-generative-ui-id={spec.id}>
+          <GenerativeUiNodeView node={spec.root} ctx={ctx} />
+        </div>
+      </ExpandableVisualization>
     </GenerativeUiErrorBoundary>
   )
 }

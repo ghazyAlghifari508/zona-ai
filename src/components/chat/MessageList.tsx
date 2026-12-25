@@ -479,6 +479,7 @@ const MessageItem = memo(function MessageItem({
                 contentParts={message.contentParts}
                 isStreaming={Boolean(message.streaming)}
                 storageKey={`msg:${message.id}`}
+                modelLabel={entry?.displayName ?? message.modelId}
                 renderMarkdown={(text) => <MarkdownContent text={text} />}
               />
             )}
