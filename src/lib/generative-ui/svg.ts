@@ -76,6 +76,27 @@ const transformSchema = z
 
 export type SvgTransform = z.infer<typeof transformSchema>
 
+const SVG_TRANSFORM_STRING =
+  /^(?:(?:translate|rotate|scale)\(\s*-?(?:\d+\.?\d*|\.\d+)(?:[\s,]+-?(?:\d+\.?\d*|\.\d+)){0,2}\s*\)\s*){1,6}$/
+
+const svgTransformValueSchema = z.union([
+  transformSchema,
+  z.string().max(160).regex(SVG_TRANSFORM_STRING, 'Invalid SVG transform'),
+])
+
+export type SvgTransformValue = z.infer<typeof svgTransformValueSchema>
+
+const SVG_POINTS_ARRAY_MAX = 64
+
+const svgPointsValueSchema = z.union([
+  z.string().max(SVG_LIMITS.maxPathLength),
+  z.array(numericValueSchema).min(2).max(SVG_POINTS_ARRAY_MAX),
+])
+
+export type SvgPointsValue = z.infer<typeof svgPointsValueSchema>
+
+const SVG_DASHARRAY = /^[0-9.,\s-]{1,64}$/
+
 export const SVG_ELEMENT_TYPES = [
   'g',
   'rect',
@@ -653,6 +674,16 @@ export function validateSvgDocument(doc: SvgDocument): SvgValidationResult {
         props.transform.rotate ?? 0,
       ]
       if (values.some((value) => Math.abs(value) > SVG_LIMITS.maxCoordinate)) {
+        return 'svg-transform-range'
+      }
+    }
+    if (typeof props.transform === 'string') {
+      const numbers = props.transform.match(/-?(?:\d+\.?\d*|\.\d+)/g) ?? []
+      if (
+        numbers.some(
+          (value) => Math.abs(Number(value)) > SVG_LIMITS.maxCoordinate,
+        )
+      ) {
         return 'svg-transform-range'
       }
     }

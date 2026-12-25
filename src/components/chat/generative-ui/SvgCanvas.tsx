@@ -110,8 +110,17 @@ function transformFromProps(
   if (transform && typeof transform !== 'string' && transform.translate) {
     parts.push(`translate(${transform.translate[0]} ${transform.translate[1]})`)
   }
-  if (transform?.rotate !== undefined) parts.push(`rotate(${transform.rotate})`)
-  if (transform?.scale !== undefined) {
+  if (
+    transform &&
+    typeof transform !== 'string' &&
+    transform.rotate !== undefined
+  )
+    parts.push(`rotate(${transform.rotate})`)
+  if (
+    transform &&
+    typeof transform !== 'string' &&
+    transform.scale !== undefined
+  ) {
     parts.push(
       typeof transform.scale === 'number'
         ? `scale(${transform.scale})`
@@ -292,9 +301,21 @@ function SvgNodeView({ node, state }: { node: SvgNode; state: RenderState }) {
         />
       )
     case 'polyline':
-      return <polyline {...attrs} id={id} points={props.points} />
+      return (
+        <polyline
+          {...attrs}
+          id={id}
+          points={pointsAttr(props.points, state.ctx)}
+        />
+      )
     case 'polygon':
-      return <polygon {...attrs} id={id} points={props.points} />
+      return (
+        <polygon
+          {...attrs}
+          id={id}
+          points={pointsAttr(props.points, state.ctx)}
+        />
+      )
     case 'path':
       return <path {...attrs} id={id} d={props.d} />
     case 'text': {
