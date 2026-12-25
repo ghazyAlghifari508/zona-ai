@@ -1,6 +1,13 @@
 import type { ComponentType, GenerativeUiAction } from './schema'
 
-export type GenerativeUiStateBinding = 'text' | 'checked' | 'value'
+export type GenerativeUiStateBinding =
+  | 'text'
+  | 'derived'
+  | 'checked'
+  | 'value'
+  | 'number'
+  | 'selection'
+  | 'active'
 
 export type GenerativeUiCatalogEntry = {
   type: ComponentType
@@ -17,39 +24,44 @@ export const GENERATIVE_UI_CATALOG: Record<
 > = {
   Stack: {
     type: 'Stack',
-    description: 'Vertical group of child components.',
-    usage: 'Stack(gap?: sm|md|lg)',
+    description: 'Vertical group.',
+    usage:
+      'Stack(gap?: xs|sm|md|lg, align?, justify?, width?, padding?, border?, background?)',
     allowedChildren: true,
     actions: [],
     stateBindings: [],
   },
   Row: {
     type: 'Row',
-    description: 'Horizontal wrapping group of child components.',
-    usage: 'Row(gap?: sm|md|lg)',
+    description: 'Horizontal wrapping group.',
+    usage:
+      'Row(gap?: xs|sm|md|lg, align?, justify?, width?, padding?, border?, background?)',
     allowedChildren: true,
     actions: [],
     stateBindings: [],
   },
   Grid: {
     type: 'Grid',
-    description: 'Equal-width grid of child components.',
-    usage: 'Grid(columns?: 1|2|3, gap?: sm|md|lg)',
+    description: 'Responsive equal-width grid.',
+    usage:
+      'Grid(columns?: 1|2|3|4, gap?: xs|sm|md|lg, align?, width?, padding?, border?, background?)',
     allowedChildren: true,
     actions: [],
     stateBindings: [],
   },
   Container: {
     type: 'Container',
-    description: 'Bordered group for a single composed unit. Use sparingly.',
-    usage: 'Container(gap?: sm|md|lg)',
+    description:
+      'Bordered surface for one composed unit or a UI preview. Defaults: border true, background surface, padding md. Use sparingly.',
+    usage:
+      'Container(gap?, align?, justify?, width?, padding?: none|sm|md, border?: boolean, background?: surface|paper|muted|success|warning|danger|info)',
     allowedChildren: true,
     actions: [],
     stateBindings: [],
   },
   Divider: {
     type: 'Divider',
-    description: 'Horizontal hairline separator.',
+    description: 'Hairline separator.',
     usage: 'Divider()',
     allowedChildren: false,
     actions: [],
@@ -57,65 +69,100 @@ export const GENERATIVE_UI_CATALOG: Record<
   },
   Spacer: {
     type: 'Spacer',
-    description: 'Vertical space between elements.',
-    usage: 'Spacer(size?: sm|md|lg)',
+    description: 'Vertical space.',
+    usage: 'Spacer(size?: xs|sm|md|lg)',
     allowedChildren: false,
     actions: [],
     stateBindings: [],
   },
   Text: {
     type: 'Text',
-    description: 'Body text. May bind to state.',
-    usage: 'Text(text | {state}, tone?: default|muted)',
+    description: 'Body text. text may be literal, {state}, or {derived}.',
+    usage:
+      'Text(text | {state} | {derived}, tone?: default|muted, color?: default|muted|success|warning|danger|info|accent, emphasis?: normal|medium|semibold, align?: left|center|right, size?: sm|md|lg)',
     allowedChildren: false,
     actions: [],
-    stateBindings: ['text'],
+    stateBindings: ['text', 'derived'],
   },
   Heading: {
     type: 'Heading',
     description: 'Section heading inside a component.',
-    usage: 'Heading(text | {state}, level?: 2|3|4)',
+    usage: 'Heading(text | {state} | {derived}, level?: 2|3|4, align?)',
     allowedChildren: false,
     actions: [],
-    stateBindings: ['text'],
+    stateBindings: ['text', 'derived'],
   },
   Caption: {
     type: 'Caption',
-    description: 'Small muted helper text.',
-    usage: 'Caption(text | {state})',
+    description: 'Small muted helper or illustrative-data note.',
+    usage: 'Caption(text | {state} | {derived}, align?)',
     allowedChildren: false,
     actions: [],
-    stateBindings: ['text'],
+    stateBindings: ['text', 'derived'],
   },
   Label: {
     type: 'Label',
     description: 'Short label above or beside a control.',
-    usage: 'Label(text | {state})',
+    usage: 'Label(text | {state} | {derived})',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: ['text', 'derived'],
+  },
+  Metric: {
+    type: 'Metric',
+    description: 'Label, prominent value, optional unit and caption.',
+    usage: 'Metric(label, value | {derived}, unit?, caption?, tone?)',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: ['text', 'derived'],
+  },
+  Progress: {
+    type: 'Progress',
+    description: 'Linear progress bar with optional label and value.',
+    usage:
+      'Progress(value: number | {derived}, max?: number>0, label?, unit?, showValue?, tone?: default|success|warning|danger|accent)',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: ['derived'],
+  },
+  Status: {
+    type: 'Status',
+    description: 'Contextual status indicator with tone.',
+    usage: 'Status(label | {state}, tone: neutral|success|warning|danger|info)',
     allowedChildren: false,
     actions: [],
     stateBindings: ['text'],
   },
   Button: {
     type: 'Button',
-    description: 'Triggers one allowlisted action.',
-    usage: 'Button(label, action, variant?: primary|secondary|ghost)',
+    description: 'Triggers one allowlisted local action.',
+    usage:
+      'Button(label, action, variant?: primary|secondary|ghost, disabled?: {state,equals|notEquals})',
     allowedChildren: false,
     actions: ['setState', 'toggleState', 'resetState', 'copyText'],
     stateBindings: [],
   },
   Checkbox: {
     type: 'Checkbox',
-    description: 'Boolean control bound to a boolean state key.',
-    usage: 'Checkbox(label, bind: boolean state key)',
+    description: 'Boolean checkbox bound to a boolean state key.',
+    usage: 'Checkbox(label, bind: boolean key, disabled?)',
+    allowedChildren: false,
+    actions: ['toggleState'],
+    stateBindings: ['checked'],
+  },
+  Toggle: {
+    type: 'Toggle',
+    description: 'Switch-style boolean control bound to a boolean state key.',
+    usage: 'Toggle(label, bind: boolean key, disabled?)',
     allowedChildren: false,
     actions: ['toggleState'],
     stateBindings: ['checked'],
   },
   Input: {
     type: 'Input',
-    description: 'Text control bound to a string state key.',
+    description: 'Text input bound to a string state key.',
     usage:
-      'Input(bind: string state key, label?, placeholder?, inputType?: text|number)',
+      'Input(bind: string key, label?, placeholder?, inputType?: text|number, required?, disabled?)',
     allowedChildren: false,
     actions: ['setState'],
     stateBindings: ['value'],

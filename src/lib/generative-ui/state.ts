@@ -1,4 +1,10 @@
 import {
+  type CalcValue,
+  type DerivedEvaluation,
+  evaluateCalcDerived,
+  formatCalcNumber,
+} from './calc'
+import {
   GENERATIVE_UI_LIMITS,
   type GenerativeUiAction,
   type GenerativeUiSpec,
@@ -15,13 +21,41 @@ export function createGenerativeUiState(
   return { ...(spec.initialState ?? {}) }
 }
 
+export function evaluateGenerativeUiDerived(
+  spec: GenerativeUiSpec,
+  state: GenerativeUiState,
+): DerivedEvaluation {
+  return evaluateCalcDerived(spec.derived, state)
+}
+
+function formatDerivedValue(value: CalcValue): string {
+  if (typeof value === 'number') {
+    return formatCalcNumber(value, { style: 'number' })
+  }
+  if (typeof value === 'boolean') return value ? 'Ya' : 'Tidak'
+  return value
+}
+
 export function resolveGenerativeUiText(
   value: GenerativeUiTextValue | undefined,
   state: GenerativeUiState,
+  derived?: DerivedEvaluation,
 ): string {
   if (value === undefined) return ''
   if (typeof value === 'string') return value
-  return String(state[value.state] ?? '')
+  if ('state' in value) return String(state[value.state] ?? '')
+  const result = derived?.values[value.derived]
+  if (result === undefined) return '—'
+  return formatDerivedValue(result)
+}
+
+export function matchesGenerativeUiCondition(
+  condition: GenerativeUiVisibility | undefined,
+  state: GenerativeUiState,
+): boolean {
+  if (!condition) return false
+  if ('equals' in condition) return state[condition.state] === condition.equals
+  return state[condition.state] !== condition.notEquals
 }
 
 export function isGenerativeUiNodeVisible(
@@ -29,8 +63,7 @@ export function isGenerativeUiNodeVisible(
   state: GenerativeUiState,
 ): boolean {
   if (!visible) return true
-  if ('equals' in visible) return state[visible.state] === visible.equals
-  return state[visible.state] !== visible.notEquals
+  return matchesGenerativeUiCondition(visible, state)
 }
 
 export type GenerativeUiActionOutcome = {
@@ -50,7 +83,7 @@ export function applyGenerativeUiAction(
     return { state, changed: false }
   }
   const initial = spec.initialState ?? {}
-  if (!(action.path in initial)) {
+  if (!Object.hasOwn(initial, action.path)) {
     return { state, changed: false }
   }
   if (action.type === 'toggleState') {

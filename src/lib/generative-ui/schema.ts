@@ -1,4 +1,10 @@
 import { z } from 'zod'
+import {
+  analyzeCalcExpression,
+  CALC_LIMITS,
+  type CalcExpression,
+  calcExpressionSchema,
+} from './calc'
 import { GENERATIVE_UI_CATALOG } from './catalog'
 
 export const GENERATIVE_UI_VERSION = 1
@@ -14,19 +20,39 @@ export const GENERATIVE_UI_LIMITS = {
   maxCopyTextLength: 1000,
   maxSpecsPerMessage: 4,
   maxStateUpdatesPerSecond: 30,
+  maxOptions: 10,
+  maxChecklistItems: 30,
+  maxQuizQuestions: 20,
+  maxQuizOptions: 6,
+  maxTableColumns: 8,
+  maxTableRows: 40,
+  maxTableCellLength: 160,
+  maxChartCategories: 30,
+  maxChartSeries: 4,
+  maxChartSlices: 12,
+  maxChartScatterPoints: 80,
+  maxTabs: 6,
 } as const
 
 const componentIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,47}$/, 'Invalid component identifier')
 
+const shortIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, 'Invalid item identifier')
+
 const statePathSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/, 'Invalid state key')
 
+const finiteNumberSchema = z
+  .number()
+  .refine(Number.isFinite, 'Number must be finite')
+
 const stateValueSchema = z.union([
   z.string().max(GENERATIVE_UI_LIMITS.maxStateStringLength),
-  z.number().refine(Number.isFinite, 'Number must be finite'),
+  finiteNumberSchema,
   z.boolean(),
 ])
 
@@ -34,20 +60,38 @@ export type GenerativeUiStateValue = z.infer<typeof stateValueSchema>
 
 const textSchema = z.string().max(GENERATIVE_UI_LIMITS.maxTextLength)
 
+const shortTextSchema = z.string().max(60)
+
 const stateBindingSchema = z.object({ state: statePathSchema }).strict()
 
 export type GenerativeUiStateBinding = z.infer<typeof stateBindingSchema>
 
-const textValueSchema = z.union([textSchema, stateBindingSchema])
+const derivedBindingSchema = z.object({ derived: statePathSchema }).strict()
+
+export type GenerativeUiDerivedBinding = z.infer<typeof derivedBindingSchema>
+
+const textValueSchema = z.union([
+  textSchema,
+  stateBindingSchema,
+  derivedBindingSchema,
+])
 
 export type GenerativeUiTextValue = z.infer<typeof textValueSchema>
 
-const visibilitySchema = z.union([
+const numericValueSchema = z.union([
+  finiteNumberSchema,
+  stateBindingSchema,
+  derivedBindingSchema,
+])
+
+export type GenerativeUiNumericValue = z.infer<typeof numericValueSchema>
+
+const conditionSchema = z.union([
   z.object({ state: statePathSchema, equals: stateValueSchema }).strict(),
   z.object({ state: statePathSchema, notEquals: stateValueSchema }).strict(),
 ])
 
-export type GenerativeUiVisibility = z.infer<typeof visibilitySchema>
+export type GenerativeUiVisibility = z.infer<typeof conditionSchema>
 
 export const generativeUiActionSchema = z.discriminatedUnion('type', [
   z
@@ -69,37 +113,118 @@ export const generativeUiActionSchema = z.discriminatedUnion('type', [
 
 export type GenerativeUiAction = z.infer<typeof generativeUiActionSchema>
 
-const gapSchema = z.enum(['sm', 'md', 'lg'])
+const gapSchema = z.enum(['xs', 'sm', 'md', 'lg'])
 
 export type GenerativeUiGap = z.infer<typeof gapSchema>
 
-const layoutPropsSchema = z.object({ gap: gapSchema.optional() }).strict()
+const alignSchema = z.enum(['start', 'center', 'end', 'stretch'])
+const justifySchema = z.enum(['start', 'center', 'end', 'between'])
+const widthSchema = z.enum([
+  'auto',
+  'full',
+  'half',
+  'third',
+  'two-thirds',
+  'quarter',
+])
+const paddingSchema = z.enum(['none', 'sm', 'md'])
+const backgroundSchema = z.enum([
+  'none',
+  'surface',
+  'paper',
+  'muted',
+  'success',
+  'warning',
+  'danger',
+  'info',
+])
+const toneSchema = z.enum([
+  'default',
+  'muted',
+  'success',
+  'warning',
+  'danger',
+  'info',
+  'accent',
+])
+const statusToneSchema = z.enum([
+  'neutral',
+  'success',
+  'warning',
+  'danger',
+  'info',
+])
+const progressToneSchema = z.enum([
+  'default',
+  'success',
+  'warning',
+  'danger',
+  'accent',
+])
+const chartColorSchema = z.enum([
+  'blue',
+  'coral',
+  'marigold',
+  'sky',
+  'success',
+  'warning',
+  'neutral',
+])
+
+export type GenerativeUiTone = z.infer<typeof toneSchema>
+export type GenerativeUiStatusTone = z.infer<typeof statusToneSchema>
+export type GenerativeUiProgressTone = z.infer<typeof progressToneSchema>
+export type GenerativeUiChartColor = z.infer<typeof chartColorSchema>
+
+const layoutFields = {
+  gap: gapSchema.optional(),
+  align: alignSchema.optional(),
+  justify: justifySchema.optional(),
+  width: widthSchema.optional(),
+  padding: paddingSchema.optional(),
+  border: z.boolean().optional(),
+  background: backgroundSchema.optional(),
+}
+
+const layoutPropsSchema = z.object(layoutFields).strict()
 
 export type GenerativeUiLayoutProps = z.infer<typeof layoutPropsSchema>
 
 const gridPropsSchema = z
   .object({
-    gap: gapSchema.optional(),
-    columns: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+    ...layoutFields,
+    columns: z
+      .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
+      .optional(),
   })
   .strict()
 
 export type GenerativeUiGridProps = z.infer<typeof gridPropsSchema>
+
+const containerPropsSchema = z.object(layoutFields).strict()
+
+export type GenerativeUiContainerProps = z.infer<typeof containerPropsSchema>
 
 const emptyPropsSchema = z.object({}).strict()
 
 export type GenerativeUiEmptyProps = z.infer<typeof emptyPropsSchema>
 
 const spacerPropsSchema = z
-  .object({ size: z.enum(['sm', 'md', 'lg']).optional() })
+  .object({ size: z.enum(['xs', 'sm', 'md', 'lg']).optional() })
   .strict()
 
 export type GenerativeUiSpacerProps = z.infer<typeof spacerPropsSchema>
+
+const textAlignSchema = z.enum(['left', 'center', 'right'])
 
 const textPropsSchema = z
   .object({
     text: textValueSchema,
     tone: z.enum(['default', 'muted']).optional(),
+    color: toneSchema.optional(),
+    emphasis: z.enum(['normal', 'medium', 'semibold']).optional(),
+    align: textAlignSchema.optional(),
+    size: z.enum(['sm', 'md', 'lg']).optional(),
   })
   .strict()
 
@@ -109,12 +234,15 @@ const headingPropsSchema = z
   .object({
     text: textValueSchema,
     level: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    align: textAlignSchema.optional(),
   })
   .strict()
 
 export type GenerativeUiHeadingProps = z.infer<typeof headingPropsSchema>
 
-const captionPropsSchema = z.object({ text: textValueSchema }).strict()
+const captionPropsSchema = z
+  .object({ text: textValueSchema, align: textAlignSchema.optional() })
+  .strict()
 
 export type GenerativeUiCaptionProps = z.infer<typeof captionPropsSchema>
 
@@ -127,16 +255,31 @@ const buttonPropsSchema = z
     label: textSchema,
     action: generativeUiActionSchema,
     variant: z.enum(['primary', 'secondary', 'ghost']).optional(),
+    disabled: conditionSchema.optional(),
   })
   .strict()
 
 export type GenerativeUiButtonProps = z.infer<typeof buttonPropsSchema>
 
 const checkboxPropsSchema = z
-  .object({ label: textSchema, bind: statePathSchema })
+  .object({
+    label: textSchema,
+    bind: statePathSchema,
+    disabled: conditionSchema.optional(),
+  })
   .strict()
 
 export type GenerativeUiCheckboxProps = z.infer<typeof checkboxPropsSchema>
+
+const togglePropsSchema = z
+  .object({
+    label: textSchema,
+    bind: statePathSchema,
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiToggleProps = z.infer<typeof togglePropsSchema>
 
 const inputPropsSchema = z
   .object({
@@ -144,6 +287,8 @@ const inputPropsSchema = z
     bind: statePathSchema,
     placeholder: textSchema.optional(),
     inputType: z.enum(['text', 'number']).optional(),
+    required: z.boolean().optional(),
+    disabled: conditionSchema.optional(),
   })
   .strict()
 
@@ -160,9 +305,25 @@ export const GENERATIVE_UI_COMPONENT_TYPES = [
   'Heading',
   'Caption',
   'Label',
+  'Metric',
+  'Progress',
+  'Status',
   'Button',
   'Checkbox',
+  'Toggle',
   'Input',
+  'NumericInput',
+  'Textarea',
+  'Select',
+  'RadioGroup',
+  'Slider',
+  'SegmentedControl',
+  'Tabs',
+  'Tab',
+  'Checklist',
+  'Quiz',
+  'Chart',
+  'Table',
 ] as const
 
 export type ComponentType = (typeof GENERATIVE_UI_COMPONENT_TYPES)[number]
@@ -186,16 +347,32 @@ export type GenerativeUiNode =
   | NodeBase<'Stack', GenerativeUiLayoutProps>
   | NodeBase<'Row', GenerativeUiLayoutProps>
   | NodeBase<'Grid', GenerativeUiGridProps>
-  | NodeBase<'Container', GenerativeUiLayoutProps>
+  | NodeBase<'Container', GenerativeUiContainerProps>
   | NodeBase<'Divider', GenerativeUiEmptyProps>
   | NodeBase<'Spacer', GenerativeUiSpacerProps>
   | NodeBase<'Text', GenerativeUiTextProps>
   | NodeBase<'Heading', GenerativeUiHeadingProps>
   | NodeBase<'Caption', GenerativeUiCaptionProps>
   | NodeBase<'Label', GenerativeUiLabelProps>
+  | NodeWithRequiredProps<'Metric', GenerativeUiMetricProps>
+  | NodeWithRequiredProps<'Progress', GenerativeUiProgressProps>
+  | NodeWithRequiredProps<'Status', GenerativeUiStatusProps>
   | NodeWithRequiredProps<'Button', GenerativeUiButtonProps>
   | NodeWithRequiredProps<'Checkbox', GenerativeUiCheckboxProps>
+  | NodeWithRequiredProps<'Toggle', GenerativeUiToggleProps>
   | NodeWithRequiredProps<'Input', GenerativeUiInputProps>
+  | NodeWithRequiredProps<'NumericInput', GenerativeUiNumericInputProps>
+  | NodeWithRequiredProps<'Textarea', GenerativeUiTextareaProps>
+  | NodeWithRequiredProps<'Select', GenerativeUiSelectProps>
+  | NodeWithRequiredProps<'RadioGroup', GenerativeUiRadioGroupProps>
+  | NodeWithRequiredProps<'Slider', GenerativeUiSliderProps>
+  | NodeWithRequiredProps<'SegmentedControl', GenerativeUiSegmentedProps>
+  | NodeWithRequiredProps<'Tabs', GenerativeUiTabsProps>
+  | NodeWithRequiredProps<'Tab', GenerativeUiTabProps>
+  | NodeWithRequiredProps<'Checklist', GenerativeUiChecklistProps>
+  | NodeWithRequiredProps<'Quiz', GenerativeUiQuizProps>
+  | NodeWithRequiredProps<'Chart', GenerativeUiChartProps>
+  | NodeWithRequiredProps<'Table', GenerativeUiTableProps>
 
 export type GenerativeUiNodeOf<T extends ComponentType> = Extract<
   GenerativeUiNode,
@@ -204,7 +381,7 @@ export type GenerativeUiNodeOf<T extends ComponentType> = Extract<
 
 const baseNodeFields = {
   id: componentIdSchema,
-  visible: visibilitySchema.optional(),
+  visible: conditionSchema.optional(),
 }
 
 function containerNodeSchema<T extends ComponentType, P extends z.ZodType>(
@@ -216,6 +393,23 @@ function containerNodeSchema<T extends ComponentType, P extends z.ZodType>(
       ...baseNodeFields,
       type: z.literal(type),
       props: propsSchema.optional(),
+      children: z
+        .array(generativeUiNodeSchema)
+        .max(GENERATIVE_UI_LIMITS.maxChildrenPerNode)
+        .optional(),
+    })
+    .strict()
+}
+
+function requiredContainerNodeSchema<
+  T extends ComponentType,
+  P extends z.ZodType,
+>(type: T, propsSchema: P) {
+  return z
+    .object({
+      ...baseNodeFields,
+      type: z.literal(type),
+      props: propsSchema,
       children: z
         .array(generativeUiNodeSchema)
         .max(GENERATIVE_UI_LIMITS.maxChildrenPerNode)
@@ -255,16 +449,32 @@ export const generativeUiNodeSchema: z.ZodType<GenerativeUiNode> = z.lazy(() =>
     containerNodeSchema('Stack', layoutPropsSchema),
     containerNodeSchema('Row', layoutPropsSchema),
     containerNodeSchema('Grid', gridPropsSchema),
-    containerNodeSchema('Container', layoutPropsSchema),
+    containerNodeSchema('Container', containerPropsSchema),
     optionalLeafNodeSchema('Divider', emptyPropsSchema),
     optionalLeafNodeSchema('Spacer', spacerPropsSchema),
     optionalLeafNodeSchema('Text', textPropsSchema),
     optionalLeafNodeSchema('Heading', headingPropsSchema),
     optionalLeafNodeSchema('Caption', captionPropsSchema),
     optionalLeafNodeSchema('Label', labelPropsSchema),
+    requiredLeafNodeSchema('Metric', metricPropsSchema),
+    requiredLeafNodeSchema('Progress', progressPropsSchema),
+    requiredLeafNodeSchema('Status', statusPropsSchema),
     requiredLeafNodeSchema('Button', buttonPropsSchema),
     requiredLeafNodeSchema('Checkbox', checkboxPropsSchema),
+    requiredLeafNodeSchema('Toggle', togglePropsSchema),
     requiredLeafNodeSchema('Input', inputPropsSchema),
+    requiredLeafNodeSchema('NumericInput', numericInputPropsSchema),
+    requiredLeafNodeSchema('Textarea', textareaPropsSchema),
+    requiredLeafNodeSchema('Select', selectPropsSchema),
+    requiredLeafNodeSchema('RadioGroup', radioGroupPropsSchema),
+    requiredLeafNodeSchema('Slider', sliderPropsSchema),
+    requiredLeafNodeSchema('SegmentedControl', segmentedPropsSchema),
+    requiredContainerNodeSchema('Tabs', tabsPropsSchema),
+    requiredContainerNodeSchema('Tab', tabPropsSchema),
+    requiredLeafNodeSchema('Checklist', checklistPropsSchema),
+    requiredLeafNodeSchema('Quiz', quizPropsSchema),
+    requiredLeafNodeSchema('Chart', chartPropsSchema),
+    requiredLeafNodeSchema('Table', tablePropsSchema),
   ]),
 )
 
@@ -275,11 +485,19 @@ const initialStateSchema = z
     `State may define at most ${GENERATIVE_UI_LIMITS.maxStateKeys} keys`,
   )
 
+const derivedSchema = z
+  .record(statePathSchema, calcExpressionSchema)
+  .refine(
+    (derived) => Object.keys(derived).length <= CALC_LIMITS.maxDerivedKeys,
+    `Derived state may define at most ${CALC_LIMITS.maxDerivedKeys} keys`,
+  )
+
 const specObjectSchema = z
   .object({
     version: z.literal(GENERATIVE_UI_VERSION),
     id: componentIdSchema,
     initialState: initialStateSchema.optional(),
+    derived: derivedSchema.optional(),
     root: generativeUiNodeSchema,
   })
   .strict()
@@ -288,6 +506,7 @@ export type GenerativeUiSpec = {
   version: typeof GENERATIVE_UI_VERSION
   id: string
   initialState?: Record<string, GenerativeUiStateValue>
+  derived?: Record<string, CalcExpression>
   root: GenerativeUiNode
 }
 
@@ -322,36 +541,162 @@ function containsForbiddenKey(value: unknown, depth = 0): boolean {
   return false
 }
 
+function validateDerived(
+  spec: GenerativeUiSpec,
+  initialState: Record<string, GenerativeUiStateValue>,
+): string | null {
+  const derived = spec.derived ?? {}
+  const derivedKeys = new Set(Object.keys(derived))
+  const refsByKey = new Map<string, string[]>()
+  let totalNodes = 0
+
+  for (const key of derivedKeys) {
+    if (Object.hasOwn(initialState, key)) return 'derived-state-conflict'
+  }
+
+  for (const [key, expression] of Object.entries(derived)) {
+    const analysis = analyzeCalcExpression(expression)
+    if (analysis.depth > CALC_LIMITS.maxDepth) return 'expression-too-deep'
+    if (analysis.nodes > CALC_LIMITS.maxNodesPerExpression) {
+      return 'expression-too-complex'
+    }
+    totalNodes += analysis.nodes
+    if (totalNodes > CALC_LIMITS.maxTotalNodes) return 'expression-too-complex'
+    for (const ref of analysis.refs) {
+      if (!Object.hasOwn(initialState, ref) && !derivedKeys.has(ref)) {
+        return 'unknown-ref'
+      }
+    }
+    refsByKey.set(
+      key,
+      analysis.refs.filter((ref) => derivedKeys.has(ref)),
+    )
+  }
+
+  const color = new Map<string, 'visiting' | 'done'>()
+  const hasCycle = (key: string): boolean => {
+    const current = color.get(key)
+    if (current === 'done') return false
+    if (current === 'visiting') return true
+    color.set(key, 'visiting')
+    for (const ref of refsByKey.get(key) ?? []) {
+      if (hasCycle(ref)) return true
+    }
+    color.set(key, 'done')
+    return false
+  }
+  for (const key of derivedKeys) {
+    if (hasCycle(key)) return 'circular-reference'
+  }
+  return null
+}
+
 function semanticError(spec: GenerativeUiSpec): string | null {
   const initialState = spec.initialState ?? {}
+  const derived = spec.derived ?? {}
+
+  const derivedError = validateDerived(spec, initialState)
+  if (derivedError) return derivedError
+
   const seenIds = new Set<string>()
   let count = 0
 
-  const checkStateReference = (path: string): string | null =>
-    path in initialState ? null : 'unknown-state-key'
+  const checkState = (path: string): string | null =>
+    Object.hasOwn(initialState, path) ? null : 'unknown-state-key'
 
-  const visit = (node: GenerativeUiNode, depth: number): string | null => {
+  const checkDerived = (path: string): string | null =>
+    Object.hasOwn(derived, path) ? null : 'unknown-derived-key'
+
+  const checkCondition = (
+    condition: GenerativeUiVisibility | undefined,
+  ): string | null => {
+    if (!condition) return null
+    return checkState(condition.state)
+  }
+
+  const checkTextValue = (value: GenerativeUiTextValue | undefined) => {
+    if (value === undefined || typeof value === 'string') return null
+    if ('state' in value) return checkState(value.state)
+    return checkDerived(value.derived)
+  }
+
+  const checkOptionValues = (
+    options: GenerativeUiOption[],
+    bind: string,
+    requireMatch: boolean,
+  ): string | null => {
+    const values = new Set<string>()
+    for (const option of options) {
+      if (values.has(option.value)) return 'duplicate-option-value'
+      values.add(option.value)
+    }
+    const initial = initialState[bind]
+    if (typeof initial !== 'string') return 'state-type-mismatch'
+    if (initial.length === 0) {
+      return requireMatch ? 'state-option-mismatch' : null
+    }
+    return values.has(initial) ? null : 'state-option-mismatch'
+  }
+
+  const visit = (
+    node: GenerativeUiNode,
+    depth: number,
+    parentType: ComponentType | null,
+  ): string | null => {
     count += 1
     if (count > GENERATIVE_UI_LIMITS.maxComponents) return 'too-many-components'
     if (depth > GENERATIVE_UI_LIMITS.maxDepth) return 'nesting-too-deep'
     if (seenIds.has(node.id)) return 'duplicate-node-id'
     seenIds.add(node.id)
 
-    if (node.visible) {
-      const missing = checkStateReference(node.visible.state)
-      if (missing) return missing
-    }
+    const conditionError = checkCondition(node.visible)
+    if (conditionError) return conditionError
 
     switch (node.type) {
       case 'Text':
       case 'Heading':
       case 'Caption':
-      case 'Label': {
-        const value = node.props?.text
-        if (value && typeof value === 'object') {
-          const missing = checkStateReference(value.state)
-          if (missing) return missing
+      case 'Label':
+      case 'Metric': {
+        if (node.type === 'Metric') {
+          const labelError = checkTextValue(node.props.label)
+          if (labelError) return labelError
+          const valueError = checkTextValue(node.props.value)
+          if (valueError) return valueError
+          if (node.props.caption) {
+            const captionError = checkTextValue(node.props.caption)
+            if (captionError) return captionError
+          }
+          break
         }
+        const valueError = checkTextValue(node.props?.text)
+        if (valueError) return valueError
+        break
+      }
+      case 'Progress': {
+        if (node.props.max !== undefined && node.props.max <= 0) {
+          return 'invalid-range'
+        }
+        if (node.props.label) {
+          const labelError = checkTextValue(node.props.label)
+          if (labelError) return labelError
+        }
+        if (typeof node.props.value !== 'number') {
+          if ('state' in node.props.value) {
+            const missing = checkState(node.props.value.state)
+            if (missing) return missing
+            if (typeof initialState[node.props.value.state] !== 'number') {
+              return 'state-type-mismatch'
+            }
+          } else if (!Object.hasOwn(derived, node.props.value.derived)) {
+            return 'unknown-derived-key'
+          }
+        }
+        break
+      }
+      case 'Status': {
+        const labelError = checkTextValue(node.props.label)
+        if (labelError) return labelError
         break
       }
       case 'Button': {
@@ -359,31 +704,212 @@ function semanticError(spec: GenerativeUiSpec): string | null {
         const allowed = GENERATIVE_UI_CATALOG.Button.actions
         if (!allowed.includes(action.type)) return 'unsupported-action'
         if (action.type === 'setState') {
-          const missing = checkStateReference(action.path)
+          const missing = checkState(action.path)
           if (missing) return missing
           if (typeof initialState[action.path] !== typeof action.value)
             return 'state-type-mismatch'
         }
         if (action.type === 'toggleState') {
-          const missing = checkStateReference(action.path)
+          const missing = checkState(action.path)
           if (missing) return missing
           if (typeof initialState[action.path] !== 'boolean')
             return 'state-type-mismatch'
         }
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
         break
       }
-      case 'Checkbox': {
-        const missing = checkStateReference(node.props.bind)
+      case 'Checkbox':
+      case 'Toggle': {
+        const missing = checkState(node.props.bind)
         if (missing) return missing
         if (typeof initialState[node.props.bind] !== 'boolean')
           return 'state-type-mismatch'
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
         break
       }
-      case 'Input': {
-        const missing = checkStateReference(node.props.bind)
+      case 'Input':
+      case 'Textarea': {
+        const missing = checkState(node.props.bind)
         if (missing) return missing
         if (typeof initialState[node.props.bind] !== 'string')
           return 'state-type-mismatch'
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
+        break
+      }
+      case 'NumericInput': {
+        const missing = checkState(node.props.bind)
+        if (missing) return missing
+        if (typeof initialState[node.props.bind] !== 'number')
+          return 'state-type-mismatch'
+        const { min, max, step } = node.props
+        if (min !== undefined && max !== undefined && min > max) {
+          return 'invalid-range'
+        }
+        if (step !== undefined && step <= 0) return 'invalid-range'
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
+        break
+      }
+      case 'Slider': {
+        const missing = checkState(node.props.bind)
+        if (missing) return missing
+        if (typeof initialState[node.props.bind] !== 'number')
+          return 'state-type-mismatch'
+        if (node.props.min >= node.props.max) return 'invalid-range'
+        if (node.props.step !== undefined && node.props.step <= 0) {
+          return 'invalid-range'
+        }
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
+        break
+      }
+      case 'Select':
+      case 'RadioGroup': {
+        const missing = checkState(node.props.bind)
+        if (missing) return missing
+        if (typeof initialState[node.props.bind] !== 'string')
+          return 'state-type-mismatch'
+        const optionError = checkOptionValues(
+          node.props.options,
+          node.props.bind,
+          false,
+        )
+        if (optionError) return optionError
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
+        break
+      }
+      case 'SegmentedControl': {
+        const missing = checkState(node.props.bind)
+        if (missing) return missing
+        if (typeof initialState[node.props.bind] !== 'string')
+          return 'state-type-mismatch'
+        const optionError = checkOptionValues(
+          node.props.options,
+          node.props.bind,
+          true,
+        )
+        if (optionError) return optionError
+        const disabledError = checkCondition(node.props.disabled)
+        if (disabledError) return disabledError
+        break
+      }
+      case 'Tabs': {
+        const missing = checkState(node.props.bind)
+        if (missing) return missing
+        if (typeof initialState[node.props.bind] !== 'string')
+          return 'state-type-mismatch'
+        const tabs = node.children ?? []
+        if (tabs.length === 0) return 'tabs-required'
+        if (tabs.length > GENERATIVE_UI_LIMITS.maxTabs) return 'too-many-tabs'
+        const values = new Set<string>()
+        for (const child of tabs) {
+          if (child.type !== 'Tab') return 'invalid-child'
+          if (values.has(child.props.value)) return 'duplicate-tab-value'
+          values.add(child.props.value)
+        }
+        if (!values.has(String(initialState[node.props.bind]))) {
+          return 'state-option-mismatch'
+        }
+        break
+      }
+      case 'Tab': {
+        if (parentType !== 'Tabs') return 'invalid-child'
+        break
+      }
+      case 'Checklist': {
+        const ids = new Set<string>()
+        for (const item of node.props.items) {
+          if (ids.has(item.id)) return 'duplicate-item-id'
+          ids.add(item.id)
+        }
+        break
+      }
+      case 'Quiz': {
+        const questionIds = new Set<string>()
+        for (const question of node.props.questions) {
+          if (questionIds.has(question.id)) return 'duplicate-question-id'
+          questionIds.add(question.id)
+          const optionIds = new Set<string>()
+          for (const option of question.options) {
+            if (optionIds.has(option.id)) return 'duplicate-option-id'
+            optionIds.add(option.id)
+          }
+          const correct = new Set<string>()
+          for (const answer of question.correct) {
+            if (!optionIds.has(answer)) return 'unknown-correct-answer'
+            if (correct.has(answer)) return 'duplicate-correct-answer'
+            correct.add(answer)
+          }
+          if (question.type === 'truefalse') {
+            if (question.options.length !== 2) return 'invalid-truefalse'
+            if (correct.size !== 1) return 'invalid-correct-count'
+          } else if (question.type === 'single') {
+            if (correct.size !== 1) return 'invalid-correct-count'
+          } else if (correct.size >= question.options.length) {
+            return 'invalid-correct-count'
+          }
+        }
+        break
+      }
+      case 'Chart': {
+        const props = node.props
+        if (props.kind === 'pie') {
+          let total = 0
+          const sliceLabels = new Set<string>()
+          for (const slice of props.slices) {
+            if (slice.value < 0) return 'invalid-chart-value'
+            if (sliceLabels.has(slice.label)) return 'duplicate-slice-label'
+            sliceLabels.add(slice.label)
+            total += slice.value
+          }
+          if (total <= 0) return 'empty-chart-data'
+          break
+        }
+        const names = new Set<string>()
+        for (const series of props.series) {
+          if (names.has(series.name)) return 'duplicate-series-name'
+          names.add(series.name)
+        }
+        if (props.kind === 'scatter') {
+          const totalPoints = props.series.reduce(
+            (sum, series) => sum + series.points.length,
+            0,
+          )
+          if (totalPoints > GENERATIVE_UI_LIMITS.maxChartScatterPoints) {
+            return 'too-many-chart-points'
+          }
+          break
+        }
+        const categories = new Set(props.categories)
+        if (categories.size !== props.categories.length) {
+          return 'duplicate-category'
+        }
+        for (const series of props.series) {
+          if (series.values.length !== props.categories.length) {
+            return 'chart-length-mismatch'
+          }
+        }
+        const hasValue = props.series.some((series) =>
+          series.values.some((value) => value !== null),
+        )
+        if (!hasValue) return 'empty-chart-data'
+        break
+      }
+      case 'Table': {
+        const columnLabels = new Set<string>()
+        for (const column of node.props.columns) {
+          if (columnLabels.has(column.label)) return 'duplicate-column-label'
+          columnLabels.add(column.label)
+        }
+        for (const row of node.props.rows) {
+          if (row.length !== node.props.columns.length) {
+            return 'table-row-length-mismatch'
+          }
+        }
         break
       }
       default:
@@ -391,13 +917,14 @@ function semanticError(spec: GenerativeUiSpec): string | null {
     }
 
     for (const child of node.children ?? []) {
-      const error = visit(child, depth + 1)
+      if (node.type !== 'Tabs' && child.type === 'Tab') return 'invalid-child'
+      const error = visit(child, depth + 1, node.type)
       if (error) return error
     }
     return null
   }
 
-  return visit(spec.root, 1)
+  return visit(spec.root, 1, null)
 }
 
 export function validateGenerativeUiSpec(
