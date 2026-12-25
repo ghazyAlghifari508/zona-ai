@@ -6,7 +6,13 @@ import { type GenerativeUiSpec, validateGenerativeUiSpec } from './schema'
 export const GENERATIVE_UI_TOOL_NAME = 'render_zona_ui'
 
 export const generativeUiToolInputSchema = z
-  .object({ spec: z.record(z.string(), z.unknown()) })
+  .object({
+    spec: z
+      .record(z.string(), z.unknown())
+      .describe(
+        'Full spec envelope: {"version":1,"id":"kebab-id","initialState":{},"derived":{},"root":{"type":"Stack","id":"root","children":[]}}',
+      ),
+  })
   .strict()
 
 export const generativeUiTool = tool({
@@ -25,8 +31,11 @@ export function readGenerativeUiToolSpec(
   input: unknown,
 ): GenerativeUiToolSpecResult {
   const parsed = generativeUiToolInputSchema.safeParse(input)
-  if (!parsed.success) return { ok: false }
-  const validated = validateGenerativeUiSpec(parsed.data.spec)
-  if (!validated.ok) return { ok: false }
-  return { ok: true, spec: validated.spec }
+  if (parsed.success) {
+    const validated = validateGenerativeUiSpec(parsed.data.spec)
+    return validated.ok ? { ok: true, spec: validated.spec } : { ok: false }
+  }
+  // Some models pass the spec envelope without the { spec } wrapper.
+  const direct = validateGenerativeUiSpec(input)
+  return direct.ok ? { ok: true, spec: direct.spec } : { ok: false }
 }

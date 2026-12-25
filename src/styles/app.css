@@ -32,6 +32,9 @@
   --warning-strong: #8a5a00;
   --info-soft: #e9edff;
   --success: #10b981;
+  --success-soft: #e8f7ef;
+  --success-strong: #0b7a55;
+  --danger-strong: #b42318;
 
   /* Scrollbars */
   --scrollbar-thumb: rgba(0, 0, 0, 0.14);
@@ -75,6 +78,9 @@
   --warning-strong: #ffca5f;
   --info-soft: rgba(98, 174, 240, 0.14);
   --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --success-strong: #6ee7b7;
+  --danger-strong: #ff8f7d;
 
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
@@ -155,6 +161,9 @@
   --color-warning-strong: var(--warning-strong);
   --color-info-soft: var(--info-soft);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-strong: var(--success-strong);
+  --color-danger-strong: var(--danger-strong);
 
   /* Semantic tokens (DESIGN.md) */
   --color-background: var(--pure-white);

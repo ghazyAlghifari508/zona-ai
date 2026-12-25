@@ -18,6 +18,7 @@ export type GenerativeUiCapabilityEvidence = {
   confidence: 'high' | 'medium' | 'low'
 }
 
+// Gateway capabilities.tools under-reports: the registry probe found working tool_calls on models flagged false. The plain-markdown fallback stays safe until G5 reconciles the flag.
 export function selectGenerativeUiStrategy(
   entry: GenerativeUiCapabilityEvidence | null | undefined,
 ): GenerativeUiStrategy {

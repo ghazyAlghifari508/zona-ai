@@ -250,6 +250,46 @@ const labelPropsSchema = z.object({ text: textValueSchema }).strict()
 
 export type GenerativeUiLabelProps = z.infer<typeof labelPropsSchema>
 
+const metricPropsSchema = z
+  .object({
+    label: textValueSchema,
+    value: textValueSchema,
+    unit: shortTextSchema.optional(),
+    caption: textValueSchema.optional(),
+    tone: toneSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiMetricProps = z.infer<typeof metricPropsSchema>
+
+const progressPropsSchema = z
+  .object({
+    label: textValueSchema.optional(),
+    value: numericValueSchema,
+    max: finiteNumberSchema.optional(),
+    unit: shortTextSchema.optional(),
+    showValue: z.boolean().optional(),
+    tone: progressToneSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiProgressProps = z.infer<typeof progressPropsSchema>
+
+const statusPropsSchema = z
+  .object({ label: textValueSchema, tone: statusToneSchema })
+  .strict()
+
+export type GenerativeUiStatusProps = z.infer<typeof statusPropsSchema>
+
+const optionSchema = z
+  .object({
+    value: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/, 'Invalid option value'),
+    label: textSchema,
+  })
+  .strict()
+
+export type GenerativeUiOption = z.infer<typeof optionSchema>
+
 const buttonPropsSchema = z
   .object({
     label: textSchema,
@@ -293,6 +333,323 @@ const inputPropsSchema = z
   .strict()
 
 export type GenerativeUiInputProps = z.infer<typeof inputPropsSchema>
+
+const numericInputPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    placeholder: textSchema.optional(),
+    min: finiteNumberSchema.optional(),
+    max: finiteNumberSchema.optional(),
+    step: finiteNumberSchema.optional(),
+    unit: shortTextSchema.optional(),
+    required: z.boolean().optional(),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiNumericInputProps = z.infer<
+  typeof numericInputPropsSchema
+>
+
+const textareaPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    placeholder: textSchema.optional(),
+    rows: z
+      .union([
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+        z.literal(5),
+        z.literal(6),
+      ])
+      .optional(),
+    required: z.boolean().optional(),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiTextareaProps = z.infer<typeof textareaPropsSchema>
+
+const selectPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    placeholder: textSchema.optional(),
+    options: z.array(optionSchema).min(2).max(GENERATIVE_UI_LIMITS.maxOptions),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiSelectProps = z.infer<typeof selectPropsSchema>
+
+const radioGroupPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    options: z.array(optionSchema).min(2).max(GENERATIVE_UI_LIMITS.maxOptions),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiRadioGroupProps = z.infer<typeof radioGroupPropsSchema>
+
+const sliderPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    min: finiteNumberSchema,
+    max: finiteNumberSchema,
+    step: finiteNumberSchema.optional(),
+    unit: shortTextSchema.optional(),
+    showValue: z.boolean().optional(),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiSliderProps = z.infer<typeof sliderPropsSchema>
+
+const segmentedPropsSchema = z
+  .object({
+    label: textSchema.optional(),
+    bind: statePathSchema,
+    options: z.array(optionSchema).min(2).max(GENERATIVE_UI_LIMITS.maxOptions),
+    disabled: conditionSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiSegmentedProps = z.infer<typeof segmentedPropsSchema>
+
+const tabsPropsSchema = z
+  .object({
+    bind: statePathSchema,
+    label: textSchema.optional(),
+    variant: z.enum(['line', 'pills']).optional(),
+  })
+  .strict()
+
+export type GenerativeUiTabsProps = z.infer<typeof tabsPropsSchema>
+
+const tabPropsSchema = z
+  .object({
+    label: textSchema,
+    value: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/, 'Invalid tab value'),
+  })
+  .strict()
+
+export type GenerativeUiTabProps = z.infer<typeof tabPropsSchema>
+
+const checklistItemSchema = z
+  .object({
+    id: shortIdSchema,
+    label: z.string().min(1).max(300),
+    description: z.string().max(500).optional(),
+  })
+  .strict()
+
+const checklistPropsSchema = z
+  .object({
+    title: textSchema.optional(),
+    items: z
+      .array(checklistItemSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChecklistItems),
+    showProgress: z.boolean().optional(),
+    reset: z.boolean().optional(),
+    copy: z.boolean().optional(),
+    caption: textSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiChecklistProps = z.infer<typeof checklistPropsSchema>
+
+const quizOptionSchema = z
+  .object({
+    id: shortIdSchema,
+    label: z.string().min(1).max(200),
+  })
+  .strict()
+
+const quizQuestionSchema = z
+  .object({
+    id: shortIdSchema,
+    prompt: z.string().min(1).max(600),
+    type: z.enum(['single', 'multi', 'truefalse']),
+    options: z
+      .array(quizOptionSchema)
+      .min(2)
+      .max(GENERATIVE_UI_LIMITS.maxQuizOptions),
+    correct: z
+      .array(shortIdSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxQuizOptions),
+    explanation: z.string().max(600).optional(),
+  })
+  .strict()
+
+const quizPropsSchema = z
+  .object({
+    title: textSchema.optional(),
+    questions: z
+      .array(quizQuestionSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxQuizQuestions),
+    reveal: z.enum(['onSelect', 'onSubmit']).optional(),
+    showProgress: z.boolean().optional(),
+  })
+  .strict()
+
+export type GenerativeUiQuizProps = z.infer<typeof quizPropsSchema>
+export type GenerativeUiQuizQuestion = z.infer<typeof quizQuestionSchema>
+
+const chartHeightSchema = z.union([
+  z.literal(160),
+  z.literal(200),
+  z.literal(240),
+  z.literal(280),
+])
+
+const numberFormatSchema = z.enum(['number', 'compact', 'currency', 'percent'])
+
+export type GenerativeUiNumberFormat = z.infer<typeof numberFormatSchema>
+
+const chartBaseFields = {
+  title: textSchema.optional(),
+  caption: textSchema.optional(),
+  xLabel: shortTextSchema.optional(),
+  yLabel: shortTextSchema.optional(),
+  unit: shortTextSchema.optional(),
+  numberFormat: numberFormatSchema.optional(),
+  height: chartHeightSchema.optional(),
+}
+
+const chartSeriesSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    color: chartColorSchema.optional(),
+    values: z
+      .array(finiteNumberSchema.nullable())
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChartCategories),
+  })
+  .strict()
+
+const chartCartesianPropsSchema = z
+  .object({
+    ...chartBaseFields,
+    kind: z.enum(['bar', 'hbar', 'line', 'area']),
+    categories: z
+      .array(z.string().min(1).max(40))
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChartCategories),
+    series: z
+      .array(chartSeriesSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChartSeries),
+  })
+  .strict()
+
+const chartSliceSchema = z
+  .object({
+    label: z.string().min(1).max(40),
+    value: finiteNumberSchema,
+    color: chartColorSchema.optional(),
+  })
+  .strict()
+
+const chartPiePropsSchema = z
+  .object({
+    ...chartBaseFields,
+    kind: z.literal('pie'),
+    donut: z.boolean().optional(),
+    slices: z
+      .array(chartSliceSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChartSlices),
+  })
+  .strict()
+
+const chartScatterSeriesSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    color: chartColorSchema.optional(),
+    points: z
+      .array(
+        z.object({ x: finiteNumberSchema, y: finiteNumberSchema }).strict(),
+      )
+      .min(1)
+      .max(40),
+  })
+  .strict()
+
+const chartScatterPropsSchema = z
+  .object({
+    ...chartBaseFields,
+    kind: z.literal('scatter'),
+    series: z
+      .array(chartScatterSeriesSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxChartSeries),
+  })
+  .strict()
+
+const chartPropsSchema = z.union([
+  chartCartesianPropsSchema,
+  chartPiePropsSchema,
+  chartScatterPropsSchema,
+])
+
+export type GenerativeUiChartProps = z.infer<typeof chartPropsSchema>
+export type GenerativeUiChartCartesianProps = z.infer<
+  typeof chartCartesianPropsSchema
+>
+export type GenerativeUiChartPieProps = z.infer<typeof chartPiePropsSchema>
+export type GenerativeUiChartScatterProps = z.infer<
+  typeof chartScatterPropsSchema
+>
+
+const tableColumnSchema = z
+  .object({
+    label: z.string().min(1).max(60),
+    align: z.enum(['left', 'center', 'right']).optional(),
+    format: z.enum(['text', 'number', 'currency', 'percent']).optional(),
+    currency: z.enum(['IDR', 'USD']).optional(),
+    sortable: z.boolean().optional(),
+    filterable: z.boolean().optional(),
+    summary: z.enum(['sum', 'avg', 'min', 'max', 'count']).optional(),
+  })
+  .strict()
+
+export type GenerativeUiTableColumn = z.infer<typeof tableColumnSchema>
+
+const tableCellSchema = z.union([
+  z.string().max(GENERATIVE_UI_LIMITS.maxTableCellLength),
+  finiteNumberSchema,
+  z.null(),
+])
+
+export type GenerativeUiTableCell = z.infer<typeof tableCellSchema>
+
+const tablePropsSchema = z
+  .object({
+    title: textSchema.optional(),
+    columns: z
+      .array(tableColumnSchema)
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxTableColumns),
+    rows: z
+      .array(z.array(tableCellSchema).max(GENERATIVE_UI_LIMITS.maxTableColumns))
+      .min(1)
+      .max(GENERATIVE_UI_LIMITS.maxTableRows),
+    selectable: z.boolean().optional(),
+    filterable: z.boolean().optional(),
+    caption: textSchema.optional(),
+  })
+  .strict()
+
+export type GenerativeUiTableProps = z.infer<typeof tablePropsSchema>
 
 export const GENERATIVE_UI_COMPONENT_TYPES = [
   'Stack',

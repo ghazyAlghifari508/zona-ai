@@ -1,3 +1,4 @@
+import { CALC_LIMITS } from './calc'
 import type { GenerativeUiStrategy } from './capability'
 import { GENERATIVE_UI_CATALOG } from './catalog'
 import { GENERATIVE_UI_LIMITS } from './schema'
@@ -7,38 +8,50 @@ const COMPONENT_LINES = Object.values(GENERATIVE_UI_CATALOG)
   .join('\n')
 
 const SPEC_CONTRACT = [
-  'Shape: {"version":1,"id":"kebab-id","initialState":{"checked":false,"name":""},"root":{"type":"Stack","id":"root","props":{"gap":"md"},"children":[{"type":"Text","id":"intro","props":{"text":"..."}}]}}',
-  'Every node: {"type","id","props"?,"children"?,"visible"?}. Node ids are unique lowercase kebab-case. Containers may have children; leaf components must not.',
+  'The spec argument is always the full envelope with version, id, initialState?, derived?, and root. Never pass a bare component node as spec. Shape: {"version":1,"id":"kebab-id","initialState":{"price":100000,"discount":10},"derived":{"final":{"type":"format","value":{"type":"binary","op":"sub","left":{"type":"ref","key":"price"},"right":{"type":"percent","value":{"type":"ref","key":"discount"},"of":{"type":"ref","key":"price"}}},"formatStyle":"currency","currency":"IDR"}},"root":{"type":"Stack","id":"root","props":{"gap":"md"},"children":[...]}}',
+  'Every node: {"type","id","props"?,"children"?,"visible"?}. All component fields (text, label, bind, items, questions, columns, rows, categories, series, slices, action) MUST be inside props. Never place them beside type/id. Node ids are unique lowercase kebab-case. Containers may have children; leaf components must not.',
+  'Examples: Checklist {"type":"Checklist","id":"deploy","props":{"title":"Deploy","items":[{"id":"build","label":"Build"}]}}; Quiz {"type":"Quiz","id":"quiz","props":{"questions":[{"id":"q1","prompt":"...","type":"single","options":[{"id":"a","label":"A"}],"correct":["a"]}]}}; Chart {"type":"Chart","id":"chart","props":{"kind":"bar","categories":["A","B"],"series":[{"name":"Kredit","values":[1,2]}],"caption":"Data ilustratif"}}; Table {"type":"Table","id":"table","props":{"columns":[{"label":"Nama"}],"rows":[["A"]]}}; calculator root {"type":"Stack","id":"root","children":[{"type":"NumericInput","id":"price","props":{"bind":"price","label":"Harga"}},{"type":"Metric","id":"total","props":{"label":"Total","value":{"derived":"totalText"}}}]}.',
   `Components:\n${COMPONENT_LINES}`,
-  'State values are string, number, or boolean. Bindings and actions reference state keys declared in initialState.',
-  'Text bindings: {"text":{"state":"key"}} on Text, Heading, Caption, and Label.',
-  'Visibility: {"visible":{"state":"key","equals":true}} or {"visible":{"state":"key","notEquals":false}}.',
+  'State values are string, number, or boolean. Bindings and actions reference keys declared in initialState. initialState key type must match its control: Input/Textarea/Select/RadioGroup/SegmentedControl/Tabs = string, NumericInput/Slider = number, Checkbox/Toggle = boolean. SegmentedControl and Tabs initialState must equal one option/tab value.',
+  'Text props accept a literal string, {"state":"key"}, or {"derived":"key"}. Progress value accepts a number or {"derived":"key"}.',
+  'Visibility/disabled: {"visible":{"state":"key","equals":true}} or {"notEquals":false}; the same shape works on "disabled".',
   'Actions: {"type":"setState","path":"key","value":true}, {"type":"toggleState","path":"key"}, {"type":"resetState"}, {"type":"copyText","text":"..."}.',
-  'Checkbox requires a boolean state key. Input requires a string state key and stores the raw text.',
-  `Limits: ${GENERATIVE_UI_LIMITS.maxComponents} nodes, depth ${GENERATIVE_UI_LIMITS.maxDepth}, text ${GENERATIVE_UI_LIMITS.maxTextLength} characters, ${GENERATIVE_UI_LIMITS.maxStateKeys} state keys, ${GENERATIVE_UI_LIMITS.maxSpecBytes} bytes per component. Unknown types, props, children, bindings, and actions are rejected.`,
+  'Derived values: top-level "derived" map of expression trees evaluated locally on every state change. Never use eval or JS. Nodes: {"type":"literal","value":5}, {"type":"ref","key":"stateOrDerivedKey"}, {"type":"binary","op":"add|sub|mul|div|mod|min|max|pow","left":expr,"right":expr}, {"type":"round","value":expr,"digits":0}, {"type":"abs","value":expr}, {"type":"percent","value":expr,"of":expr} (value percent of), {"type":"compare","op":"eq|neq|gt|gte|lt|lte","left":expr,"right":expr}, {"type":"logical","op":"and|or","values":[expr,expr]}, {"type":"not","value":expr}, {"type":"conditional","condition":expr,"consequent":expr,"alternate":expr}, {"type":"aggregate","op":"sum|avg|min|max|count","values":[expr,expr]}, {"type":"format","value":expr,"formatStyle":"number|currency|percent","currency":"IDR|USD","digits":0|1|2|3|4,"locale":"id-ID|en-US"}. A format node returns a formatted string; other nodes return numbers or booleans. Division by zero yields "—".',
+  'Charts: bar/hbar/line/area use categories plus series values aligned by index; use null for missing values (never 0). pie uses slices. scatter uses series points {x,y}. Put illustrative/assumed data in caption (e.g. "Data ilustratif"). Do not use a chart when a Markdown table is clearer.',
+  'Quiz: correct contains option ids; answers stay hidden until the learner checks. truefalse has exactly 2 options and 1 correct; single has 1 correct; multi has at least 1 and fewer than all options.',
+  'Table: rows are arrays aligned to columns; format number/currency/percent with optional column currency IDR|USD; summary sum/avg/min/max/count is computed on visible rows.',
+  'Forms are local simulations only: use Button setState for submission and visible/derived for results. Never ask for passwords, API keys, or payment data. No network requests.',
+  `Limits: ${GENERATIVE_UI_LIMITS.maxComponents} nodes, depth ${GENERATIVE_UI_LIMITS.maxDepth}, text ${GENERATIVE_UI_LIMITS.maxTextLength} chars, ${GENERATIVE_UI_LIMITS.maxStateKeys} state keys, ${CALC_LIMITS.maxDerivedKeys} derived keys, ${CALC_LIMITS.maxNodesPerExpression} expression nodes, ${GENERATIVE_UI_LIMITS.maxQuizQuestions} quiz questions, ${GENERATIVE_UI_LIMITS.maxTableRows} table rows, ${GENERATIVE_UI_LIMITS.maxChartCategories} chart categories, ${GENERATIVE_UI_LIMITS.maxSpecBytes} bytes per component. Unknown types, props, children, bindings, and actions are rejected.`,
+].join('\n')
+
+const INTENT_GUIDE = [
+  'Choose format by intent: ordinary explanation → Markdown; simple comparison → Markdown table; quantitative trend or distribution → Chart; adjustable calculation or simulation → inputs/sliders/selects + derived values + Metric/Progress; learning exercise → Quiz; task tracking → Checklist; interface design discussion → declarative UI preview (layout primitives, tabs, table, chart, buttons, inputs) with caption "Pratinjau ilustratif — bukan antarmuka ZonaLLM sebenarnya".',
+  'Combine types inside one spec when useful (heading, inputs, slider, derived Metric, Progress, Chart, caption). A credit or discount simulator needs no dedicated component.',
+  'Keep compositions flat and minimal. Do not wrap everything in Container; use Container for a single composed unit or a UI preview. Do not add decorative labels, badges, or cards.',
 ].join('\n')
 
 export const GENERATIVE_UI_TOOL_DESCRIPTION = [
-  'Render one interactive ZonaLLM UI component at the current position in the response. Call at most twice per response, then continue with Markdown.',
+  'Render one interactive ZonaLLM UI component at the current position in the response. Call at most 3 times per response, then continue with Markdown.',
   SPEC_CONTRACT,
-  'Keep compositions flat and minimal. Do not wrap everything in Container. Do not add decorative labels, badges, or cards.',
+  INTENT_GUIDE,
 ].join('\n')
 
 const TOOL_GUIDE = [
   '# Generative UI (optional)',
-  'Use the render_zona_ui tool only when a visual or interactive component materially helps: an interactive explanation, a small simulator, a checklist, a form, or content the user must manipulate. Ordinary answers stay plain Markdown. Never force UI into every answer.',
-  'Call the tool at the exact position where the component belongs, between Markdown paragraphs. You may call it at most twice in one response. After each tool result, continue writing Markdown when a closing explanation helps.',
+  'Use the render_zona_ui tool only when a visual or interactive component materially helps: an interactive explanation, a simulator or calculator, a quiz, a checklist, a chart, a data table, a local form, or a UI preview. Ordinary answers stay plain Markdown. Never force UI into every answer.',
+  'Call the tool at the exact position where the component belongs, between Markdown paragraphs. You may call it at most three times in one response, and each component exactly once. After each tool result, continue writing Markdown when a closing explanation helps.',
   'Never write the component spec as text, JSON, or a code block in the response. Only the tool call carries it.',
+  INTENT_GUIDE,
 ].join('\n')
 
 const TEXT_GUIDE = [
   '# Generative UI (optional)',
-  'Add a visual or interactive component only when it materially helps: an interactive explanation, a small simulator, a checklist, a form, or content the user must manipulate. Ordinary answers stay as prose. Never force UI into every answer.',
-  'You may include at most two components in one response. Place each one where it belongs between Markdown paragraphs, with explanatory text before and after.',
+  'Add a visual or interactive component only when it materially helps: an interactive explanation, a simulator or calculator, a quiz, a checklist, a chart, a data table, a local form, or a UI preview. Ordinary answers stay as prose. Never force UI into every answer.',
+  'You may include at most three components in one response, each exactly once. Place each one where it belongs between Markdown paragraphs, with explanatory text before and after.',
   'Emit exactly one fenced block with the info string `zona-ui` containing a single JSON object. The block must be valid JSON with no comments and no trailing commas. Never show the JSON anywhere else and never use a plain json code block for UI.',
   '',
   SPEC_CONTRACT,
-  'Keep compositions flat and minimal. Do not wrap everything in Container. Do not add decorative labels, badges, or cards.',
+  INTENT_GUIDE,
 ].join('\n')
 
 export function buildGenerativeUiGuide(

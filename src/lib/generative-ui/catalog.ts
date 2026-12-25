@@ -167,4 +167,119 @@ export const GENERATIVE_UI_CATALOG: Record<
     actions: ['setState'],
     stateBindings: ['value'],
   },
+  NumericInput: {
+    type: 'NumericInput',
+    description:
+      'Numeric input bound to a number state key. Invalid or empty text keeps the last valid number.',
+    usage:
+      'NumericInput(bind: number key, label?, placeholder?, min?, max?, step?, unit?, required?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['number'],
+  },
+  Textarea: {
+    type: 'Textarea',
+    description: 'Multi-line text bound to a string state key.',
+    usage:
+      'Textarea(bind: string key, label?, placeholder?, rows?: 2|3|4|5|6, required?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['value'],
+  },
+  Select: {
+    type: 'Select',
+    description: 'Dropdown bound to a string state key.',
+    usage:
+      'Select(bind: string key, options: [{value,label}], label?, placeholder?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['selection'],
+  },
+  RadioGroup: {
+    type: 'RadioGroup',
+    description: 'Radio group bound to a string state key.',
+    usage:
+      'RadioGroup(bind: string key, options: [{value,label}], label?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['selection'],
+  },
+  Slider: {
+    type: 'Slider',
+    description: 'Range slider bound to a number state key.',
+    usage:
+      'Slider(bind: number key, min, max, step?, label?, unit?, showValue?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['number'],
+  },
+  SegmentedControl: {
+    type: 'SegmentedControl',
+    description:
+      'Segmented options bound to a string state key. initialState must equal one option value.',
+    usage:
+      'SegmentedControl(bind: string key, options: [{value,label}], label?, disabled?)',
+    allowedChildren: false,
+    actions: ['setState'],
+    stateBindings: ['selection'],
+  },
+  Tabs: {
+    type: 'Tabs',
+    description:
+      'Tab container bound to a string state key holding the active Tab value. Children must be Tab nodes.',
+    usage:
+      'Tabs(bind: string key, label?, variant?: line|pills) with Tab children',
+    allowedChildren: true,
+    actions: ['setState'],
+    stateBindings: ['active'],
+  },
+  Tab: {
+    type: 'Tab',
+    description:
+      'One tab panel inside Tabs. Only valid as a direct child of Tabs.',
+    usage: 'Tab(label, value, children)',
+    allowedChildren: true,
+    actions: [],
+    stateBindings: [],
+  },
+  Checklist: {
+    type: 'Checklist',
+    description:
+      'Interactive checklist with independent completion, progress, reset, and copy. Local state only.',
+    usage:
+      'Checklist(items: [{id,label,description?}], title?, showProgress?, reset?, copy?, caption?)',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: [],
+  },
+  Quiz: {
+    type: 'Quiz',
+    description:
+      'Interactive quiz with single, multi, and true/false questions, feedback, explanations, score, and restart. Answers stay hidden until checked.',
+    usage:
+      'Quiz(questions: [{id,prompt,type: single|multi|truefalse,options:[{id,label}],correct:[optionId],explanation?}], title?, reveal?: onSelect|onSubmit, showProgress?)',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: [],
+  },
+  Chart: {
+    type: 'Chart',
+    description:
+      'SVG chart with legend, axis labels, and value tooltips. Use caption to mark illustrative data.',
+    usage:
+      'Chart(kind: bar|hbar|line|area with categories:[label] and series:[{name,values:[number|null]}]) or Chart(kind: pie, slices:[{label,value}], donut?) or Chart(kind: scatter, series:[{name,points:[{x,y}]}]). Optional title, caption, xLabel, yLabel, unit, numberFormat?: number|compact|currency|percent, height?: 160|200|240|280.',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: [],
+  },
+  Table: {
+    type: 'Table',
+    description:
+      'Structured data table with sorting, filtering, optional row selection, summary, and copy. Rows are arrays aligned to columns.',
+    usage:
+      'Table(columns: [{label,align?,format?: text|number|currency|percent,currency?: IDR|USD,sortable?,filterable?,summary?: sum|avg|min|max|count}], rows: cell[][], title?, caption?, selectable?, filterable?)',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: [],
+  },
 }
