@@ -6,12 +6,19 @@ import {
   calcExpressionSchema,
 } from './calc'
 import { GENERATIVE_UI_CATALOG } from './catalog'
+import {
+  SVG_NUMERIC_PROPS,
+  SVG_STRING_PROPS,
+  type SvgNode,
+  svgDocumentSchema,
+  validateSvgDocument,
+} from './svg'
 
 export const GENERATIVE_UI_VERSION = 1
 
 export const GENERATIVE_UI_LIMITS = {
-  maxSpecBytes: 16 * 1024,
-  maxComponents: 40,
+  maxSpecBytes: 32 * 1024,
+  maxComponents: 80,
   maxDepth: 8,
   maxChildrenPerNode: 24,
   maxTextLength: 2000,
@@ -44,7 +51,7 @@ const shortIdSchema = z
 
 const statePathSchema = z
   .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/, 'Invalid state key')
+  .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/, 'Invalid state key')
 
 const finiteNumberSchema = z
   .number()
@@ -118,7 +125,13 @@ const gapSchema = z.enum(['xs', 'sm', 'md', 'lg'])
 export type GenerativeUiGap = z.infer<typeof gapSchema>
 
 const alignSchema = z.enum(['start', 'center', 'end', 'stretch'])
-const justifySchema = z.enum(['start', 'center', 'end', 'between'])
+const justifySchema = z.enum([
+  'start',
+  'center',
+  'end',
+  'between',
+  'space-between',
+])
 const widthSchema = z.enum([
   'auto',
   'full',
@@ -126,6 +139,7 @@ const widthSchema = z.enum([
   'third',
   'two-thirds',
   'quarter',
+  '100%',
 ])
 const paddingSchema = z.enum(['none', 'sm', 'md'])
 const backgroundSchema = z.enum([
@@ -137,6 +151,12 @@ const backgroundSchema = z.enum([
   'warning',
   'danger',
   'info',
+  'sky',
+  'accent-blue',
+  'accent-coral',
+  'accent-marigold',
+  'accent-midnight',
+  'ink',
 ])
 const toneSchema = z.enum([
   'default',
@@ -146,6 +166,7 @@ const toneSchema = z.enum([
   'danger',
   'info',
   'accent',
+  'inverse',
 ])
 const statusToneSchema = z.enum([
   'neutral',
@@ -201,7 +222,13 @@ const gridPropsSchema = z
 
 export type GenerativeUiGridProps = z.infer<typeof gridPropsSchema>
 
-const containerPropsSchema = z.object(layoutFields).strict()
+const containerPropsSchema = z
+  .object({
+    ...layoutFields,
+    radius: z.enum(['none', 'sm', 'md', 'lg']).optional(),
+    elevation: z.enum(['none', 'subtle']).optional(),
+  })
+  .strict()
 
 export type GenerativeUiContainerProps = z.infer<typeof containerPropsSchema>
 
@@ -224,7 +251,8 @@ const textPropsSchema = z
     color: toneSchema.optional(),
     emphasis: z.enum(['normal', 'medium', 'semibold']).optional(),
     align: textAlignSchema.optional(),
-    size: z.enum(['sm', 'md', 'lg']).optional(),
+    size: z.enum(['sm', 'md', 'lg', 'xl', '2xl']).optional(),
+    font: z.enum(['sans', 'serif', 'mono']).optional(),
   })
   .strict()
 
@@ -293,7 +321,7 @@ export type GenerativeUiOption = z.infer<typeof optionSchema>
 const buttonPropsSchema = z
   .object({
     label: textSchema,
-    action: generativeUiActionSchema,
+    action: generativeUiActionSchema.optional(),
     variant: z.enum(['primary', 'secondary', 'ghost']).optional(),
     disabled: conditionSchema.optional(),
   })
@@ -504,12 +532,7 @@ const quizPropsSchema = z
 export type GenerativeUiQuizProps = z.infer<typeof quizPropsSchema>
 export type GenerativeUiQuizQuestion = z.infer<typeof quizQuestionSchema>
 
-const chartHeightSchema = z.union([
-  z.literal(160),
-  z.literal(200),
-  z.literal(240),
-  z.literal(280),
-])
+const chartHeightSchema = z.number().min(120).max(400)
 
 const numberFormatSchema = z.enum(['number', 'compact', 'currency', 'percent'])
 
@@ -651,6 +674,49 @@ const tablePropsSchema = z
 
 export type GenerativeUiTableProps = z.infer<typeof tablePropsSchema>
 
+const svgComponentPropsSchema = svgDocumentSchema
+  .extend({
+    maxHeight: z
+      .union([z.literal(240), z.literal(360), z.literal(520)])
+      .optional(),
+  })
+  .strict()
+
+export type GenerativeUiSvgProps = z.infer<typeof svgComponentPropsSchema>
+
+const plotPropsSchema = z
+  .object({
+    expression: calcExpressionSchema,
+    xMin: finiteNumberSchema,
+    xMax: finiteNumberSchema,
+    yMin: finiteNumberSchema.optional(),
+    yMax: finiteNumberSchema.optional(),
+    samples: z.number().int().min(20).max(400).optional(),
+    title: textSchema.optional(),
+    xLabel: shortTextSchema.optional(),
+    yLabel: shortTextSchema.optional(),
+    unit: shortTextSchema.optional(),
+    caption: textSchema.optional(),
+    height: z
+      .union([z.literal(160), z.literal(220), z.literal(280), z.literal(340)])
+      .optional(),
+    annotations: z
+      .array(
+        z
+          .object({
+            x: finiteNumberSchema,
+            y: finiteNumberSchema,
+            label: z.string().min(1).max(60),
+          })
+          .strict(),
+      )
+      .max(6)
+      .optional(),
+  })
+  .strict()
+
+export type GenerativeUiPlotProps = z.infer<typeof plotPropsSchema>
+
 export const GENERATIVE_UI_COMPONENT_TYPES = [
   'Stack',
   'Row',
@@ -677,6 +743,8 @@ export const GENERATIVE_UI_COMPONENT_TYPES = [
   'SegmentedControl',
   'Tabs',
   'Tab',
+  'Svg',
+  'Plot',
   'Checklist',
   'Quiz',
   'Chart',
@@ -726,6 +794,8 @@ export type GenerativeUiNode =
   | NodeWithRequiredProps<'SegmentedControl', GenerativeUiSegmentedProps>
   | NodeWithRequiredProps<'Tabs', GenerativeUiTabsProps>
   | NodeWithRequiredProps<'Tab', GenerativeUiTabProps>
+  | NodeWithRequiredProps<'Svg', GenerativeUiSvgProps>
+  | NodeWithRequiredProps<'Plot', GenerativeUiPlotProps>
   | NodeWithRequiredProps<'Checklist', GenerativeUiChecklistProps>
   | NodeWithRequiredProps<'Quiz', GenerativeUiQuizProps>
   | NodeWithRequiredProps<'Chart', GenerativeUiChartProps>
@@ -828,6 +898,8 @@ export const generativeUiNodeSchema: z.ZodType<GenerativeUiNode> = z.lazy(() =>
     requiredLeafNodeSchema('SegmentedControl', segmentedPropsSchema),
     requiredContainerNodeSchema('Tabs', tabsPropsSchema),
     requiredContainerNodeSchema('Tab', tabPropsSchema),
+    requiredLeafNodeSchema('Svg', svgComponentPropsSchema),
+    requiredLeafNodeSchema('Plot', plotPropsSchema),
     requiredLeafNodeSchema('Checklist', checklistPropsSchema),
     requiredLeafNodeSchema('Quiz', quizPropsSchema),
     requiredLeafNodeSchema('Chart', chartPropsSchema),
@@ -849,7 +921,7 @@ const derivedSchema = z
     `Derived state may define at most ${CALC_LIMITS.maxDerivedKeys} keys`,
   )
 
-const specObjectSchema = z
+export const generativeUiSpecSchema = z
   .object({
     version: z.literal(GENERATIVE_UI_VERSION),
     id: componentIdSchema,
@@ -884,16 +956,16 @@ const FORBIDDEN_KEYS = {
 
 const MAX_SCAN_DEPTH = 32
 
-function containsForbiddenKey(value: unknown, depth = 0): boolean {
+export function containsForbiddenSpecKey(value: unknown, depth = 0): boolean {
   if (depth > MAX_SCAN_DEPTH) return true
   if (Array.isArray(value)) {
-    return value.some((item) => containsForbiddenKey(item, depth + 1))
+    return value.some((item) => containsForbiddenSpecKey(item, depth + 1))
   }
   if (!value || typeof value !== 'object') return false
   for (const [key, child] of Object.entries(value)) {
     if (key === '__proto__' || key in FORBIDDEN_KEYS || /^on[A-Z]/.test(key))
       return true
-    if (containsForbiddenKey(child, depth + 1)) return true
+    if (containsForbiddenSpecKey(child, depth + 1)) return true
   }
   return false
 }
@@ -995,6 +1067,45 @@ function semanticError(spec: GenerativeUiSpec): string | null {
     return values.has(initial) ? null : 'state-option-mismatch'
   }
 
+  const checkSvgBindings = (nodes: SvgNode[]): string | null => {
+    for (const svgNode of nodes) {
+      if (svgNode.visible) {
+        const missing = checkState(svgNode.visible.state)
+        if (missing) return missing
+      }
+      const props = svgNode.props
+      if (props) {
+        for (const [key, value] of Object.entries(props)) {
+          if (value === null || typeof value !== 'object') continue
+          if (!('state' in value) && !('derived' in value)) continue
+          if ('state' in value) {
+            const missing = checkState(value.state)
+            if (missing) return missing
+            if (SVG_NUMERIC_PROPS.has(key)) {
+              if (typeof initialState[value.state] !== 'number') {
+                return 'state-type-mismatch'
+              }
+            } else if (
+              SVG_STRING_PROPS.has(key) &&
+              (key === 'fill' || key === 'stroke' || key === 'stopColor') &&
+              typeof initialState[value.state] !== 'string'
+            ) {
+              return 'state-type-mismatch'
+            }
+          } else {
+            const missing = checkDerived(value.derived)
+            if (missing) return missing
+          }
+        }
+      }
+      if (svgNode.children) {
+        const childError = checkSvgBindings(svgNode.children)
+        if (childError) return childError
+      }
+    }
+    return null
+  }
+
   const visit = (
     node: GenerativeUiNode,
     depth: number,
@@ -1059,14 +1170,15 @@ function semanticError(spec: GenerativeUiSpec): string | null {
       case 'Button': {
         const action = node.props.action
         const allowed = GENERATIVE_UI_CATALOG.Button.actions
-        if (!allowed.includes(action.type)) return 'unsupported-action'
-        if (action.type === 'setState') {
+        if (action && !allowed.includes(action.type))
+          return 'unsupported-action'
+        if (action?.type === 'setState') {
           const missing = checkState(action.path)
           if (missing) return missing
           if (typeof initialState[action.path] !== typeof action.value)
             return 'state-type-mismatch'
         }
-        if (action.type === 'toggleState') {
+        if (action?.type === 'toggleState') {
           const missing = checkState(action.path)
           if (missing) return missing
           if (typeof initialState[action.path] !== 'boolean')
@@ -1175,6 +1287,43 @@ function semanticError(spec: GenerativeUiSpec): string | null {
       }
       case 'Tab': {
         if (parentType !== 'Tabs') return 'invalid-child'
+        break
+      }
+      case 'Svg': {
+        const doc = {
+          viewBox: node.props.viewBox,
+          elements: node.props.elements,
+          title: node.props.title,
+          description: node.props.description,
+          background: node.props.background,
+        }
+        const svgResult = validateSvgDocument(doc)
+        if (!svgResult.ok) return svgResult.reason
+        const bindingError = checkSvgBindings(node.props.elements)
+        if (bindingError) return bindingError
+        break
+      }
+      case 'Plot': {
+        const props = node.props
+        if (props.xMin >= props.xMax) return 'invalid-range'
+        if (
+          props.yMin !== undefined &&
+          props.yMax !== undefined &&
+          props.yMin >= props.yMax
+        ) {
+          return 'invalid-range'
+        }
+        const analysis = analyzeCalcExpression(props.expression)
+        if (analysis.depth > CALC_LIMITS.maxDepth) return 'expression-too-deep'
+        if (analysis.nodes > CALC_LIMITS.maxNodesPerExpression) {
+          return 'expression-too-complex'
+        }
+        for (const refKey of analysis.refs) {
+          if (refKey === 'x') continue
+          if (Object.hasOwn(initialState, refKey)) continue
+          if (Object.hasOwn(derived, refKey)) continue
+          return 'unknown-ref'
+        }
         break
       }
       case 'Checklist': {
@@ -1287,10 +1436,10 @@ function semanticError(spec: GenerativeUiSpec): string | null {
 export function validateGenerativeUiSpec(
   raw: unknown,
 ): GenerativeUiValidationResult {
-  if (containsForbiddenKey(raw)) {
+  if (containsForbiddenSpecKey(raw)) {
     return { ok: false, reason: 'forbidden-key' }
   }
-  const parsed = specObjectSchema.safeParse(raw)
+  const parsed = generativeUiSpecSchema.safeParse(raw)
   if (!parsed.success) {
     return { ok: false, reason: 'schema' }
   }

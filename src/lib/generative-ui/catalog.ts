@@ -54,7 +54,7 @@ export const GENERATIVE_UI_CATALOG: Record<
     description:
       'Bordered surface for one composed unit or a UI preview. Defaults: border true, background surface, padding md. Use sparingly.',
     usage:
-      'Container(gap?, align?, justify?, width?, padding?: none|sm|md, border?: boolean, background?: surface|paper|muted|success|warning|danger|info)',
+      'Container(gap?, align?, justify?, width?, padding?: none|sm|md, border?: boolean, background?: surface|paper|muted|success|warning|danger|info|accent-blue|accent-coral|accent-marigold|accent-midnight|ink, radius?: none|sm|md|lg, elevation?: none|subtle)',
     allowedChildren: true,
     actions: [],
     stateBindings: [],
@@ -79,7 +79,7 @@ export const GENERATIVE_UI_CATALOG: Record<
     type: 'Text',
     description: 'Body text. text may be literal, {state}, or {derived}.',
     usage:
-      'Text(text | {state} | {derived}, tone?: default|muted, color?: default|muted|success|warning|danger|info|accent, emphasis?: normal|medium|semibold, align?: left|center|right, size?: sm|md|lg)',
+      'Text(text | {state} | {derived}, tone?: default|muted, color?: default|muted|success|warning|danger|info|accent|inverse, emphasis?: normal|medium|semibold, align?: left|center|right, size?: sm|md|lg|xl|2xl, font?: sans|serif|mono)',
     allowedChildren: false,
     actions: [],
     stateBindings: ['text', 'derived'],
@@ -137,7 +137,7 @@ export const GENERATIVE_UI_CATALOG: Record<
     type: 'Button',
     description: 'Triggers one allowlisted local action.',
     usage:
-      'Button(label, action, variant?: primary|secondary|ghost, disabled?: {state,equals|notEquals})',
+      'Button(label, action?, variant?: primary|secondary|ghost, disabled?: {state,equals|notEquals}). action is required for functional controls; omit only for a static UI mockup button.',
     allowedChildren: false,
     actions: ['setState', 'toggleState', 'resetState', 'copyText'],
     stateBindings: [],
@@ -241,6 +241,26 @@ export const GENERATIVE_UI_CATALOG: Record<
     allowedChildren: true,
     actions: [],
     stateBindings: [],
+  },
+  Svg: {
+    type: 'Svg',
+    description:
+      'Interactive declarative SVG illustration. Geometry, colors, and text can bind to state or derived values; controls in the same spec update it.',
+    usage:
+      'Svg(viewBox: [w,h], elements: SvgNode[], title?, description?, maxHeight?: 240|360|520). Elements: g, rect, circle, ellipse, line, polyline, polygon, path, text, tspan, defs, clipPath, marker, linearGradient, radialGradient, stop. Props use literal, {state}, or {derived} for numbers/text; fill/stroke accept hex/currentColor/url(#localId).',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: ['text', 'derived', 'number'],
+  },
+  Plot: {
+    type: 'Plot',
+    description:
+      'Function plot sampled from a restricted expression. Refs can be state/derived coefficients; x is the free variable.',
+    usage:
+      'Plot(expression: calcExpr, xMin, xMax, yMin?, yMax?, samples?: 40|80|120|200|400, title?, xLabel?, yLabel?, unit?, caption?, height?, annotations?: [{x,y,label}])',
+    allowedChildren: false,
+    actions: [],
+    stateBindings: ['derived'],
   },
   Checklist: {
     type: 'Checklist',

@@ -38,6 +38,7 @@ export type CalcExpression =
     }
   | { type: 'round'; value: CalcExpression; digits?: number }
   | { type: 'abs'; value: CalcExpression }
+  | { type: 'sqrt'; value: CalcExpression }
   | { type: 'percent'; value: CalcExpression; of: CalcExpression }
   | {
       type: 'compare'
@@ -71,9 +72,18 @@ const finiteNumberSchema = z
   .number()
   .refine(Number.isFinite, 'Number must be finite')
 
+const numericLiteralSchema = z.union([
+  finiteNumberSchema,
+  z
+    .string()
+    .regex(/^-?(?:\d+\.?\d*|\.\d+)$/, 'Invalid numeric literal')
+    .transform(Number)
+    .refine(Number.isFinite, 'Number must be finite'),
+])
+
 const calcKeySchema = z
   .string()
-  .regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/, 'Invalid reference key')
+  .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/, 'Invalid reference key')
 
 const calcDigitsSchema = z.union([
   z.literal(0),
@@ -102,7 +112,7 @@ const calcFormatStyleSchema = z.enum(['number', 'currency', 'percent'])
 
 function calcLiteralSchema() {
   return z
-    .object({ type: z.literal('literal'), value: finiteNumberSchema })
+    .object({ type: z.literal('literal'), value: numericLiteralSchema })
     .strict()
 }
 
@@ -123,6 +133,12 @@ function calcRoundSchema() {
 function calcAbsSchema() {
   return z
     .object({ type: z.literal('abs'), value: calcExpressionSchema })
+    .strict()
+}
+
+function calcSqrtSchema() {
+  return z
+    .object({ type: z.literal('sqrt'), value: calcExpressionSchema })
     .strict()
 }
 
@@ -220,6 +236,7 @@ export const calcExpressionSchema: z.ZodType<CalcExpression> = z.lazy(() =>
     calcRefSchema(),
     calcRoundSchema(),
     calcAbsSchema(),
+    calcSqrtSchema(),
     calcPercentSchema(),
     calcBinarySchema(),
     calcCompareSchema(),
@@ -342,6 +359,14 @@ function evaluateNode(
       const numeric = toNumber(inner.value)
       if (numeric === null) return fail('invalid-number')
       return numericResult(Math.abs(numeric))
+    }
+    case 'sqrt': {
+      const inner = evaluateNode(expr.value, resolve, budget)
+      if (!inner.ok) return inner
+      const numeric = toNumber(inner.value)
+      if (numeric === null) return fail('invalid-number')
+      if (numeric < 0) return fail('invalid-operation')
+      return numericResult(Math.sqrt(numeric))
     }
     case 'percent': {
       const part = evaluateNode(expr.value, resolve, budget)
@@ -512,6 +537,7 @@ export function analyzeCalcExpression(expr: CalcExpression): CalcAnalysis {
         return
       case 'round':
       case 'abs':
+      case 'sqrt':
       case 'not':
         visit(node.value, currentDepth + 1)
         return
