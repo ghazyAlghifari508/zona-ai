@@ -4,10 +4,17 @@ import {
   appendFallbackPart,
   appendTextPart,
   appendUiSpecPart,
+  appendVisualFallbackPart,
+  appendVisualSpecPart,
   hasUiResponsePart,
+  hasVisualResponsePart,
   responseTextFromParts,
 } from './parts-state'
 import { GENERATIVE_UI_TOOL_NAME, readGenerativeUiToolSpec } from './tool'
+import {
+  readVisualizationToolSpec,
+  VISUALIZATION_TOOL_NAME,
+} from './visual-tool'
 
 const textContentSchema = z.object({
   type: z.literal('text'),
@@ -24,6 +31,7 @@ export type AssembledResponseContent = {
   parts: ResponsePart[]
   text: string
   hasUi: boolean
+  hasVisual: boolean
   hasRenderableParts: boolean
 }
 
@@ -37,6 +45,7 @@ export function buildResponsePartsFromAiContent(
       parts,
       text: fallbackText,
       hasUi: false,
+      hasVisual: false,
       hasRenderableParts: parts.length > 0,
     }
   }
@@ -48,12 +57,18 @@ export function buildResponsePartsFromAiContent(
       continue
     }
     const toolCall = toolCallContentSchema.safeParse(raw)
-    if (
-      !toolCall.success ||
-      toolCall.data.toolName !== GENERATIVE_UI_TOOL_NAME
-    ) {
+    if (!toolCall.success) continue
+    if (toolCall.data.toolName === VISUALIZATION_TOOL_NAME) {
+      const visual = readVisualizationToolSpec(toolCall.data.input)
+      if (!visual.ok) {
+        parts = appendVisualFallbackPart(parts)
+        continue
+      }
+      const next = appendVisualSpecPart(parts, visual.spec)
+      parts = next === parts ? appendVisualFallbackPart(parts) : next
       continue
     }
+    if (toolCall.data.toolName !== GENERATIVE_UI_TOOL_NAME) continue
     const spec = readGenerativeUiToolSpec(toolCall.data.input)
     if (!spec.ok) {
       parts = appendFallbackPart(parts)
@@ -66,6 +81,7 @@ export function buildResponsePartsFromAiContent(
     parts,
     text: responseTextFromParts(parts),
     hasUi: hasUiResponsePart(parts),
+    hasVisual: hasVisualResponsePart(parts),
     hasRenderableParts: parts.length > 0,
   }
 }

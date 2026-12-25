@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { GENERATIVE_UI_LIMITS } from './schema'
 import { GENERATIVE_UI_TOOL_NAME, readGenerativeUiToolSpec } from './tool'
+import { VISUALIZATION_LIMITS } from './visual-schema'
+import {
+  readVisualizationToolSpec,
+  VISUALIZATION_TOOL_NAME,
+} from './visual-tool'
 
 const textDeltaSchema = z.object({
   type: z.literal('text-delta'),
@@ -21,7 +26,9 @@ export function createGenerativeUiSseStream(
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const usedSpecIds = new Set<string>()
+      const usedVisualIds = new Set<string>()
       let specCount = 0
+      let visualCount = 0
       const send = (payload: unknown) => {
         controller.enqueue(
           encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
@@ -36,12 +43,23 @@ export function createGenerativeUiSseStream(
             continue
           }
           const toolCall = toolCallSchema.safeParse(value)
-          if (
-            !toolCall.success ||
-            toolCall.data.toolName !== GENERATIVE_UI_TOOL_NAME
-          ) {
+          if (!toolCall.success) continue
+          if (toolCall.data.toolName === VISUALIZATION_TOOL_NAME) {
+            const visual = readVisualizationToolSpec(toolCall.data.input)
+            if (
+              !visual.ok ||
+              visualCount >= VISUALIZATION_LIMITS.maxSpecsPerMessage ||
+              usedVisualIds.has(visual.spec.id)
+            ) {
+              send({ type: 'visual-fallback' })
+              continue
+            }
+            usedVisualIds.add(visual.spec.id)
+            visualCount += 1
+            send({ type: 'visual-spec', spec: visual.spec })
             continue
           }
+          if (toolCall.data.toolName !== GENERATIVE_UI_TOOL_NAME) continue
           const spec = readGenerativeUiToolSpec(toolCall.data.input)
           if (
             !spec.ok ||

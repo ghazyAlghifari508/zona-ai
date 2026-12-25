@@ -6,6 +6,7 @@ import {
 } from '@/lib/generative-ui/parts'
 import { ChecklistView } from './ChecklistView'
 import { GenerativeUiPart } from './generative-ui/GenerativeUiPart'
+import { VisualizationPart } from './generative-ui/visual/VisualizationPart'
 import { TypingDots } from './TypingDots'
 
 type Props = {
@@ -55,6 +56,16 @@ export function AssistantContent({
             <GenerativeUiPart
               key={`${storageKey}:${part.id}`}
               spec={part.spec}
+              namespace={`${storageKey}:${part.id}`}
+            />
+          )
+        }
+        if (part.kind === 'visual') {
+          return (
+            <VisualizationPart
+              key={`${storageKey}:${part.id}`}
+              spec={part.spec}
+              storageKey={storageKey}
             />
           )
         }
@@ -64,7 +75,9 @@ export function AssistantContent({
             role="note"
             className="text-[13px] leading-relaxed text-stone"
           >
-            Komponen tidak dapat ditampilkan.
+            {part.kind === 'visual-fallback'
+              ? 'Visualisasi tidak dapat ditampilkan.'
+              : 'Komponen tidak dapat ditampilkan.'}
           </p>
         )
       })}

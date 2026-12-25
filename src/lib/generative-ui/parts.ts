@@ -4,6 +4,11 @@ import {
   type GenerativeUiSpec,
   validateGenerativeUiSpec,
 } from './schema'
+import {
+  VISUALIZATION_LIMITS,
+  type VisualizationSpec,
+  validateVisualizationSpec,
+} from './visual-schema'
 
 export type ResponseTextPart = {
   kind: 'text'
@@ -22,10 +27,23 @@ export type ResponseUiFallbackPart = {
   id: string
 }
 
+export type ResponseVisualPart = {
+  kind: 'visual'
+  id: string
+  spec: VisualizationSpec
+}
+
+export type ResponseVisualFallbackPart = {
+  kind: 'visual-fallback'
+  id: string
+}
+
 export type ResponsePart =
   | ResponseTextPart
   | ResponseUiPart
   | ResponseUiFallbackPart
+  | ResponseVisualPart
+  | ResponseVisualFallbackPart
 
 export type ParsedResponse = {
   parts: ResponsePart[]
@@ -34,6 +52,7 @@ export type ParsedResponse = {
 }
 
 const ZONA_UI_INFO_STRING = 'zona-ui'
+const ZONA_VISUAL_INFO_STRING = 'zona-visual'
 const MAX_TEXT_PART_LENGTH = 500_000
 
 const persistedPartSchema = z.discriminatedUnion('kind', [
@@ -57,6 +76,19 @@ const persistedPartSchema = z.discriminatedUnion('kind', [
       id: z.string().min(1).max(64),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal('visual'),
+      id: z.string().min(1).max(64),
+      spec: z.unknown(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('visual-fallback'),
+      id: z.string().min(1).max(64),
+    })
+    .strict(),
 ])
 
 export function normalizeResponseParts(raw: unknown): ResponsePart[] | null {
@@ -76,6 +108,20 @@ export function normalizeResponseParts(raw: unknown): ResponsePart[] | null {
       parts.push({ kind: 'ui-fallback', id: parsed.data.id })
       continue
     }
+    if (parsed.data.kind === 'visual-fallback') {
+      parts.push({ kind: 'visual-fallback', id: parsed.data.id })
+      continue
+    }
+    if (parsed.data.kind === 'visual') {
+      const validated = validateVisualizationSpec(parsed.data.spec)
+      if (!validated.ok) return null
+      parts.push({
+        kind: 'visual',
+        id: parsed.data.id,
+        spec: validated.spec,
+      })
+      continue
+    }
     const validated = validateGenerativeUiSpec(parsed.data.spec)
     if (!validated.ok) return null
     parts.push({ kind: 'ui', id: parsed.data.id, spec: validated.spec })
@@ -83,13 +129,15 @@ export function normalizeResponseParts(raw: unknown): ResponsePart[] | null {
   return parts
 }
 
-function isZonaUiOpening(line: string): boolean {
+type FenceKind = 'ui' | 'visual'
+
+function openingFenceKind(line: string): FenceKind | null {
   const match = /^\s{0,3}(`{3,})(.*)$/.exec(line)
-  if (!match) return false
-  return (
-    match[1].startsWith('`') &&
-    match[2].trim().toLowerCase() === ZONA_UI_INFO_STRING
-  )
+  if (!match) return null
+  const info = match[2].trim().toLowerCase()
+  if (info === ZONA_UI_INFO_STRING) return 'ui'
+  if (info === ZONA_VISUAL_INFO_STRING) return 'visual'
+  return null
 }
 
 function isClosingFence(line: string): boolean {
@@ -113,16 +161,19 @@ export function parseResponseParts(
 
   const lines = normalized.split('\n')
   const parts: ResponsePart[] = []
-  const usedSpecIds = new Set<string>()
+  const usedUiIds = new Set<string>()
+  const usedVisualIds = new Set<string>()
   let textLines: string[] = []
   let textCounter = 0
-  let fallbackCounter = 0
-  let specCounter = 0
+  let uiFallbackCounter = 0
+  let visualFallbackCounter = 0
+  let uiSpecCounter = 0
+  let visualSpecCounter = 0
   let rejected = 0
   let pending = false
-  let inZonaUi = false
-  let zonaOverflow = false
-  let zonaLines: string[] = []
+  let fenceKind: FenceKind | null = null
+  let fenceOverflow = false
+  let fenceLines: string[] = []
   let otherFenceMarker: string | null = null
 
   const flushText = () => {
@@ -133,61 +184,107 @@ export function parseResponseParts(
     textCounter += 1
   }
 
-  const pushFallback = () => {
-    parts.push({ kind: 'ui-fallback', id: `fallback-${fallbackCounter}` })
-    fallbackCounter += 1
+  const pushUiFallback = () => {
+    parts.push({
+      kind: 'ui-fallback',
+      id: `fallback-${uiFallbackCounter}`,
+    })
+    uiFallbackCounter += 1
     rejected += 1
   }
 
-  const closeZonaUi = () => {
-    const rawSpec = zonaLines.join('\n').trim()
-    zonaLines = []
-    inZonaUi = false
-    const overflowed = zonaOverflow
-    zonaOverflow = false
-    if (overflowed || rawSpec.length > GENERATIVE_UI_LIMITS.maxSpecBytes) {
-      pushFallback()
+  const pushVisualFallback = () => {
+    parts.push({
+      kind: 'visual-fallback',
+      id: `visual-fallback-${visualFallbackCounter}`,
+    })
+    visualFallbackCounter += 1
+    rejected += 1
+  }
+
+  const closeFence = () => {
+    const rawSpec = fenceLines.join('\n').trim()
+    const kind = fenceKind
+    const overflowed = fenceOverflow
+    fenceLines = []
+    fenceKind = null
+    fenceOverflow = false
+    if (!kind) return
+    const maxBytes =
+      kind === 'ui'
+        ? GENERATIVE_UI_LIMITS.maxSpecBytes
+        : VISUALIZATION_LIMITS.maxSpecBytes
+    if (overflowed || rawSpec.length > maxBytes) {
+      if (kind === 'ui') pushUiFallback()
+      else pushVisualFallback()
       return
     }
     let decoded: unknown
     try {
       decoded = JSON.parse(rawSpec)
     } catch {
-      pushFallback()
+      if (kind === 'ui') pushUiFallback()
+      else pushVisualFallback()
       return
     }
-    const validated = validateGenerativeUiSpec(decoded)
+    if (kind === 'ui') {
+      const validated = validateGenerativeUiSpec(decoded)
+      if (!validated.ok) {
+        pushUiFallback()
+        return
+      }
+      if (
+        uiSpecCounter >= GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||
+        usedUiIds.has(validated.spec.id)
+      ) {
+        pushUiFallback()
+        return
+      }
+      usedUiIds.add(validated.spec.id)
+      uiSpecCounter += 1
+      parts.push({
+        kind: 'ui',
+        id: `ui-${validated.spec.id}`,
+        spec: validated.spec,
+      })
+      return
+    }
+    const validated = validateVisualizationSpec(decoded)
     if (!validated.ok) {
-      pushFallback()
+      pushVisualFallback()
       return
     }
     if (
-      specCounter >= GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||
-      usedSpecIds.has(validated.spec.id)
+      visualSpecCounter >= VISUALIZATION_LIMITS.maxSpecsPerMessage ||
+      usedVisualIds.has(validated.spec.id)
     ) {
-      pushFallback()
+      pushVisualFallback()
       return
     }
-    usedSpecIds.add(validated.spec.id)
-    specCounter += 1
+    usedVisualIds.add(validated.spec.id)
+    visualSpecCounter += 1
     parts.push({
-      kind: 'ui',
-      id: `ui-${validated.spec.id}`,
+      kind: 'visual',
+      id: `visual-${validated.spec.id}`,
       spec: validated.spec,
     })
   }
 
   for (const line of lines) {
-    if (inZonaUi) {
+    if (fenceKind) {
       if (isClosingFence(line)) {
-        closeZonaUi()
+        closeFence()
         continue
       }
-      if (!zonaOverflow) {
-        zonaLines.push(line)
-        if (zonaLines.join('\n').length > GENERATIVE_UI_LIMITS.maxSpecBytes) {
-          zonaOverflow = true
-          zonaLines = []
+      if (!fenceOverflow) {
+        fenceLines.push(line)
+        const limit =
+          fenceKind === 'ui'
+            ? GENERATIVE_UI_LIMITS.maxSpecBytes
+            : VISUALIZATION_LIMITS.maxSpecBytes
+        if (fenceLines.join('\n').length > limit) {
+          fenceOverflow = true
+          fenceLines = []
         }
       }
       continue
@@ -199,11 +296,12 @@ export function parseResponseParts(
       continue
     }
 
-    if (isZonaUiOpening(line)) {
+    const openingKind = openingFenceKind(line)
+    if (openingKind) {
       flushText()
-      inZonaUi = true
-      zonaLines = []
-      zonaOverflow = false
+      fenceKind = openingKind
+      fenceLines = []
+      fenceOverflow = false
       continue
     }
 
@@ -217,11 +315,13 @@ export function parseResponseParts(
     textLines.push(line)
   }
 
-  if (inZonaUi) {
+  if (fenceKind) {
     if (streaming) {
       pending = true
+    } else if (fenceKind === 'ui') {
+      pushUiFallback()
     } else {
-      pushFallback()
+      pushVisualFallback()
     }
   }
 
@@ -238,7 +338,9 @@ export function hasRenderableResponseContent(
 }
 
 export function getResponseCopyText(content: string): string {
-  if (!content.includes('```zona-ui')) return content
+  if (!content.includes('```zona-ui') && !content.includes('```zona-visual')) {
+    return content
+  }
   const parsed = parseResponseParts(content)
   return parsed.parts
     .filter((part): part is ResponseTextPart => part.kind === 'text')

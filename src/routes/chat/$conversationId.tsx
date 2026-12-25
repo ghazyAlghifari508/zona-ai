@@ -83,8 +83,11 @@ import {
   appendFallbackPart,
   appendTextPart,
   appendUiSpecPart,
+  appendVisualFallbackPart,
+  appendVisualSpecPart,
 } from '@/lib/generative-ui/parts-state'
 import { validateGenerativeUiSpec } from '@/lib/generative-ui/schema'
+import { validateVisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { getDefaultModelPreference } from '@/lib/models/preference'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
 import {
@@ -1190,6 +1193,27 @@ function ChatThread() {
             )
             return
           }
+          if (parsed.type === 'visual-spec') {
+            const validated = validateVisualizationSpec(parsed.spec)
+            streamParts = validated.ok
+              ? appendVisualSpecPart(streamParts, validated.spec)
+              : appendVisualFallbackPart(streamParts)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+              ),
+            )
+            return
+          }
+          if (parsed.type === 'visual-fallback') {
+            streamParts = appendVisualFallbackPart(streamParts)
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+              ),
+            )
+            return
+          }
           if (parsed.type === 'text-delta' && parsed.delta) delta = parsed.delta
           else if (parsed.textDelta) delta = parsed.textDelta
           else if (typeof parsed === 'string') delta = parsed
@@ -1674,6 +1698,46 @@ function ChatThread() {
                   ),
                 )
               }
+            } else if (event.type === 'visual-spec') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                const validated = validateVisualizationSpec(event.spec)
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          contentParts: validated.ok
+                            ? appendVisualSpecPart(
+                                g.contentParts ?? [],
+                                validated.spec,
+                              )
+                            : appendVisualFallbackPart(g.contentParts ?? []),
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'visual-fallback') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          contentParts: appendVisualFallbackPart(
+                            g.contentParts ?? [],
+                          ),
+                        }
+                      : g,
+                  ),
+                )
+              }
             } else if (event.type === 'generation-finish') {
               const idx =
                 genIdToIndex.get(event.generationId) ??
@@ -2100,6 +2164,13 @@ function ChatThread() {
             : appendFallbackPart(retryParts)
         } else if (parsed?.type === 'ui-fallback') {
           retryParts = appendFallbackPart(retryParts)
+        } else if (parsed?.type === 'visual-spec') {
+          const validated = validateVisualizationSpec(parsed.spec)
+          retryParts = validated.ok
+            ? appendVisualSpecPart(retryParts, validated.spec)
+            : appendVisualFallbackPart(retryParts)
+        } else if (parsed?.type === 'visual-fallback') {
+          retryParts = appendVisualFallbackPart(retryParts)
         } else if (parsed) {
           const delta =
             typeof parsed.delta === 'string'

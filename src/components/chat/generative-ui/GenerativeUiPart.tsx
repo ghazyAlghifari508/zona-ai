@@ -12,6 +12,7 @@ import {
   evaluateGenerativeUiDerived,
   isGenerativeUiNodeVisible,
 } from '@/lib/generative-ui/state'
+import { svgNamespace } from '@/lib/generative-ui/svg'
 import {
   GENERATIVE_UI_REGISTRY,
   type GenerativeUiRenderContext,
@@ -142,6 +143,10 @@ function GenerativeUiNodeView({
         </GENERATIVE_UI_REGISTRY.Tabs>
       )
     }
+    case 'Svg':
+      return <GENERATIVE_UI_REGISTRY.Svg node={node} ctx={ctx} />
+    case 'Plot':
+      return <GENERATIVE_UI_REGISTRY.Plot node={node} ctx={ctx} />
     case 'Tab':
       return (
         <GENERATIVE_UI_REGISTRY.Tab node={node} ctx={ctx}>
@@ -159,7 +164,13 @@ function GenerativeUiNodeView({
   }
 }
 
-export function GenerativeUiPart({ spec }: { spec: GenerativeUiSpec }) {
+export function GenerativeUiPart({
+  spec,
+  namespace,
+}: {
+  spec: GenerativeUiSpec
+  namespace?: string
+}) {
   const [state, setState] = useState(() => createGenerativeUiState(spec))
   const recentUpdates = useRef<number[]>([])
   const derived = useMemo(
@@ -176,7 +187,12 @@ export function GenerativeUiPart({ spec }: { spec: GenerativeUiSpec }) {
     })
   }
 
-  const ctx: GenerativeUiRenderContext = { state, derived, dispatch }
+  const ctx: GenerativeUiRenderContext = {
+    state,
+    derived,
+    namespace: svgNamespace(namespace ?? spec.id),
+    dispatch,
+  }
 
   return (
     <GenerativeUiErrorBoundary>

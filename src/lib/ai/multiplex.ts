@@ -1,4 +1,5 @@
 import type { GenerativeUiSpec } from '../generative-ui/schema'
+import type { VisualizationSpec } from '../generative-ui/visual-schema'
 
 export type BaseEvent = { generationId: string; modelId: string }
 
@@ -15,6 +16,8 @@ export type StreamEvent =
   | (BaseEvent & { type: 'tool-call'; toolName: string; args: unknown })
   | (BaseEvent & { type: 'ui-spec'; spec: GenerativeUiSpec })
   | (BaseEvent & { type: 'ui-fallback' })
+  | (BaseEvent & { type: 'visual-spec'; spec: VisualizationSpec })
+  | (BaseEvent & { type: 'visual-fallback' })
   | (BaseEvent & {
       type: 'source'
       sources: Array<{ title: string; url: string }>
@@ -39,6 +42,8 @@ const validTypes = new Set([
   'tool-call',
   'ui-spec',
   'ui-fallback',
+  'visual-spec',
+  'visual-fallback',
   'source',
   'usage',
   'generation-finish',

@@ -47,6 +47,12 @@ import {
   generativeUiTool,
   readGenerativeUiToolSpec,
 } from '../../lib/generative-ui/tool'
+import { VISUALIZATION_LIMITS } from '../../lib/generative-ui/visual-schema'
+import {
+  readVisualizationToolSpec,
+  VISUALIZATION_TOOL_NAME,
+  visualizationTool,
+} from '../../lib/generative-ui/visual-tool'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { searchProvider } from '../../lib/tavily/client'
@@ -82,7 +88,10 @@ import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
-const generativeUiTools = { [GENERATIVE_UI_TOOL_NAME]: generativeUiTool }
+const generativeUiTools = {
+  [GENERATIVE_UI_TOOL_NAME]: generativeUiTool,
+  [VISUALIZATION_TOOL_NAME]: visualizationTool,
+}
 
 export async function autoTitleConversation(
   convId: string,
@@ -1122,6 +1131,8 @@ async function sendCompareWithinCapacity(
         let hasUiEvents = false
         let uiSpecCount = 0
         const uiSpecIds = new Set<string>()
+        let visualSpecCount = 0
+        const visualSpecIds = new Set<string>()
         const streamState: { errorMessage?: string } = {}
         const eventTypes = new Set<string>(['generation-start'])
 
@@ -1291,6 +1302,34 @@ async function sendCompareWithinCapacity(
                         modelId,
                         type: 'text-delta',
                         text: tText,
+                      } as StreamEvent)
+                    }
+                  } else if (
+                    v.type === 'tool-call' &&
+                    v.toolName === VISUALIZATION_TOOL_NAME
+                  ) {
+                    const visual = readVisualizationToolSpec(v.input)
+                    hasUiEvents = true
+                    if (
+                      !visual.ok ||
+                      visualSpecCount >=
+                        VISUALIZATION_LIMITS.maxSpecsPerMessage ||
+                      visualSpecIds.has(visual.spec.id)
+                    ) {
+                      controller.enqueue({
+                        generationId: genId,
+                        modelId,
+                        type: 'visual-fallback',
+                      } as StreamEvent)
+                    } else {
+                      visualSpecIds.add(visual.spec.id)
+                      visualSpecCount += 1
+                      eventTypes.add('visual-spec')
+                      controller.enqueue({
+                        generationId: genId,
+                        modelId,
+                        type: 'visual-spec',
+                        spec: visual.spec,
                       } as StreamEvent)
                     }
                   } else if (

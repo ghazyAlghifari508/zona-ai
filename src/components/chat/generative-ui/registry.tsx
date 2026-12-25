@@ -30,11 +30,14 @@ import { cn } from '@/lib/utils'
 import { ChartView } from './ChartView'
 import { ChecklistBlock } from './ChecklistBlock'
 import { DataTableView } from './DataTableView'
+import { PlotView } from './PlotView'
 import { QuizView } from './QuizView'
+import { SvgCanvas } from './SvgCanvas'
 
 export type GenerativeUiRenderContext = {
   state: GenerativeUiState
   derived: DerivedEvaluation
+  namespace: string
   dispatch: (action: GenerativeUiAction) => void
 }
 
@@ -63,6 +66,7 @@ const JUSTIFY_CLASS = {
   center: 'justify-center',
   end: 'justify-end',
   between: 'justify-between',
+  'space-between': 'justify-between',
 } as const
 
 const WIDTH_CLASS = {
@@ -72,6 +76,7 @@ const WIDTH_CLASS = {
   third: 'w-full @sm:w-[calc(33.333%-0.5rem)]',
   'two-thirds': 'w-full @sm:w-[calc(66.666%-0.5rem)]',
   quarter: 'w-full @sm:w-[calc(25%-0.5625rem)]',
+  '100%': 'w-full',
 } as const
 
 const PADDING_CLASS = {
@@ -89,6 +94,12 @@ const BACKGROUND_CLASS = {
   warning: 'bg-warning-soft',
   danger: 'bg-danger-soft',
   info: 'bg-info-soft',
+  sky: 'bg-sky-tint',
+  'accent-blue': 'bg-notion-blue',
+  'accent-coral': 'bg-coral',
+  'accent-marigold': 'bg-marigold',
+  'accent-midnight': 'bg-midnight',
+  ink: 'bg-ink',
 } as const
 
 const GRID_COLUMN_CLASS = {
@@ -115,6 +126,26 @@ const TEXT_SIZE_CLASS = {
   sm: 'text-[13px]',
   md: 'text-[14px]',
   lg: 'text-[16px]',
+  xl: 'text-[20px] leading-tight',
+  '2xl': 'text-[28px] leading-tight tracking-[-0.02em]',
+} as const
+
+const FONT_CLASS = {
+  sans: '',
+  serif: 'font-serif',
+  mono: 'font-mono',
+} as const
+
+const RADIUS_CLASS = {
+  none: 'rounded-none',
+  sm: 'rounded-md',
+  md: 'rounded-lg',
+  lg: 'rounded-xl',
+} as const
+
+const ELEVATION_CLASS = {
+  none: '',
+  subtle: 'shadow-sm',
 } as const
 
 const TEXT_EMPHASIS_CLASS = {
@@ -137,6 +168,7 @@ const TONE_TEXT_CLASS: Record<GenerativeUiTone, string> = {
   danger: 'text-danger-strong',
   info: 'text-notion-blue',
   accent: 'text-notion-blue',
+  inverse: 'text-white',
 }
 
 const STATUS_DOT_CLASS: Record<GenerativeUiStatusTone, string> = {
@@ -268,6 +300,8 @@ function ContainerPrimitive({ node, children }: PrimitiveProps<'Container'>) {
           border: true,
           background: 'surface',
         }),
+        RADIUS_CLASS[node.props?.radius ?? 'md'],
+        ELEVATION_CLASS[node.props?.elevation ?? 'none'],
       )}
     >
       {children}
@@ -296,6 +330,7 @@ function TextPrimitive({ node, ctx }: PrimitiveProps<'Text'>) {
       className={cn(
         'min-w-0 whitespace-pre-wrap leading-relaxed',
         TEXT_SIZE_CLASS[props.size ?? 'md'],
+        FONT_CLASS[props.font ?? 'sans'],
         TEXT_EMPHASIS_CLASS[props.emphasis ?? 'normal'],
         TEXT_ALIGN_CLASS[props.align ?? 'left'],
         TONE_TEXT_CLASS[color],
@@ -455,7 +490,7 @@ function ButtonPrimitive({ node, ctx }: PrimitiveProps<'Button'>) {
   const action = node.props.action
   const disabled = matchesGenerativeUiCondition(node.props.disabled, ctx.state)
   const handleClick = () => {
-    if (disabled) return
+    if (disabled || !action) return
     if (action.type !== 'copyText') {
       ctx.dispatch(action)
       return
@@ -475,7 +510,7 @@ function ButtonPrimitive({ node, ctx }: PrimitiveProps<'Button'>) {
       type="button"
       size="sm"
       variant={BUTTON_VARIANT[node.props.variant ?? 'primary']}
-      disabled={disabled}
+      disabled={disabled || !action}
       onClick={handleClick}
       className="w-fit"
     >
@@ -1055,6 +1090,21 @@ export const GENERATIVE_UI_REGISTRY: GenerativeUiRegistry = {
   SegmentedControl: SegmentedControlPrimitive,
   Tabs: TabsPrimitive,
   Tab: TabPrimitive,
+  Svg: ({ node, ctx }) => (
+    <SvgCanvas
+      doc={{
+        viewBox: node.props.viewBox,
+        elements: node.props.elements,
+        title: node.props.title,
+        description: node.props.description,
+        background: node.props.background,
+      }}
+      namespace={ctx.namespace}
+      ctx={ctx}
+      maxHeight={node.props.maxHeight}
+    />
+  ),
+  Plot: ({ node, ctx }) => <PlotView props={node.props} ctx={ctx} />,
   Checklist: ({ node }) => <ChecklistBlock props={node.props} />,
   Quiz: ({ node }) => <QuizView props={node.props} />,
   Chart: ({ node }) => <ChartView props={node.props} />,

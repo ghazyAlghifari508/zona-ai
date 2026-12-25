@@ -1,6 +1,7 @@
 import { isArtifactSkill } from '../chat/skills'
 import type { GenerativeUiStrategy } from '../generative-ui/capability'
 import { buildGenerativeUiGuide } from '../generative-ui/prompt'
+import { buildVisualizationGuide } from '../generative-ui/visual-prompt'
 
 const BASE_TONE = [
   '# Identity',
@@ -144,5 +145,8 @@ export function buildSystemPrompt({
   const guide = isArtifactSkill(skillId)
     ? null
     : buildGenerativeUiGuide(generativeUi)
-  return [base, skill, guide].filter(Boolean).join('\n')
+  const visualGuide = isArtifactSkill(skillId)
+    ? null
+    : buildVisualizationGuide(generativeUi)
+  return [base, skill, guide, visualGuide].filter(Boolean).join('\n')
 }

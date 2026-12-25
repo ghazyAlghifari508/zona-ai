@@ -1,5 +1,6 @@
 import type { ResponsePart, ResponseTextPart } from './parts'
 import { GENERATIVE_UI_LIMITS, type GenerativeUiSpec } from './schema'
+import { VISUALIZATION_LIMITS, type VisualizationSpec } from './visual-schema'
 
 function countParts(parts: ResponsePart[], kind: ResponsePart['kind']): number {
   return parts.filter((part) => part.kind === kind).length
@@ -44,6 +45,33 @@ export function appendFallbackPart(parts: ResponsePart[]): ResponsePart[] {
   ]
 }
 
+export function appendVisualSpecPart(
+  parts: ResponsePart[],
+  spec: VisualizationSpec,
+): ResponsePart[] {
+  if (countParts(parts, 'visual') >= VISUALIZATION_LIMITS.maxSpecsPerMessage) {
+    return parts
+  }
+  if (
+    parts.some((part) => part.kind === 'visual' && part.spec.id === spec.id)
+  ) {
+    return parts
+  }
+  return [...parts, { kind: 'visual', id: `visual-${spec.id}`, spec }]
+}
+
+export function appendVisualFallbackPart(
+  parts: ResponsePart[],
+): ResponsePart[] {
+  return [
+    ...parts,
+    {
+      kind: 'visual-fallback',
+      id: `visual-fallback-${countParts(parts, 'visual-fallback')}`,
+    },
+  ]
+}
+
 export function responseTextFromParts(parts: ResponsePart[]): string {
   return parts
     .filter((part): part is ResponseTextPart => part.kind === 'text')
@@ -53,4 +81,8 @@ export function responseTextFromParts(parts: ResponsePart[]): string {
 
 export function hasUiResponsePart(parts: ResponsePart[]): boolean {
   return parts.some((part) => part.kind === 'ui')
+}
+
+export function hasVisualResponsePart(parts: ResponsePart[]): boolean {
+  return parts.some((part) => part.kind === 'visual')
 }
