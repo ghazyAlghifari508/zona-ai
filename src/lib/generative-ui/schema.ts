@@ -31,7 +31,7 @@ export const GENERATIVE_UI_LIMITS = {
   maxChecklistItems: 30,
   maxQuizQuestions: 20,
   maxQuizOptions: 6,
-  maxTableColumns: 8,
+  maxTableColumns: 12,
   maxTableRows: 40,
   maxTableCellLength: 160,
   maxChartCategories: 30,
