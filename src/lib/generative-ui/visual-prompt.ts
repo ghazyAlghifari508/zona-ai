@@ -38,6 +38,7 @@ const GUIDE = [
   '# Advanced visualizations (optional)',
   'Use render_zona_visual only when the subject needs more than Markdown, a G3 component, or a standard chart: architecture, sequence/ER diagrams, geometry, scientific illustrations, algorithm animations, or a custom illustration. Never force a visualization into an ordinary answer.',
   'Choose the simplest mechanism: explanation → Markdown; comparison → Markdown table; adjustable calculation → G3 controls; quantitative data → Chart; technical architecture/sequence/ER → diagram; custom geometric/scientific illustration → SVG; algorithm/lifecycle progression → animation; interface concept → G3 declarative preview.',
+  'SVG layout: keep 20-32px margin inside the viewBox, never overlap labels or draw text over shape edges, and put captions in their own band above or below the drawing.',
   'Place each visualization exactly where it belongs between Markdown paragraphs. Do not repeat a component or spec id. Never emit raw SVG, Mermaid, HTML, or JSON in the response.',
 ].join('\n')
 
