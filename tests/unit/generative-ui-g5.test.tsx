@@ -308,6 +308,45 @@ describe('expanded viewer and state preservation', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('portals the expanded viewer out of a content-visibility-contained message row', () => {
+    render(
+      <div className="message-row-contain" data-testid="message-row-contain">
+        <GenerativeUiPart spec={quizSpec} modelLabel="Model" />
+      </div>,
+    )
+    const row = screen.getByTestId('message-row-contain')
+    const trigger = screen.getByRole('button', { name: 'Perbesar' })
+    expect(row.contains(trigger)).toBe(true)
+
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog')
+    expect(row.contains(dialog)).toBe(false)
+    expect(document.body.contains(dialog)).toBe(true)
+    let ancestor: HTMLElement | null = dialog
+    let reachedBody = false
+    while (ancestor) {
+      expect(ancestor.classList.contains('message-row-contain')).toBe(false)
+      if (ancestor === document.body) reachedBody = true
+      ancestor = ancestor.parentElement
+    }
+    expect(reachedBody).toBe(true)
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Jawaban A' }))
+    expect(screen.getByText('Jawaban benar.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(row.contains(screen.getByRole('button', { name: 'Perbesar' }))).toBe(
+      true,
+    )
+    expect(screen.getByText('Jawaban benar.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Perbesar' }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByText('Jawaban benar.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup' }))
+    expect(row.contains(screen.getByText('Jawaban benar.'))).toBe(true)
+  })
+
   it('shows model identity in the expanded header', () => {
     render(
       <VisualizationPart
@@ -362,7 +401,12 @@ describe('compare layout and capability evidence', () => {
               status: 'completed',
               content: 'A',
             },
-            { id: 'g2', modelId: 'gh/gpt-4o', status: 'completed', content: 'B' },
+            {
+              id: 'g2',
+              modelId: 'gh/gpt-4o',
+              status: 'completed',
+              content: 'B',
+            },
           ]}
         />
       </QueryClientProvider>,

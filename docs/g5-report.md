@@ -85,7 +85,7 @@ Normal chat keeps the existing full-width response. Simple visualizations render
 
 ## 10. Expanded viewer implementation
 
-`ExpandableVisualization.tsx` uses the same visualization element as its panel child; only the panel’s positioning classes change, so React never remounts it. Expanded panel: fixed overlay (`z-50`), backdrop (`z-40`), `role="dialog"`, `aria-modal`, focus on open, Escape/backdrop close, Tab trap, body scroll lock, focus restoration to the inline control (kept mounted but `hidden`), and inline height reservation to prevent conversation scroll jumps. Contextual controls only: Tutup, Perbesar/Perkecil/Reset zoom for zoomable types, Desktop/Tablet/Mobile for previews, model identity text (`Dari <model>`), plus existing animation controls inside the same instance. No browser chrome, device frames, or separate tab.
+`ExpandableVisualization.tsx` keeps the visualization in one React fiber tree and renders the expanded panel and backdrop through `createPortal` into a stable host element that is moved from the inline wrapper to `document.body` while expanded (the inline tree remains mounted, so state is preserved and animation loops are not duplicated). The portal is required because `.message-row-contain` uses `content-visibility: auto`, which implies layout/paint containment: a `position: fixed` descendant would otherwise be positioned relative to the message row and clipped in normal chat. Inline mode renders the panel inside the wrapper exactly as before, with `inlineHeight` reserved while expanded. Expanded panel: fixed overlay (`z-50`) on a body-level host, backdrop (`z-40`), hairline border with no heavy shadow, `role="dialog"`, `aria-modal` only while expanded, focus on open, Escape/backdrop close, Tab trap, body scroll lock, focus restoration to the inline control (kept mounted but `hidden`), and inline height reservation to prevent conversation scroll jumps. Contextual controls only: Tutup, Perbesar/Perkecil/Reset zoom for zoomable types, Desktop/Tablet/Mobile for previews, model identity text (`Dari <model>`), plus existing animation controls inside the same instance. No browser chrome, device frames, or separate tab. The portal host is created only after mount, so SSR renders the inline panel without touching `document`.
 
 ## 11. Interaction state preservation
 
@@ -163,6 +163,7 @@ Reviewed G1–G5 boundaries with bounded fixtures:
 - No AI JS, HTML injection, iframe, cookies/tokens, unrelated state, network, account/credit/payment/admin actions, or preview escape. CSP/Cloudflare/security headers unchanged.
 - New G5 code uses no `eval`, raw HTML, URL loading, or unchecked casts (`compactLayoutProps` cast removed; presentation uses runtime narrowing).
 - Sandboxed HTML remains **NO-GO / INTENTIONALLY DEFERRED**.
+- Expanded viewer clipping fix: `.message-row-contain` (`content-visibility: auto` → layout/paint containment) made fixed descendants relative to and clipped by the message row in normal chat. The expanded panel/backdrop now portal into a stable body-level host; a regression test renders inside `.message-row-contain`, asserts the dialog is not a descendant and its parent chain reaches `document.body`, and confirms quiz state survives open → interact → close → reopen. The panel uses a hairline border, not `shadow-lg`.
 - Residual: none known for G1–G5 scope. **VERIFIED THROUGH FIXTURES + CODE REVIEW**.
 
 ## 24. Performance findings and optimizations
@@ -339,6 +340,7 @@ Run in normal chat, then Compare Mode with two tool-capable models:
 10. Refresh/reopen a conversation with UI/visual parts; confirm ordering and initial state restore; no duplicate visualizations.
 11. Interact with one column while another is streaming; confirm the streaming column continues independently.
 12. Confirm the Elastic Wave remains the only loading indicator.
+13. Verify the expanded viewer overlays correctly inside normal chat (not just Compare Mode): open a visualization from a normal assistant message and confirm the panel covers the viewport rather than being clipped to the message row.
 
 ## 35. Deployment prerequisites
 

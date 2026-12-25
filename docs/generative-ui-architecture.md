@@ -83,7 +83,7 @@ The existing 2-column desktop grid is preserved for 2–4 models (4 models form 
 
 ## 12. Expanded viewer
 
-`ExpandableVisualization` turns the same visualization element into a fixed overlay panel (no portal, no remount) so authoritative state is preserved. It provides:
+`ExpandableVisualization` keeps the visualization in one React fiber tree and portals the expanded panel/backdrop into a stable body-level host (the host element is moved from the inline wrapper to `document.body` while expanded). This avoids `content-visibility: auto` paint containment on `.message-row-contain` clipping fixed descendants in normal chat while preserving state and avoiding duplicate animation loops. It provides:
 
 - `role="dialog"`, `aria-modal`, focus on open, focus restoration on close, Escape dismissal, backdrop click, Tab trap, and body scroll lock.
 - Contextual controls only: close, zoom in/out/reset for zoomable SVG/diagrams, viewport selection for previews, and the existing animation controls inside the same instance.

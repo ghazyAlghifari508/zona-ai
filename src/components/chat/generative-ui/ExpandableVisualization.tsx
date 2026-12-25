@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   getPresentationPolicy,
   type PresentationPolicy,
@@ -71,6 +72,24 @@ export function ExpandableVisualization({
     GenerativeUiPreviewViewport | undefined
   >(undefined)
   const [inlineHeight, setInlineHeight] = useState<number | null>(null)
+  const [host, setHost] = useState<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const element = document.createElement('div')
+    element.dataset.visualizationHost = 'true'
+    wrapperRef.current?.appendChild(element)
+    setHost(element)
+    return () => {
+      element.remove()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!host || typeof document === 'undefined') return
+    const target = expanded ? document.body : wrapperRef.current
+    if (target && host.parentElement !== target) target.appendChild(host)
+  }, [expanded, host])
 
   useEffect(() => {
     const element = wrapperRef.current
@@ -167,6 +186,147 @@ export function ExpandableVisualization({
 
   const mode = expanded ? 'expanded' : policy.mode
 
+  const panel = (
+    <>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: expanded panel is a modal dialog; inline panel ignores keys */}
+      {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-modal applies only to the expanded dialog role */}
+      <div
+        ref={panelRef}
+        role={expanded ? 'dialog' : 'group'}
+        {...(expanded ? { 'aria-modal': true } : {})}
+        aria-label={
+          expanded ? `Tampilan diperbesar ${policy.title}` : policy.title
+        }
+        tabIndex={expanded ? -1 : undefined}
+        onKeyDown={handlePanelKeyDown}
+        className={cn(
+          'min-w-0',
+          expanded
+            ? 'fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-pure-white sm:inset-6'
+            : undefined,
+        )}
+      >
+        {expanded ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
+            <div className="flex min-w-0 flex-col">
+              <span className="min-w-0 truncate text-[13px] font-medium text-ink">
+                {policy.title}
+              </span>
+              {modelLabel ? (
+                <span className="min-w-0 truncate text-[11px] text-stone">
+                  Dari {modelLabel}
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {policy.viewportSelectable
+                ? VIEWPORT_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={viewportOverride === option.value}
+                      onClick={() => setViewportOverride(option.value)}
+                      className={cn(
+                        'h-7 rounded px-2 text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue',
+                        viewportOverride === option.value
+                          ? 'bg-ink/10 font-medium text-ink'
+                          : 'text-stone hover:text-ink',
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ))
+                : null}
+              {policy.zoomable ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => zoomBy(-ZOOM_STEP)}
+                    disabled={zoom <= ZOOM_MIN}
+                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                  >
+                    Perkecil
+                  </button>
+                  <span className="min-w-10 text-center text-[12px] tabular-nums text-stone">
+                    {Math.round(zoom * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => zoomBy(ZOOM_STEP)}
+                    disabled={zoom >= ZOOM_MAX}
+                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                  >
+                    Perbesar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom(1)}
+                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                  >
+                    Reset zoom
+                  </button>
+                </>
+              ) : null}
+              <button
+                type="button"
+                onClick={close}
+                className="h-7 rounded border border-hairline px-2.5 text-[12px] font-medium text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {policy.canExpand ? (
+          <div
+            className={expanded ? 'hidden' : 'mb-1 flex justify-end'}
+            hidden={expanded || undefined}
+          >
+            <button
+              type="button"
+              onClick={open}
+              aria-haspopup="dialog"
+              className="rounded px-1.5 py-0.5 text-[12px] text-stone transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+            >
+              Perbesar
+            </button>
+          </div>
+        ) : null}
+        <div
+          className={expanded ? 'min-h-0 flex-1 overflow-auto p-3' : 'min-w-0'}
+        >
+          <div
+            className="min-w-0"
+            style={
+              expanded && zoom !== 1
+                ? {
+                    transform: `scale(${zoom})`,
+                    transformOrigin: 'top left',
+                    width: `${100 / zoom}%`,
+                  }
+                : undefined
+            }
+          >
+            {children}
+          </div>
+        </div>
+      </div>
+    </>
+  )
+
+  const overlay = (
+    <>
+      {expanded ? (
+        <div
+          className="fixed inset-0 z-40 bg-black/40"
+          aria-hidden="true"
+          onClick={close}
+        />
+      ) : null}
+      {panel}
+    </>
+  )
+
   return (
     <PresentationProvider value={{ mode, expanded, viewportOverride }}>
       <div
@@ -176,138 +336,7 @@ export function ExpandableVisualization({
           expanded && inlineHeight ? { minHeight: inlineHeight } : undefined
         }
       >
-        {expanded ? (
-          <div
-            className="fixed inset-0 z-40 bg-black/40"
-            aria-hidden="true"
-            onClick={close}
-          />
-        ) : null}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: expanded panel is a modal dialog; inline panel ignores keys */}
-        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-modal applies only to the expanded dialog role */}
-        <div
-          ref={panelRef}
-          role={expanded ? 'dialog' : 'group'}
-          {...(expanded ? { 'aria-modal': true } : {})}
-          aria-label={
-            expanded ? `Tampilan diperbesar ${policy.title}` : policy.title
-          }
-          tabIndex={expanded ? -1 : undefined}
-          onKeyDown={handlePanelKeyDown}
-          className={cn(
-            'min-w-0',
-            expanded
-              ? 'fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline bg-pure-white shadow-lg sm:inset-6'
-              : undefined,
-          )}
-        >
-          {expanded ? (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-              <div className="flex min-w-0 flex-col">
-                <span className="min-w-0 truncate text-[13px] font-medium text-ink">
-                  {policy.title}
-                </span>
-                {modelLabel ? (
-                  <span className="min-w-0 truncate text-[11px] text-stone">
-                    Dari {modelLabel}
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-1">
-                {policy.viewportSelectable
-                  ? VIEWPORT_OPTIONS.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={viewportOverride === option.value}
-                        onClick={() => setViewportOverride(option.value)}
-                        className={cn(
-                          'h-7 rounded px-2 text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue',
-                          viewportOverride === option.value
-                            ? 'bg-ink/10 font-medium text-ink'
-                            : 'text-stone hover:text-ink',
-                        )}
-                      >
-                        {option.label}
-                      </button>
-                    ))
-                  : null}
-                {policy.zoomable ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => zoomBy(-ZOOM_STEP)}
-                      disabled={zoom <= ZOOM_MIN}
-                      className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
-                    >
-                      Perkecil
-                    </button>
-                    <span className="min-w-10 text-center text-[12px] tabular-nums text-stone">
-                      {Math.round(zoom * 100)}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => zoomBy(ZOOM_STEP)}
-                      disabled={zoom >= ZOOM_MAX}
-                      className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
-                    >
-                      Perbesar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setZoom(1)}
-                      className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
-                    >
-                      Reset zoom
-                    </button>
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={close}
-                  className="h-7 rounded border border-hairline px-2.5 text-[12px] font-medium text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
-          ) : null}
-          {policy.canExpand ? (
-            <div
-              className={expanded ? 'hidden' : 'mb-1 flex justify-end'}
-              hidden={expanded || undefined}
-            >
-              <button
-                type="button"
-                onClick={open}
-                aria-haspopup="dialog"
-                className="rounded px-1.5 py-0.5 text-[12px] text-stone transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
-              >
-                Perbesar
-              </button>
-            </div>
-          ) : null}
-          <div
-            className={
-              expanded ? 'min-h-0 flex-1 overflow-auto p-3' : 'min-w-0'
-            }
-          >
-            <div
-              className="min-w-0"
-              style={
-                expanded && zoom !== 1
-                  ? {
-                      transform: `scale(${zoom})`,
-                      transformOrigin: 'top left',
-                      width: `${100 / zoom}%`,
-                    }
-                  : undefined
-              }
-            >
-              {children}
-            </div>
-          </div>
-        </div>
+        {host ? createPortal(overlay, host) : overlay}
       </div>
     </PresentationProvider>
   )
