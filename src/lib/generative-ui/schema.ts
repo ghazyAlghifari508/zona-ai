@@ -720,9 +720,7 @@ const plotPropsSchema = z
     yLabel: shortTextSchema.optional(),
     unit: shortTextSchema.optional(),
     caption: textSchema.optional(),
-    height: z
-      .union([z.literal(160), z.literal(220), z.literal(280), z.literal(340)])
-      .optional(),
+    height: z.number().int().min(120).max(520).optional(),
     annotations: z
       .array(
         z
