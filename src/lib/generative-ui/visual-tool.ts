@@ -8,13 +8,25 @@ import {
 
 export const VISUALIZATION_TOOL_NAME = 'render_zona_visual'
 
+const visualPayloadSchema = z.union([
+  z.record(z.string(), z.unknown()),
+  z.string().max(32 * 1024),
+])
+
+function parseVisualPayload(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
+  }
+}
+
 export const visualizationToolInputSchema = z
   .object({
-    spec: z
-      .record(z.string(), z.unknown())
-      .describe(
-        'Full visualization envelope: {"version":1,"id":"kebab-id","kind":"svg|diagram|animation","svg|diagram|animation":{...}}',
-      ),
+    spec: visualPayloadSchema.describe(
+      'Full visualization envelope: {"version":1,"id":"kebab-id","kind":"svg|diagram|animation","svg|diagram|animation":{...}}',
+    ),
   })
   .strict()
 
@@ -37,9 +49,11 @@ export function readVisualizationToolSpec(
 ): VisualizationToolSpecResult {
   const parsed = visualizationToolInputSchema.safeParse(input)
   if (parsed.success) {
-    const validated = validateVisualizationSpec(parsed.data.spec)
+    const validated = validateVisualizationSpec(
+      parseVisualPayload(parsed.data.spec),
+    )
     return validated.ok ? { ok: true, spec: validated.spec } : { ok: false }
   }
-  const direct = validateVisualizationSpec(input)
+  const direct = validateVisualizationSpec(parseVisualPayload(input))
   return direct.ok ? { ok: true, spec: direct.spec } : { ok: false }
 }

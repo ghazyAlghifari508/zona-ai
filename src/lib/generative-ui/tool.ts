@@ -5,13 +5,25 @@ import { type GenerativeUiSpec, validateGenerativeUiSpec } from './schema'
 
 export const GENERATIVE_UI_TOOL_NAME = 'render_zona_ui'
 
+const specPayloadSchema = z.union([
+  z.record(z.string(), z.unknown()),
+  z.string().max(32 * 1024),
+])
+
+function parseSpecPayload(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return null
+  }
+}
+
 export const generativeUiToolInputSchema = z
   .object({
-    spec: z
-      .record(z.string(), z.unknown())
-      .describe(
-        'Full spec envelope: {"version":1,"id":"kebab-id","initialState":{},"derived":{},"root":{"type":"Stack","id":"root","children":[]}}',
-      ),
+    spec: specPayloadSchema.describe(
+      'Full spec envelope: {"version":1,"id":"kebab-id","initialState":{},"derived":{},"root":{"type":"Stack","id":"root","children":[]}}',
+    ),
   })
   .strict()
 
@@ -32,10 +44,12 @@ export function readGenerativeUiToolSpec(
 ): GenerativeUiToolSpecResult {
   const parsed = generativeUiToolInputSchema.safeParse(input)
   if (parsed.success) {
-    const validated = validateGenerativeUiSpec(parsed.data.spec)
+    const validated = validateGenerativeUiSpec(
+      parseSpecPayload(parsed.data.spec),
+    )
     return validated.ok ? { ok: true, spec: validated.spec } : { ok: false }
   }
   // Some models pass the spec envelope without the { spec } wrapper.
-  const direct = validateGenerativeUiSpec(input)
+  const direct = validateGenerativeUiSpec(parseSpecPayload(input))
   return direct.ok ? { ok: true, spec: direct.spec } : { ok: false }
 }
