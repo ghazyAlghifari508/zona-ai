@@ -241,8 +241,12 @@ function svgNodeKey(node: SvgNode): string {
 }
 
 function renderChildren(node: SvgNode, state: RenderState): ReactNode {
-  return node.children?.map((child) => (
-    <SvgNodeView key={svgNodeKey(child)} node={child} state={state} />
+  return node.children?.map((child, index) => (
+    <SvgNodeView
+      key={`${svgNodeKey(child)}:${index}`}
+      node={child}
+      state={state}
+    />
   ))
 }
 
@@ -465,8 +469,12 @@ export function SvgCanvas({
           }
         />
       ) : null}
-      {doc.elements.map((node) => (
-        <SvgNodeView key={svgNodeKey(node)} node={node} state={state} />
+      {doc.elements.map((node, index) => (
+        <SvgNodeView
+          key={`${svgNodeKey(node)}:${index}`}
+          node={node}
+          state={state}
+        />
       ))}
     </svg>
   )
