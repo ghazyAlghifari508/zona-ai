@@ -240,13 +240,21 @@ function svgNodeKey(node: SvgNode): string {
   )
 }
 
+function uniqueKeys(nodes: SvgNode[]): string[] {
+  const seen = new Map<string, number>()
+  return nodes.map((node) => {
+    const base = svgNodeKey(node)
+    const occurrence = seen.get(base) ?? 0
+    seen.set(base, occurrence + 1)
+    return occurrence === 0 ? base : `${base}#${occurrence}`
+  })
+}
+
 function renderChildren(node: SvgNode, state: RenderState): ReactNode {
-  return node.children?.map((child, index) => (
-    <SvgNodeView
-      key={`${svgNodeKey(child)}:${index}`}
-      node={child}
-      state={state}
-    />
+  const children = node.children ?? []
+  const keys = uniqueKeys(children)
+  return children.map((child, position) => (
+    <SvgNodeView key={keys[position]} node={child} state={state} />
   ))
 }
 
@@ -451,6 +459,7 @@ export function SvgCanvas({
       role="img"
       aria-label={label}
       preserveAspectRatio="xMidYMid meet"
+      style={{ maxWidth: `${width}px` }}
       className={cn(
         'h-auto w-full',
         maxHeight ? MAX_HEIGHT_CLASS[maxHeight] : undefined,
@@ -469,12 +478,8 @@ export function SvgCanvas({
           }
         />
       ) : null}
-      {doc.elements.map((node, index) => (
-        <SvgNodeView
-          key={`${svgNodeKey(node)}:${index}`}
-          node={node}
-          state={state}
-        />
+      {uniqueKeys(doc.elements).map((key, position) => (
+        <SvgNodeView key={key} node={doc.elements[position]} state={state} />
       ))}
     </svg>
   )
