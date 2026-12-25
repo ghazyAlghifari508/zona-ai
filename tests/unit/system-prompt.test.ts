@@ -62,7 +62,7 @@ describe('system prompt', () => {
       generativeUi: 'native-tools',
     })
     expect(prompt).toContain('render_zona_ui')
-    expect(prompt).toContain('at most twice')
+    expect(prompt).toContain('at most three times')
     expect(prompt).not.toContain('```zona-ui')
   })
   it('adds fenced structured-text guidance for structured-output models', () => {
