@@ -115,12 +115,16 @@ const svgPropsSchema = z
     y2: numericValueSchema.optional(),
     dx: numericValueSchema.optional(),
     dy: numericValueSchema.optional(),
-    points: z.string().max(SVG_LIMITS.maxPathLength).optional(),
+    points: svgPointsValueSchema.optional(),
     d: z.string().max(SVG_LIMITS.maxPathLength).optional(),
     content: stringValueSchema.optional(),
     fill: stringValueSchema.optional(),
     stroke: stringValueSchema.optional(),
     strokeWidth: numericValueSchema.optional(),
+    strokeDasharray: z
+      .string()
+      .regex(SVG_DASHARRAY, 'Invalid stroke dash array')
+      .optional(),
     opacity: numericValueSchema.optional(),
     fillOpacity: numericValueSchema.optional(),
     strokeOpacity: numericValueSchema.optional(),
@@ -138,7 +142,7 @@ const svgPropsSchema = z
         z.enum(['normal', 'bold', 'bolder', 'lighter']),
       ])
       .optional(),
-    transform: transformSchema.optional(),
+    transform: svgTransformValueSchema.optional(),
     rotation: numericValueSchema.optional(),
     rotateOrigin: z
       .tuple([
@@ -297,6 +301,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fill',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'opacity',
     'fillOpacity',
     'strokeOpacity',
@@ -313,6 +318,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fill',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'opacity',
     'fillOpacity',
     'strokeOpacity',
@@ -330,6 +336,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fill',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'opacity',
     'fillOpacity',
     'strokeOpacity',
@@ -346,6 +353,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'y2',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'strokeLinecap',
     'opacity',
     'strokeOpacity',
@@ -360,6 +368,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fill',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'strokeLinecap',
     'strokeLinejoin',
     'opacity',
@@ -378,6 +387,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fill',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'strokeLinejoin',
     'opacity',
     'fillOpacity',
@@ -394,6 +404,7 @@ const ELEMENT_PROPS: Record<SvgElementType, ReadonlySet<string>> = {
     'fillRule',
     'stroke',
     'strokeWidth',
+    'strokeDasharray',
     'strokeLinecap',
     'strokeLinejoin',
     'opacity',
@@ -609,14 +620,23 @@ export function validateSvgDocument(doc: SvgDocument): SvgValidationResult {
     const rangeError = checkNumericRanges(node.type, props)
     if (rangeError) return rangeError
     if (props.d && !PATH_DATA.test(props.d)) return 'svg-invalid-path'
-    if (props.points && !POINTS_DATA.test(props.points)) {
-      return 'svg-invalid-points'
-    }
-    if (props.points) {
+    if (typeof props.points === 'string') {
+      if (!POINTS_DATA.test(props.points)) return 'svg-invalid-points'
       const numbers = props.points.trim().split(/[\s,]+/)
       if (numbers.length < 2 || numbers.length % 2 !== 0) {
         return 'svg-invalid-points'
       }
+    }
+    if (Array.isArray(props.points)) {
+      if (props.points.length < 2 || props.points.length % 2 !== 0) {
+        return 'svg-invalid-points'
+      }
+      const outOfRange = props.points.some(
+        (value) =>
+          typeof value === 'number' &&
+          Math.abs(value) > SVG_LIMITS.maxCoordinate,
+      )
+      if (outOfRange) return 'svg-invalid-points'
     }
     if (
       typeof props.content === 'string' &&
@@ -624,7 +644,7 @@ export function validateSvgDocument(doc: SvgDocument): SvgValidationResult {
     ) {
       return 'svg-text-too-long'
     }
-    if (props.transform) {
+    if (props.transform && typeof props.transform !== 'string') {
       const values = [
         ...(props.transform.translate ?? []),
         ...(typeof props.transform.scale === 'number'

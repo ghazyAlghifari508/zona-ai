@@ -11,9 +11,10 @@ import {
   type SvgDocument,
   type SvgNode,
   type SvgNumericValue,
+  type SvgPointsValue,
   type SvgProps,
   type SvgStringValue,
-  type SvgTransform,
+  type SvgTransformValue,
 } from '@/lib/generative-ui/svg'
 import type { AnimationOverride } from '@/lib/generative-ui/visual-schema'
 import { cn } from '@/lib/utils'
@@ -85,15 +86,28 @@ function paintAttr(
   return resolveSvgPaint(resolved, state.namespace, state.ids)
 }
 
+function pointsAttr(
+  value: SvgPointsValue | undefined,
+  ctx: SvgRenderContext,
+): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') return value
+  const numbers = value
+    .map((item) => resolveNumber(item, ctx))
+    .filter((item): item is number => item !== undefined)
+  return numbers.length === value.length ? numbers.join(' ') : undefined
+}
+
 function transformFromProps(
-  transform: SvgTransform | undefined,
+  transform: SvgTransformValue | undefined,
   rotation: number | undefined,
   rotateOrigin: [number, number] | undefined,
   override: AnimationOverride | undefined,
   center: { x: number; y: number },
 ): string | undefined {
   const parts: string[] = []
-  if (transform?.translate) {
+  if (typeof transform === 'string') parts.push(transform)
+  if (transform && typeof transform !== 'string' && transform.translate) {
     parts.push(`translate(${transform.translate[0]} ${transform.translate[1]})`)
   }
   if (transform?.rotate !== undefined) parts.push(`rotate(${transform.rotate})`)
@@ -147,6 +161,7 @@ type CommonAttrs = {
   strokeLinejoin?: SvgProps['strokeLinejoin']
   fillRule?: SvgProps['fillRule']
   transform?: string
+  strokeDasharray?: string
   clipPath?: string
   markerStart?: string
   markerEnd?: string
@@ -183,6 +198,7 @@ function commonAttrs(
     strokeLinecap: props.strokeLinecap,
     strokeLinejoin: props.strokeLinejoin,
     fillRule: props.fillRule,
+    strokeDasharray: props.strokeDasharray,
     transform: transformFromProps(
       props.transform,
       numberAttr(props.rotation, state.ctx),
@@ -204,7 +220,7 @@ function svgNodeKey(node: SvgNode): string {
   return (
     node.id ??
     props?.id ??
-    `${node.type}:${props?.content ?? props?.d ?? props?.points ?? props?.x ?? ''}:${props?.y ?? ''}`
+    `${node.type}:${props?.content ?? props?.d ?? (Array.isArray(props?.points) ? props.points.join(',') : props?.points) ?? props?.x ?? ''}:${props?.y ?? ''}`
   )
 }
 
