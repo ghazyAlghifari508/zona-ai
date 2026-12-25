@@ -3,135 +3,806 @@
     "probe_date": "2026-12-25",
     "gateway_base_url_env": "NINE_ROUTER_BASE_URL",
     "gateway_auth_env": "NINE_ROUTER_API_KEY",
-    "gateway_reachable": true,
-    "gateway_models_endpoint_status": 200,
-    "models_listed": 1482,
-    "distinct_owned_by_groups": 27,
-    "models_probed": 6,
-    "budget_note": "All inference requests used max_tokens<=200, temperature=0. Total requests issued during probe (incl. smoke screening, retries, fallback readiness) ~87; effective evidence probes ~25. No rate-limit/quota/credential errors.",
-    "json_fallback_needed": false,
-    "json_fallback_status": "NOT TESTED"
-  },
-  "gateway_metadata": {
-    "endpoint": "GET {base}/v1/models",
-    "response_shape": "{\"object\":\"list\",\"data\":[...]}",
-    "capability_fields_per_model": [
-      "vision", "pdf", "audioInput", "videoInput", "imageOutput", "audioOutput",
-      "search", "tools", "reasoning", "thinkingFormat", "thinkingCanDisable",
-      "thinkingRange", "thinkingEffortSupported", "contextWindow", "maxOutput"
-    ],
-    "top_level_fields": ["context_length", "max_completion_tokens"],
-    "notes": "No explicit structured_output capability flag is exposed by the gateway; structured output was verified behaviorally."
+    "source_of_truth": "model_catalog table via bun src/lib/db/catalog-cli.ts export",
+    "catalog_total_rows": 44,
+    "catalog_active": 18,
+    "catalog_retired": 24,
+    "catalog_inactive": 2,
+    "enabled_models_probed": 18,
+    "requests_issued_this_task": 82,
+    "budget_note": "All inference requests max_tokens<=200, temperature=0, ~0.8s sleep between calls. JSON fallback attempted only where json_schema failed."
   },
   "rows": [
     {
-      "model": "openrouter/openai/gpt-6.2-sol",
-      "provider": "OpenAI",
-      "streaming": "VERIFIED",
-      "markdown": "VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
-      "status": "VERIFIED",
-      "observed_limitations": "None",
+      "model": "ag/gemini-3.8-flash-high",
+      "provider": "google",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": true,
+      "virtual": false,
+      "streaming": 404,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "SSE deltas '1, 2, 3.'"},
-        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 404,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"No active credentials for provider: antigravity\",\"type\":\"invalid_request_error\",\"code\":\"model_not_f"
+        },
+        "markdown": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: antigravity"
+        },
+        "tools": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: antigravity"
+        },
+        "structured": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: antigravity"
+        },
+        "json_fallback": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: antigravity"
+        }
       }
     },
     {
-      "model": "openrouter/anthropic/claude-opus-5.6",
-      "provider": "Anthropic (Claude)",
-      "streaming": "VERIFIED",
-      "markdown": "VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
-      "status": "VERIFIED",
-      "observed_limitations": "None",
+      "model": "auto",
+      "provider": "zona-router",
+      "tier": "adaptive",
+      "free_premium": "Free",
+      "gateway_tools_flag": true,
+      "virtual": true,
+      "streaming": 404,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "SSE deltas '1, 2, 3'"},
-        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 404,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"No active credentials for provider: openai\",\"type\":\"invalid_request_error\",\"code\":\"model_not_found\""
+        },
+        "markdown": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: openai"
+        },
+        "tools": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: openai"
+        },
+        "structured": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: openai"
+        },
+        "json_fallback": {
+          "http": 404,
+          "class": "MISSING_CREDENTIAL",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "No active credentials for provider: openai"
+        }
       }
     },
     {
-      "model": "openrouter/google/gemini-4-carbon",
-      "provider": "Google",
-      "streaming": "PARTIALLY VERIFIED",
-      "markdown": "VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
-      "status": "PARTIALLY VERIFIED",
-      "observed_limitations": "Reasoning/token overhead: at max_tokens=120 text and structured returned empty with finish_reason='length'; succeeded at max_tokens=200. SSE streaming delivered chunks but no visible content delta in the sampled window.",
+      "model": "cc/claude-opus-5-5",
+      "provider": "claude",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": 503,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "4 SSE chunks, delta ''"},
-        "markdown": {"http": 200, "excerpt": "at 120: finish=length empty; at 200: table '| City | Country |...'"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "at 200: {\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 503,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"[claude/claude-opus-5-5] [401]: {\\\"type\\\":\\\"error\\\",\\\"error\\\":{\\\"type\\\":\\\"authentication_error\\\",\\\""
+        },
+        "markdown": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-opus-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQHTvUrM9YUgLWmD8UR\"} (reset after 1m 58s)"
+        },
+        "tools": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "[claude/claude-opus-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQHTvUrM9YUgLWmD8UR\"} (reset after 1m 55s)"
+        },
+        "structured": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-opus-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQHTvUrM9YUgLWmD8UR\"} (reset after 1m 52s)"
+        },
+        "json_fallback": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-opus-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQHTvUrM9YUgLWmD8UR\"} (reset after 1m 49s)"
+        }
+      }
+    },
+    {
+      "model": "cc/claude-sonnet-5-5",
+      "provider": "claude",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": 503,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
+      "evidence": {
+        "streaming": {
+          "http": 503,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"[claude/claude-sonnet-5-5] [401]: {\\\"type\\\":\\\"error\\\",\\\"error\\\":{\\\"type\\\":\\\"authentication_error\\\","
+        },
+        "markdown": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-sonnet-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQJtGVAnsoEGgSd5dja\"} (reset after 1m 39s)"
+        },
+        "tools": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "[claude/claude-sonnet-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQJtGVAnsoEGgSd5dja\"} (reset after 1m 36s)"
+        },
+        "structured": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-sonnet-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQJtGVAnsoEGgSd5dja\"} (reset after 1m 33s)"
+        },
+        "json_fallback": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[claude/claude-sonnet-5-5] [401]: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"OAuth access token has been revoked.\"},\"request_id\":\"req_011CiMQJtGVAnsoEGgSd5dja\"} (reset after 1m 30s)"
+        }
+      }
+    },
+    {
+      "model": "cor-prod/deepseek-v4-1-flash-1017",
+      "provider": "deepseek",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": 400,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
+      "evidence": {
+        "streaming": {
+          "http": 400,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"[400]: {\\\"error\\\":{\\\"message\\\":\\\"DeepSeek V4.1 Flash 1017 (deepseek-v4-1-flash-1017) is turned off "
+        },
+        "markdown": {
+          "http": 400,
+          "class": "BAD_REQUEST",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[400]: {\"error\":{\"message\":\"DeepSeek V4.1 Flash 1017 (deepseek-v4-1-flash-1017) is turned off on the Coarena Model API right now. Pick another model (GET /api/v1/models lists the ones that are on), or try again later.\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_off\"}}"
+        },
+        "tools": {
+          "http": 400,
+          "class": "BAD_REQUEST",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "[400]: {\"error\":{\"message\":\"DeepSeek V4.1 Flash 1017 (deepseek-v4-1-flash-1017) is turned off on the Coarena Model API right now. Pick another model (GET /api/v1/models lists the ones that are on), or try again later.\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_off\"}}"
+        },
+        "structured": {
+          "http": 400,
+          "class": "BAD_REQUEST",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[400]: {\"error\":{\"message\":\"DeepSeek V4.1 Flash 1017 (deepseek-v4-1-flash-1017) is turned off on the Coarena Model API right now. Pick another model (GET /api/v1/models lists the ones that are on), or try again later.\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_off\"}}"
+        },
+        "json_fallback": {
+          "http": 400,
+          "class": "BAD_REQUEST",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[400]: {\"error\":{\"message\":\"DeepSeek V4.1 Flash 1017 (deepseek-v4-1-flash-1017) is turned off on the Coarena Model API right now. Pick another model (GET /api/v1/models lists the ones that are on), or try again later.\",\"type\":\"invalid_request_error\",\"param\":\"model\",\"code\":\"model_off\"}}"
+        }
+      }
+    },
+    {
+      "model": "cx/gpt-6-luna",
+      "provider": "openai",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1, 2, 3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 8,
+          "delta": "1, 2, 3",
+          "raw_head": "{\"id\":\"chatcmpl-1798154218121\",\"object\":\"chat.completion.chunk\",\"created\":1798154218,\"model\":\"gpt-6-luna\",\"choices\":[{\"i"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|---|---|\n| Tokyo | Japan |\n| Nairobi | Kenya |\n| Lisbon | Portugal |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "cx/gpt-6.1-sol",
+      "provider": "openai",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1, 2, 3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 8,
+          "delta": "1, 2, 3",
+          "raw_head": "{\"id\":\"chatcmpl-1798154233909\",\"object\":\"chat.completion.chunk\",\"created\":1798154233,\"model\":\"gpt-6.1-sol\",\"choices\":[{\""
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|---|---|\n| Tokyo | Japan |\n| Paris | France |\n| Nairobi | Kenya |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "cx/gpt-6.1-terra",
+      "provider": "openai",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1, 2, 3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 8,
+          "delta": "1, 2, 3",
+          "raw_head": "{\"id\":\"chatcmpl-1798154250957\",\"object\":\"chat.completion.chunk\",\"created\":1798154250,\"model\":\"gpt-6.1-terra\",\"choices\":["
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|---|---|\n| Kyoto | Japan |\n| Nairobi | Kenya |\n| Lisbon | Portugal |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "cx/gpt-6.2-sol",
+      "provider": "openai",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1\n2\n3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 6,
+          "delta": "1\n2\n3",
+          "raw_head": "{\"id\":\"chatcmpl-1798154266742\",\"object\":\"chat.completion.chunk\",\"created\":1798154266,\"model\":\"gpt-6.2-sol\",\"choices\":[{\""
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City   | Country |\n|--------|---------|\n| Paris  | France  |\n| Tokyo  | Japan   |\n| Sydney | Australia |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
       }
     },
     {
       "model": "gcli/grok-4.7",
-      "provider": "xAI",
-      "streaming": "VERIFIED",
-      "markdown": "VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
+      "provider": "grok",
+      "tier": "balanced",
+      "free_premium": "Free",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1\n2\n3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
       "status": "VERIFIED",
-      "observed_limitations": "None",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "SSE deltas '1\\n2\\n3'"},
-        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 200,
+          "n_chunks": 6,
+          "delta": "1\n2\n3",
+          "raw_head": "{\"id\":\"chatcmpl-1798154288897\",\"object\":\"chat.completion.chunk\",\"created\":1798154288,\"model\":\"grok-4.7\",\"choices\":[{\"ind"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|------|---------|\n| New York | United States |\n| London | United Kingdom |\n| Tokyo | Japan |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
       }
     },
     {
-      "model": "openrouter/deepseek/deepseek-chat",
-      "provider": "DeepSeek",
-      "streaming": "VERIFIED",
-      "markdown": "VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
+      "model": "gh/gpt-4.1",
+      "provider": "openai",
+      "tier": "balanced",
+      "free_premium": "Free",
+      "gateway_tools_flag": true,
+      "virtual": false,
+      "streaming": "1  \n2  \n3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
       "status": "VERIFIED",
-      "observed_limitations": "None",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "SSE deltas '1  \\n2  \\n3'"},
-        "markdown": {"http": 200, "excerpt": "table '| City | Country |...'"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 200,
+          "n_chunks": 7,
+          "delta": "1  \n2  \n3",
+          "raw_head": "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"}}],\"created\":1798154326,\"id\":\"chatcmpl-EymN4xfUWzVnHbLiy"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "Sure! Here is a markdown table listing three cities and their countries:\n\n| City      | Country      |\n|-----------|-------------|\n| Paris  "
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
       }
     },
     {
-      "model": "openrouter/tencent/hy4.1-flash",
-      "provider": "Tencent",
-      "streaming": "PARTIALLY VERIFIED",
-      "markdown": "NOT VERIFIED",
-      "tool_calling": "VERIFIED",
-      "structured_output": "VERIFIED",
+      "model": "gh/gpt-4o",
+      "provider": "openai",
+      "tier": "balanced",
+      "free_premium": "Free",
+      "gateway_tools_flag": true,
+      "virtual": false,
+      "streaming": "1, 2, 3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 9,
+          "delta": "1, 2, 3",
+          "raw_head": "{\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"}}],\"created\":1798154341,\"id\":\"chatcmpl-EymNJbuqRJBIAOEZg"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "Here\u2019s a markdown table with three cities and their respective countries:\n\n```markdown\n| City         | Country       |\n|--------------|----"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "ic-prod/mercury-3",
+      "provider": "inception",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": 200,
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
       "status": "PARTIALLY VERIFIED",
-      "observed_limitations": "Text generation truncates to empty under max_tokens<=200 (finish_reason='length'), even with thinking disabled; structured output still succeeds. Markdown not verifiable within token budget.",
       "evidence": {
-        "streaming": {"http": 200, "excerpt": "23 SSE chunks, delta ''"},
-        "markdown": {"http": 200, "excerpt": "empty content, finish=length (max_tokens=200)"},
-        "tool_calling": {"http": 200, "excerpt": "tool_calls get_time, args '{}' (valid JSON)"},
-        "structured_output": {"http": 200, "excerpt": "{\"answer\":\"forty-two\"}"}
+        "streaming": {
+          "http": 200,
+          "n_chunks": 3,
+          "delta": "",
+          "raw_head": "{\"id\": \"chatcmpl-b4439690-fd1b-446b-8783-8bc8caed2e7c\", \"object\": \"chat.completion.chunk\", \"created\": 1798154358, \"model"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|------|---------|\n| Tokyo | Japan |\n| Paris | France |\n| New York | United States |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "length",
+          "content_excerpt": "{\"answer\": \"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "nvidia/minimaxai/minimax-m3.1-flash",
+      "provider": "minimax",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "ERR",
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
+      "evidence": {
+        "streaming": {
+          "http": "ERR",
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "TimeoutError('timed out')"
+        },
+        "markdown": {
+          "http": "ERR",
+          "class": "OK",
+          "finish": null,
+          "content_excerpt": ""
+        },
+        "tools": {
+          "http": "ERR",
+          "class": "OK",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": ""
+        },
+        "structured": {
+          "http": "ERR",
+          "class": "OK",
+          "finish": null,
+          "content_excerpt": ""
+        }
+      }
+    },
+    {
+      "model": "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "provider": "nvidia",
+      "tier": "premium",
+      "free_premium": "Premium",
+      "gateway_tools_flag": true,
+      "virtual": false,
+      "streaming": 200,
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "PARTIALLY VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 49,
+          "delta": "",
+          "raw_head": "{\"id\":\"chatcmpl-d97d7078-1327-4acd-9921-eb3397516446\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_conte"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City        | Country |\n|-------------|---------|\n| Paris       | France  |\n| Tokyo       | Japan   |\n| New York    | United States |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "length",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
+      }
+    },
+    {
+      "model": "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b",
+      "provider": "nvidia",
+      "tier": "balanced",
+      "free_premium": "Free",
+      "gateway_tools_flag": true,
+      "virtual": false,
+      "streaming": 200,
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "PARTIALLY VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 21,
+          "delta": "",
+          "raw_head": "{\"id\":\"chatcmpl-5f27256f-9920-4116-beec-273c6b04dd12\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_conte"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "length",
+          "content_excerpt": "Here's a thinking process:\n\n1.  **Analyze User Request:**\n   - Wants a markdown table\n   - Columns: \"City\" and \"Country\"\n   - Needs 3 cities"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{\"\": \"{}\"}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "length",
+          "content_excerpt": "Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - User says: \"Return JSON {\"answer\":\"forty-two\"}\"\n   - This is a direct instructi"
+        }
+      }
+    },
+    {
+      "model": "tokenharbor/mimo-v2.6-flash:free",
+      "provider": "mimo",
+      "tier": "economy",
+      "free_premium": "Free",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": 503,
+      "markdown": "-",
+      "tool_calling": "-",
+      "structured_output": "-",
+      "status": "FAILED",
+      "evidence": {
+        "streaming": {
+          "http": 503,
+          "n_chunks": 1,
+          "delta": "",
+          "raw_head": "{\"error\":{\"message\":\"[tokenharbor/mimo-v2.6-flash:free] [429]: {\\\"error\\\":{\\\"message\\\":\\\"Free allowance isn't available "
+        },
+        "markdown": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[tokenharbor/mimo-v2.6-flash:free] [429]: {\"error\":{\"message\":\"Free allowance isn't available for this account at the moment. Paid models still work \u2014 add balance or get a Pass to continue. https://tokenharbor.ai/dashboard/billing If y (reset after 4m 58s)"
+        },
+        "tools": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "tool_calls": false,
+          "content_excerpt": "",
+          "error": "[tokenharbor/mimo-v2.6-flash:free] [429]: {\"error\":{\"message\":\"Free allowance isn't available for this account at the moment. Paid models still work \u2014 add balance or get a Pass to continue. https://tokenharbor.ai/dashboard/billing If y (reset after 4m 55s)"
+        },
+        "structured": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[tokenharbor/mimo-v2.6-flash:free] [429]: {\"error\":{\"message\":\"Free allowance isn't available for this account at the moment. Paid models still work \u2014 add balance or get a Pass to continue. https://tokenharbor.ai/dashboard/billing If y (reset after 4m 52s)"
+        },
+        "json_fallback": {
+          "http": 503,
+          "class": "PROVIDER_OUTAGE",
+          "finish": null,
+          "content_excerpt": "",
+          "error": "[tokenharbor/mimo-v2.6-flash:free] [429]: {\"error\":{\"message\":\"Free allowance isn't available for this account at the moment. Paid models still work \u2014 add balance or get a Pass to continue. https://tokenharbor.ai/dashboard/billing If y (reset after 4m 49s)"
+        }
+      }
+    },
+    {
+      "model": "zro-prod/zro/deepseek-v4.1-flash",
+      "provider": "deepseek",
+      "tier": "balanced",
+      "free_premium": "Free",
+      "gateway_tools_flag": false,
+      "virtual": false,
+      "streaming": "1, 2, 3",
+      "markdown": "Yes",
+      "tool_calling": "Yes",
+      "structured_output": "Yes",
+      "status": "VERIFIED",
+      "evidence": {
+        "streaming": {
+          "http": 200,
+          "n_chunks": 4,
+          "delta": "1, 2, 3",
+          "raw_head": "{\"id\":\"chatcmpl-0720751e-bdad-4f44-a5d5-95247c8dddca\",\"object\":\"chat.completion.chunk\",\"created\":1798154836,\"model\":\"zro"
+        },
+        "markdown": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "| City | Country |\n|------|---------|\n| Tokyo | Japan |\n| Paris | France |\n| Cairo | Egypt |"
+        },
+        "tools": {
+          "http": 200,
+          "class": "OK",
+          "finish": "tool_calls",
+          "tool_calls": true,
+          "function": "get_time",
+          "args": "{}"
+        },
+        "structured": {
+          "http": 200,
+          "class": "OK",
+          "finish": "stop",
+          "content_excerpt": "{\"answer\":\"forty-two\"}"
+        }
       }
     }
-  ],
-  "route_failures_classified": {
-    "PROVIDER_OUTAGE": [
-      "kr/claude-opus-5.5",
-      "wus-prod/tn/gemini-4-carbon:jailbreak",
-      "nous/tencent/hy4.1-flash",
-      "nvidia/bigcode/starcoder2-15b",
-      "tokenharbor/claude-opus-5.5",
-      "cc/claude-fable-5-2"
-    ],
-    "DEPRECATED": [
-      "cf/@cf/meta/llama-3.1-8b-instruct-awq (HTTP 410)"
-    ]
-  }
+  ]
 }
