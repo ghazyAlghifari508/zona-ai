@@ -21,6 +21,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { authClient } from '../../lib/auth/auth-client'
 import type { ModelCatalogEntry } from '../../lib/models/types'
+import { getPlanById, type PlanId } from '../../lib/pricing/plans'
 import { CONVERSATIONS_PAGE_SIZE } from '../../lib/utils/constants'
 import {
   createConversation,
@@ -63,6 +64,7 @@ function getModelDisplayInfo(
 
 type Props = {
   credits?: number
+  planId?: PlanId
   onNewChat?: () => void
   onSelectConversation?: (id: string) => void
   activeConversationId?: string
@@ -103,6 +105,7 @@ function updateCachedConversation(
 
 export function Sidebar({
   credits = 0,
+  planId,
   onNewChat,
   onSelectConversation,
   activeConversationId,
@@ -614,7 +617,9 @@ export function Sidebar({
       </div>
 
       <div className="border-t border-hairline bg-sidebar">
-        {!collapsed && <CreditWidget credits={credits} user={currentUser} />}
+        {!collapsed && (
+          <CreditWidget credits={credits} planId={planId} user={currentUser} />
+        )}
         <div
           className={
             collapsed ? 'p-2' : 'border-t border-hairline px-3.5 py-2.5'
@@ -653,7 +658,7 @@ export function Sidebar({
                 </span>
                 <span className="mt-0.5 inline-flex items-center">
                   <span className="inline-flex h-4 items-center rounded bg-sandstone/50 px-1.5 text-[10.5px] font-medium text-stone">
-                    Standar
+                    {getPlanById(planId ?? 'free').name}
                   </span>
                 </span>
               </span>

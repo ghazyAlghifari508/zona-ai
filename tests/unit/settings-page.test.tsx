@@ -93,7 +93,9 @@ vi.mock('../../src/server/functions/session', () => ({
 }))
 
 vi.mock('../../src/server/functions/credits', () => ({
-  getCreditBalanceFn: vi.fn().mockResolvedValue({ balance: 100 }),
+  getCreditBalanceFn: vi
+    .fn()
+    .mockResolvedValue({ balance: 100, planId: 'free' }),
 }))
 
 vi.mock('../../src/server/functions/payments', () => ({
@@ -151,7 +153,7 @@ describe('Settings Page', () => {
       screen.getAllByText('member@example.test').length,
     ).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Google')).toBeTruthy()
-    expect(screen.getByText(/Standar \(100 Kredit\)/)).toBeTruthy()
+    expect(screen.getByText(/Free \(100 Kredit\)/)).toBeTruthy()
     expect(
       screen.getByText('Dikelola oleh akun Google Anda (hanya-baca).'),
     ).toBeTruthy()

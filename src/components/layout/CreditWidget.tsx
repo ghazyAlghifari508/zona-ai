@@ -1,10 +1,12 @@
 import { GemIcon, ZapIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
+import { getPlanById, type PlanId } from '../../lib/pricing/plans'
 import { resetDevCreditsFn } from '../../server/functions/credits'
 
 type Props = {
   credits: number
+  planId?: PlanId
   onReset?: (newBalance: number) => void
   user?: {
     role?: string | null
@@ -12,7 +14,7 @@ type Props = {
   } | null
 }
 
-export function CreditWidget({ credits, onReset, user }: Props) {
+export function CreditWidget({ credits, planId, onReset, user }: Props) {
   const [balance, setBalance] = useState(credits)
   const [resetting, setResetting] = useState(false)
 
@@ -73,9 +75,7 @@ export function CreditWidget({ credits, onReset, user }: Props) {
           <span>
             {isLow
               ? 'Kredit menipis'
-              : balance > 100
-                ? 'Paket Tambahan'
-                : 'Paket Standar'}
+              : `Paket ${getPlanById(planId ?? 'free').name}`}
           </span>
           <span>
             {balance > 100

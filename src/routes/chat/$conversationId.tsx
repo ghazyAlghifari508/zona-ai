@@ -2484,6 +2484,7 @@ function ChatThread() {
   return (
     <WorkspaceShell
       credits={credits}
+      planId={planId}
       activeConversationId={conversationId}
       onNewChat={() => {
         void navigate({ to: '/' })

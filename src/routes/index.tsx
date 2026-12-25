@@ -243,6 +243,7 @@ function ChatHome() {
   return (
     <WorkspaceShell
       credits={credits}
+      planId={planId}
       authState={authStatus}
       user={activeSession?.user}
       signingIn={signingIn}

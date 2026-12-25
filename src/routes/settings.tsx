@@ -23,6 +23,7 @@ import { authClient } from '@/lib/auth/auth-client'
 import { useDefaultSkill } from '@/lib/chat/skill-preference'
 import { getSkillDefinition, SKILL_IDS } from '@/lib/chat/skills'
 import { useDefaultModel } from '@/lib/models/preference'
+import { getPlanById, isPlanId } from '@/lib/pricing/plans'
 import { deleteAllConversations } from '@/server/functions/conversations'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getCurrentSession } from '@/server/functions/session'
@@ -49,6 +50,7 @@ export const Route = createFileRoute('/settings')({
     return {
       session,
       creditBalance: credit.balance,
+      planId: credit.planId,
     }
   },
   component: SettingsPage,
@@ -227,7 +229,12 @@ function SettingsPage() {
               </div>
               <div className="flex items-center gap-3 self-start sm:self-auto">
                 <span className="text-[13px] font-semibold text-ink">
-                  Standar ({loaderData.creditBalance} Kredit)
+                  {
+                    getPlanById(
+                      isPlanId(loaderData.planId) ? loaderData.planId : 'free',
+                    ).name
+                  }{' '}
+                  ({loaderData.creditBalance} Kredit)
                 </span>
                 <Link
                   to="/pricing"
