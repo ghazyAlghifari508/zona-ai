@@ -36,6 +36,7 @@ export function appendUiSpecPart(
 }
 
 export function appendFallbackPart(parts: ResponsePart[]): ResponsePart[] {
+  if (parts.at(-1)?.kind === 'ui-fallback') return parts
   return [
     ...parts,
     {
@@ -63,6 +64,7 @@ export function appendVisualSpecPart(
 export function appendVisualFallbackPart(
   parts: ResponsePart[],
 ): ResponsePart[] {
+  if (parts.at(-1)?.kind === 'visual-fallback') return parts
   return [
     ...parts,
     {

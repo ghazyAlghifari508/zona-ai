@@ -169,7 +169,7 @@ export function DataTableView({ props }: { props: GenerativeUiTableProps }) {
       ) : null}
 
       <div className="min-w-0 overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-[14px]">
           <caption className="sr-only">{captionText}</caption>
           <thead>
             <tr>
@@ -201,7 +201,7 @@ export function DataTableView({ props }: { props: GenerativeUiTableProps }) {
                         : undefined
                     }
                     className={cn(
-                      'whitespace-nowrap border-b border-hairline-strong px-2.5 py-1.5 text-[12px] font-medium text-stone',
+                      'whitespace-nowrap border-b border-hairline-strong px-3 py-2 text-[13px] font-medium text-stone',
                       ALIGN_CLASS[columnAlignment(column)],
                     )}
                   >
@@ -244,7 +244,7 @@ export function DataTableView({ props }: { props: GenerativeUiTableProps }) {
                   )}
                 >
                   {selectable ? (
-                    <td className="px-2 py-1.5">
+                    <td className="px-3 py-2">
                       <input
                         type="checkbox"
                         checked={isSelected}
@@ -258,7 +258,7 @@ export function DataTableView({ props }: { props: GenerativeUiTableProps }) {
                     <td
                       key={column.label}
                       className={cn(
-                        'whitespace-nowrap px-2.5 py-1.5 leading-relaxed text-ink',
+                        'whitespace-nowrap px-3 py-2 leading-relaxed text-ink',
                         ALIGN_CLASS[columnAlignment(column)],
                         column.format &&
                           column.format !== 'text' &&
@@ -279,7 +279,7 @@ export function DataTableView({ props }: { props: GenerativeUiTableProps }) {
               <tr>
                 <td
                   colSpan={props.columns.length + (selectable ? 1 : 0)}
-                  className="px-2.5 py-3 text-[13px] text-stone"
+                  className="px-3 py-4 text-[14px] text-stone"
                 >
                   Tidak ada baris yang cocok.
                 </td>
