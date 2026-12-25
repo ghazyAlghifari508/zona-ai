@@ -16,7 +16,17 @@ export async function resolveGenerativeUiStrategy({
   if (isArtifactSkill(skillId ?? 'none')) return 'plain-markdown'
   try {
     const entry = await getEligibleModel(modelId)
-    return selectGenerativeUiStrategy(entry)
+    if (!entry) return 'plain-markdown'
+    return selectGenerativeUiStrategy({
+      modelId: entry.routerModelId,
+      capabilities: {
+        text: entry.capabilities.text,
+        tools: entry.capabilities.tools,
+        structuredOutput: entry.capabilities.structuredOutput,
+      },
+      evaluationStatus: entry.evaluationStatus,
+      confidence: entry.confidence,
+    })
   } catch {
     logServerFailure('generative_ui.capability_lookup_failed')
     return 'plain-markdown'

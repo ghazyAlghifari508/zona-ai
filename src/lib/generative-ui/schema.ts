@@ -222,6 +222,18 @@ const gridPropsSchema = z
 
 export type GenerativeUiGridProps = z.infer<typeof gridPropsSchema>
 
+const previewViewportSchema = z.union([
+  z.enum(['desktop', 'tablet', 'mobile']),
+  z
+    .object({
+      width: finiteNumberSchema.min(240).max(1920),
+      height: finiteNumberSchema.min(200).max(4000).optional(),
+    })
+    .strict(),
+])
+
+export type GenerativeUiPreviewViewport = z.infer<typeof previewViewportSchema>
+
 const containerPropsSchema = z
   .object({
     ...layoutFields,

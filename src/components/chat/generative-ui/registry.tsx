@@ -31,8 +31,10 @@ import { ChartView } from './ChartView'
 import { ChecklistBlock } from './ChecklistBlock'
 import { DataTableView } from './DataTableView'
 import { PlotView } from './PlotView'
+import { usePresentation } from './presentation-context'
 import { QuizView } from './QuizView'
 import { SvgCanvas } from './SvgCanvas'
+import { VirtualViewport } from './VirtualViewport'
 
 export type GenerativeUiRenderContext = {
   state: GenerativeUiState

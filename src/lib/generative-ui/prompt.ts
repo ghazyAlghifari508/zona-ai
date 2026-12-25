@@ -29,13 +29,13 @@ const SPEC_CONTRACT = [
 const INTENT_GUIDE = [
   'Choose format by intent: ordinary explanation → Markdown; simple comparison → Markdown table; quantitative trend or distribution → Chart; adjustable calculation or simulation → inputs/sliders/selects + derived values + Metric/Progress; learning exercise → Quiz; task tracking → Checklist; interface design discussion → declarative UI preview (layout primitives, tabs, table, chart, buttons, inputs) with caption "Pratinjau ilustratif — bukan antarmuka ZonaLLM sebenarnya".',
   'Combine types inside one spec when useful (heading, inputs, slider, derived Metric, Progress, Chart, caption). A credit or discount simulator needs no dedicated component. Use Svg for interactive geometry and Plot for function graphs; use render_zona_visual for architecture diagrams and animations.',
+  'For interface previews set Container viewport to desktop (1200), tablet (768), mobile (390), or a bounded {width,height}; the preview keeps that logical viewport and scales proportionally in narrow columns.',
   'Keep compositions flat and minimal. Do not wrap everything in Container; use Container for a single composed unit or a UI preview. Do not add decorative labels, badges, or cards.',
 ].join('\n')
 
 export const GENERATIVE_UI_TOOL_DESCRIPTION = [
   'Render one interactive ZonaLLM UI component at the current position in the response. Call at most 3 times per response, then continue with Markdown.',
   SPEC_CONTRACT,
-  INTENT_GUIDE,
 ].join('\n')
 
 const TOOL_GUIDE = [
