@@ -77,11 +77,13 @@ export function buildResponsePartsFromAiContent(
     const next = appendUiSpecPart(parts, spec.spec)
     parts = next === parts ? appendFallbackPart(parts) : next
   }
+  const hasUi = hasUiResponsePart(parts)
+  const hasVisual = hasVisualResponsePart(parts)
   return {
     parts,
     text: responseTextFromParts(parts),
-    hasUi: hasUiResponsePart(parts),
-    hasVisual: hasVisualResponsePart(parts),
-    hasRenderableParts: parts.length > 0,
+    hasUi,
+    hasVisual,
+    hasRenderableParts: hasUi || hasVisual,
   }
 }
