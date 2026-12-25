@@ -39,8 +39,14 @@ export function AssistantContent({
     )
   }
 
-  const parts =
+  const rawParts =
     contentParts && contentParts.length > 0 ? contentParts : parsed.parts
+  const parts = rawParts.filter((part, index) => {
+    if (part.kind !== 'ui-fallback' && part.kind !== 'visual-fallback') {
+      return true
+    }
+    return rawParts[index - 1]?.kind !== part.kind
+  })
   if (parts.length === 0) return <>{renderMarkdown('')}</>
 
   return (
