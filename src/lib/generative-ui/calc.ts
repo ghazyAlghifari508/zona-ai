@@ -9,6 +9,7 @@ export const CALC_LIMITS = {
   maxLogicalValues: 6,
   maxRoundDigits: 4,
   maxPowExponent: 12,
+  maxTextLiteralLength: 500,
 } as const
 
 export type CalcBinaryOp =
@@ -28,7 +29,7 @@ export type CalcAggregateOp = 'sum' | 'avg' | 'min' | 'max' | 'count'
 export type CalcFormatStyle = 'number' | 'currency' | 'percent'
 
 export type CalcExpression =
-  | { type: 'literal'; value: number }
+  | { type: 'literal'; value: number | string }
   | { type: 'ref'; key: string }
   | {
       type: 'binary'
@@ -110,9 +111,14 @@ const calcAggregateOpSchema = z.enum(['sum', 'avg', 'min', 'max', 'count'])
 
 const calcFormatStyleSchema = z.enum(['number', 'currency', 'percent'])
 
+const calcLiteralValueSchema = z.union([
+  numericLiteralSchema,
+  z.string().max(CALC_LIMITS.maxTextLiteralLength),
+])
+
 function calcLiteralSchema() {
   return z
-    .object({ type: z.literal('literal'), value: numericLiteralSchema })
+    .object({ type: z.literal('literal'), value: calcLiteralValueSchema })
     .strict()
 }
 

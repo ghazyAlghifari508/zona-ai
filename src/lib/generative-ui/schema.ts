@@ -324,7 +324,17 @@ export type GenerativeUiStatusProps = z.infer<typeof statusPropsSchema>
 
 const optionSchema = z
   .object({
-    value: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/, 'Invalid option value'),
+    value: z
+      .string()
+      .trim()
+      .min(1, 'Invalid option value')
+      .max(48, 'Invalid option value')
+      .refine((value) => {
+        for (let index = 0; index < value.length; index += 1) {
+          if (value.charCodeAt(index) < 32) return false
+        }
+        return true
+      }, 'Invalid option value'),
     label: textSchema,
   })
   .strict()
