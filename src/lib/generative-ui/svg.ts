@@ -160,6 +160,7 @@ const svgPropsSchema = z
     fontWeight: z
       .union([
         z.number().int().min(100).max(900),
+        z.string().regex(/^[1-9]00$/, 'Invalid font weight'),
         z.enum(['normal', 'bold', 'bolder', 'lighter']),
       ])
       .optional(),

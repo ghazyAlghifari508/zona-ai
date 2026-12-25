@@ -319,7 +319,8 @@ function SvgNodeView({ node, state }: { node: SvgNode; state: RenderState }) {
     case 'path':
       return <path {...attrs} id={id} d={props.d} />
     case 'text': {
-      const content = resolveString(props.content, state.ctx) ?? ''
+      const content =
+        override?.content ?? resolveString(props.content, state.ctx) ?? ''
       return (
         <text
           {...attrs}

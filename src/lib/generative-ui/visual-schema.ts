@@ -86,6 +86,7 @@ const animationOverrideSchema = z
     x: z.number().min(-100000).max(100000).optional(),
     y: z.number().min(-100000).max(100000).optional(),
     scale: z.number().min(0.1).max(10).optional(),
+    content: z.string().max(500).optional(),
   })
   .strict()
 
