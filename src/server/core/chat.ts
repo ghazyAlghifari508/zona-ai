@@ -572,21 +572,29 @@ async function sendMessageWithinCapacity(
           partialText,
           assistantMessageId: assistantMsg.id,
         }),
-      onChunk: ({ chunk }) => {
+      onChunk: (event) => {
         if (firstTokenAt === null) firstTokenAt = Date.now()
-        if (chunk.type === 'text-delta') partialText += chunk.text
+        const chunk = event?.chunk
+        if (chunk?.type === 'text-delta') partialText += chunk.text
       },
-      onFinish: async ({ content, text, usage, reasoningText }) => {
+      onFinish: async ({
+        content,
+        text,
+        usage,
+        reasoningText,
+        finishReason,
+      }) => {
         const latencyMs = Date.now() - startTime
         const ttft = firstTokenAt ? firstTokenAt - startTime : null
         const assembled = buildResponsePartsFromAiContent(content, text)
         const finalText = assembled.text
         const hasFinalAnswer =
-          finalText.trim().length > 0 || assembled.hasRenderableParts
+          finishReason !== 'error' &&
+          (finalText.trim().length > 0 || assembled.hasRenderableParts)
         try {
           const u = usage as UsageLike
           if (hasFinalAnswer) {
-            await db
+            const completedRows = await db
               .update(generationRuns)
               .set({
                 content: finalText,
@@ -602,7 +610,14 @@ async function sendMessageWithinCapacity(
                 status: 'completed',
                 completedAt: new Date(),
               })
-              .where(eq(generationRuns.id, genId))
+              .where(
+                and(
+                  eq(generationRuns.id, genId),
+                  eq(generationRuns.status, 'streaming'),
+                ),
+              )
+              .returning({ id: generationRuns.id })
+            if (completedRows.length === 0) return
 
             await db
               .update(messages)
@@ -634,7 +649,12 @@ async function sendMessageWithinCapacity(
                 timeToFirstTokenMs: ttft,
                 completedAt: new Date(),
               })
-              .where(eq(generationRuns.id, genId))
+              .where(
+                and(
+                  eq(generationRuns.id, genId),
+                  eq(generationRuns.status, 'streaming'),
+                ),
+              )
             await refundCredits({
               userId,
               generationRunId: genId,
@@ -1234,7 +1254,12 @@ async function sendCompareWithinCapacity(
                       status: 'completed',
                       completedAt: new Date(),
                     })
-                    .where(eq(generationRuns.id, genId))
+                    .where(
+                      and(
+                        eq(generationRuns.id, genId),
+                        eq(generationRuns.status, 'streaming'),
+                      ),
+                    )
                   await db
                     .update(messages)
                     .set({ content: finalText })
@@ -1267,7 +1292,12 @@ async function sendCompareWithinCapacity(
                       timeToFirstTokenMs: ttft,
                       completedAt: new Date(),
                     })
-                    .where(eq(generationRuns.id, genId))
+                    .where(
+                      and(
+                        eq(generationRuns.id, genId),
+                        eq(generationRuns.status, 'streaming'),
+                      ),
+                    )
                   await refundCredits({
                     userId,
                     generationRunId: genId,
@@ -1763,20 +1793,22 @@ async function retryChatWithinCapacity(
         partialText,
         assistantMessageId: newMsg.id,
       }),
-    onChunk: ({ chunk }) => {
+    onChunk: (event) => {
       if (firstTokenAt === null) firstTokenAt = Date.now()
-      if (chunk.type === 'text-delta') partialText += chunk.text
+      const chunk = event?.chunk
+      if (chunk?.type === 'text-delta') partialText += chunk.text
     },
-    onFinish: async ({ content, text, usage, reasoningText }) => {
+    onFinish: async ({ content, text, usage, reasoningText, finishReason }) => {
       const latencyMs = Date.now() - startTime
       const ttft = firstTokenAt ? firstTokenAt - startTime : null
       const assembled = buildResponsePartsFromAiContent(content, text)
       const finalText = assembled.text
       const hasFinalAnswer =
-        finalText.trim().length > 0 || assembled.hasRenderableParts
+        finishReason !== 'error' &&
+        (finalText.trim().length > 0 || assembled.hasRenderableParts)
       const u = usage as UsageLike
       if (hasFinalAnswer) {
-        await db
+        const completedRows = await db
           .update(generationRuns)
           .set({
             content: finalText,
@@ -1790,7 +1822,17 @@ async function retryChatWithinCapacity(
             status: 'completed',
             completedAt: new Date(),
           })
-          .where(eq(generationRuns.id, newGenId))
+          .where(
+            and(
+              eq(generationRuns.id, newGenId),
+              eq(generationRuns.status, 'streaming'),
+            ),
+          )
+          .returning({ id: generationRuns.id })
+        if (completedRows.length === 0) {
+          controllers.delete(newGenId)
+          return
+        }
         await db
           .update(messages)
           .set({ content: finalText })
@@ -1820,7 +1862,12 @@ async function retryChatWithinCapacity(
             timeToFirstTokenMs: ttft,
             completedAt: new Date(),
           })
-          .where(eq(generationRuns.id, newGenId))
+          .where(
+            and(
+              eq(generationRuns.id, newGenId),
+              eq(generationRuns.status, 'streaming'),
+            ),
+          )
         try {
           await refundCredits({
             userId,
