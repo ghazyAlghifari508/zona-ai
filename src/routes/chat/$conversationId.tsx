@@ -529,7 +529,18 @@ function ChatThread() {
   const [mode, setMode] = useState<'normal' | 'compare'>(() =>
     hasUsedCompareInitially ? 'compare' : 'normal',
   )
-  const [compareModelIds, setCompareModelIds] = useState<string[]>([])
+  const [compareModelIds, setCompareModelIds] = useState<string[]>(() => {
+    if (!hasUsedCompareInitially) return []
+    for (let index = persistedMessages.length - 1; index >= 0; index -= 1) {
+      const runs = (persistedMessages[index].generationRuns ?? []).filter(
+        (run) => run.comparisonRunId != null,
+      )
+      if (runs.length > 0) {
+        return Array.from(new Set(runs.map((run) => run.modelId)))
+      }
+    }
+    return []
+  })
   const [modelId, setModelId] = useState<string>(() =>
     resolveConversationModelId({
       conversationModelId: conversation.modelId,
