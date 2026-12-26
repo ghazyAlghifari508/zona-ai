@@ -358,7 +358,7 @@ export function ModelSelector({
                 ? `Pilih model, ${compareModelIds.length} dipilih`
                 : `Pilih model: ${selected?.displayName ?? 'Auto'}${selectedAvailability && selectedAvailability.state !== 'ready' ? `, ${selectedAvailability.label}` : ''}`
             }
-            className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[22rem]:gap-1.5 @[22rem]:px-2.5 max-w-[150px] @[22rem]:max-w-[240px]"
+            className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[22rem]:gap-1.5 @[22rem]:px-2.5 max-w-[170px] @[22rem]:max-w-[240px]"
           >
             {compareEnabled && compareModelIds.length > 0 ? (
               <div
