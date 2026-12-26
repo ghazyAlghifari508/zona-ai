@@ -1,8 +1,8 @@
 import {
-  type PlanId,
   DEFAULT_PLAN_ID,
   getPlanById,
   highestPlan,
+  type PlanId,
   TRIAL_DURATION_HOURS,
   TRIAL_PLAN_ID,
 } from './plans'
@@ -36,14 +36,20 @@ export interface EffectivePlanInput {
   now: Date
 }
 
+export type EffectivePlanSource = 'paid' | 'admin' | 'trial' | 'free'
+
 export interface EffectivePlan {
   planId: PlanId
-  /** True when the automatic trial is the reason for premium access. */
+  /** Which valid source supplies the effective plan. */
+  source: EffectivePlanSource
+  /** True while the automatic trial is still inside its window. */
   trialActive: boolean
   /** Set only while the trial is running. */
   trialExpiresAt: Date | null
   /** Set when an administrative grant supplies access. */
   adminGranted: boolean
+  /** Plan supplied by an administrative grant, or null. */
+  adminPlanId: PlanId | null
   /** True when the account had a trial that has already ended. */
   trialExpired: boolean
 }
@@ -53,8 +59,12 @@ export function trialExpiresAtFrom(startedAt: Date): Date {
   return new Date(startedAt.getTime() + TRIAL_DURATION_HOURS * 60 * 60 * 1000)
 }
 
-export function isTrialActive(trial: TrialEntitlement, now: Date): boolean {
-  return now.getTime() < trial.expiresAt.getTime()
+export function isTrialActive(
+  trial: TrialEntitlement,
+  now: Date | number,
+): boolean {
+  const nowMs = typeof now === 'number' ? now : now.getTime()
+  return nowMs < trial.expiresAt.getTime()
 }
 
 /**
@@ -68,19 +78,38 @@ export function resolveEffectivePlan(input: EffectivePlanInput): EffectivePlan {
   const adminActive = input.adminGrant !== null
   const trialActive = input.trial !== null && isTrialActive(input.trial, nowMs)
 
-  let planId: PlanId = getPlanById(input.storedPlanId).id
-  if (adminActive) {
-    planId = highestPlan(planId, input.adminGrant?.planId ?? DEFAULT_PLAN_ID)
+  const paidPlanId = getPlanById(input.storedPlanId).id
+  let planId: PlanId = paidPlanId
+  const adminPlanId = adminActive
+    ? (input.adminGrant?.planId ?? DEFAULT_PLAN_ID)
+    : null
+  if (adminPlanId !== null) {
+    planId = highestPlan(planId, adminPlanId)
   }
   if (trialActive && input.trial !== null) {
     planId = highestPlan(planId, input.trial.planId)
   }
 
+  let source: EffectivePlanSource = 'free'
+  if (paidPlanId !== 'free' && planId === paidPlanId) {
+    source = 'paid'
+  } else if (adminPlanId !== null && planId === adminPlanId) {
+    source = 'admin'
+  } else if (
+    trialActive &&
+    input.trial !== null &&
+    planId === input.trial.planId
+  ) {
+    source = 'trial'
+  }
+
   return {
     planId,
+    source,
     trialActive,
     trialExpiresAt: trialActive && input.trial ? input.trial.expiresAt : null,
     adminGranted: adminActive,
+    adminPlanId,
     trialExpired: input.trial !== null && !trialActive,
   }
 }

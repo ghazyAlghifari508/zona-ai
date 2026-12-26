@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
+import { initializeTrialAfterAccountCreation } from '../../server/core/trial'
 import { db } from '../db/index'
 import { env } from '../env.server'
 import { logServerFailure } from '../utils/server-log'
@@ -63,6 +64,14 @@ export const auth = betterAuth({
           ) {
             return { data: { ...user, role: 'admin' } }
           }
+        },
+        /**
+         * Runs once, after the user row commits and before the session exists.
+         * The trial module is idempotent, so a repeated or concurrent OAuth
+         * callback cannot grant a second trial or duplicate credits.
+         */
+        after: async (user) => {
+          await initializeTrialAfterAccountCreation(user.id)
         },
       },
     },

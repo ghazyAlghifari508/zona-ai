@@ -56,6 +56,7 @@ export const users = pgTable(
     emailVerified: boolean('email_verified').default(false),
     image: text('image'),
     credits: integer('credits').notNull().default(100),
+    trialCredits: integer('trial_credits').notNull().default(0),
     planId: text('plan_id').notNull().default('free'),
     role: text('role').notNull().default('user'),
     banned: boolean('banned').notNull().default(false),
@@ -71,6 +72,7 @@ export const users = pgTable(
       'users_plan_id_check',
       sql`${table.planId} in ('free', 'pro', 'ultra')`,
     ),
+    check('users_trial_credits_check', sql`${table.trialCredits} >= 0`),
   ],
 )
 

@@ -1,6 +1,7 @@
 import { inArray, sql } from 'drizzle-orm'
 import { type DatabaseTransaction, db } from '../db/index'
 import { creditTransactions } from '../db/schema'
+import { authoritativeNow } from '../pricing/clock'
 import { AppError } from '../utils/errors'
 
 if (typeof window !== 'undefined') {
@@ -20,6 +21,81 @@ function assertCreditAmount(amount: number): void {
   }
 }
 
+/**
+ * Credit consumption order: trial credits are spent first so permanent credits
+ * (registration, purchases, admin adjustments) survive the trial. When the
+ * trial has ended, any trial credits still stored are dropped in the same
+ * statement, so an expired grant can never be spent. The guard on spendable
+ * credits keeps the update atomic and the balance non-negative.
+ */
+function spendCreditsSql(userId: string, amount: number, now: Date) {
+  return sql`UPDATE users u SET
+    trial_credits = CASE
+      WHEN EXISTS (
+        SELECT 1 FROM trial_entitlements te
+        WHERE te.user_id = u.id AND te.expires_at > ${now.toISOString()}::timestamptz
+      ) THEN u.trial_credits - LEAST(u.trial_credits, ${amount})
+      ELSE 0
+    END,
+    credits = u.credits - ${amount} - CASE
+      WHEN EXISTS (
+        SELECT 1 FROM trial_entitlements te
+        WHERE te.user_id = u.id AND te.expires_at > ${now.toISOString()}::timestamptz
+      ) THEN 0
+      ELSE u.trial_credits
+    END
+  WHERE u.id = ${userId}
+    AND (
+      u.credits - CASE
+        WHEN EXISTS (
+          SELECT 1 FROM trial_entitlements te
+          WHERE te.user_id = u.id AND te.expires_at > ${now.toISOString()}::timestamptz
+        ) THEN 0
+        ELSE u.trial_credits
+      END
+    ) >= ${amount}
+  RETURNING u.credits`
+}
+
+/**
+ * Refunds restore the trial portion only when the charge came from an active
+ * trial window (still open, or charged before expiry). An expired trial can
+ * never convert temporary credits into spendable permanent credits: restored
+ * trial credits stay locked and are dropped on the next expiry pass.
+ */
+function refundCreditsSql(
+  userId: string,
+  generationRunId: string,
+  amount: number,
+  now: Date,
+) {
+  return sql`UPDATE users u SET
+    credits = u.credits + ${amount},
+    trial_credits = u.trial_credits + CASE
+      WHEN EXISTS (
+        SELECT 1 FROM trial_entitlements te
+        WHERE te.user_id = u.id
+          AND (
+            te.expires_at > ${now.toISOString()}::timestamptz
+            OR EXISTS (
+              SELECT 1 FROM credit_transactions ct
+              WHERE ct.user_id = u.id
+                AND ct.generation_run_id = ${generationRunId}
+                AND ct.type = 'usage'
+                AND ct.created_at < te.expires_at
+            )
+          )
+      ) THEN LEAST(
+        ${amount},
+        COALESCE((
+          SELECT te.credits_granted FROM trial_entitlements te
+          WHERE te.user_id = u.id
+        ), 0) - u.trial_credits
+      )
+      ELSE 0
+    END
+  WHERE u.id = ${userId} RETURNING u.credits`
+}
 export async function deductCredits({
   userId,
   generationRunId,
@@ -42,7 +118,7 @@ export async function deductCredits({
       .limit(1)
     if (existing[0]) return existing[0].balanceAfter
     const res = await tx.execute(
-      sql`UPDATE users SET credits = credits - ${amount} WHERE id=${userId} AND credits >= ${amount} RETURNING credits`,
+      spendCreditsSql(userId, amount, authoritativeNow()),
     )
     const rows = getRows<{ credits: number }>(res)
     if (rows.length === 0) {
@@ -85,7 +161,12 @@ export async function refundCredits(opts: {
       .limit(1)
     if (existing[0]) return existing[0].balanceAfter
     const res = await tx.execute(
-      sql`UPDATE users SET credits = credits + ${opts.amount} WHERE id=${opts.userId} RETURNING credits`,
+      refundCreditsSql(
+        opts.userId,
+        opts.generationRunId,
+        opts.amount,
+        authoritativeNow(),
+      ),
     )
     const rows = getRows<{ credits: number }>(res)
     const bal = rows[0]?.credits
@@ -143,7 +224,7 @@ export async function deductCompareCredits({
       )
     }
     const res = await tx.execute(
-      sql`UPDATE users SET credits = credits - ${total} WHERE id=${userId} AND credits >= ${total} RETURNING credits`,
+      spendCreditsSql(userId, total, authoritativeNow()),
     )
     const rows = getRows<{ credits: number }>(res)
     if (rows.length === 0) {
@@ -197,7 +278,7 @@ export async function reserveGenerationBatchCredits(
     )
   }
   const res = await tx.execute(
-    sql`UPDATE users SET credits = credits - ${total} WHERE id=${args.userId} AND credits >= ${total} RETURNING credits`,
+    spendCreditsSql(args.userId, total, authoritativeNow()),
   )
   const rows = getRows<{ credits: number }>(res)
   if (rows.length === 0) {
@@ -239,7 +320,7 @@ export async function resetDevCredits(
   const diff = 100 - oldBalance
 
   const res = await executor.execute(
-    sql`UPDATE users SET credits=100 WHERE id=${userId} RETURNING credits`,
+    sql`UPDATE users SET credits=100, trial_credits=LEAST(trial_credits, 100) WHERE id=${userId} RETURNING credits`,
   )
   const rows = getRows<{ credits: number }>(res)
   const balance = rows[0]?.credits ?? 100
