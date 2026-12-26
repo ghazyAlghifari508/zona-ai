@@ -7,6 +7,15 @@ export const DEFAULT_PLAN_ID: PlanId = 'free'
 /** Credits a new account receives once, at registration. */
 export const REGISTRATION_CREDITS = 100
 
+/** One-time credits granted with the automatic Pro trial. */
+export const TRIAL_CREDITS = 300
+
+/** Automatic Pro trial length: seven days. */
+export const TRIAL_DURATION_HOURS = 168
+
+/** Plan the automatic trial grants access to. */
+export const TRIAL_PLAN_ID = 'pro'
+
 export const PRICING_CURRENCY = 'IDR'
 
 const PLAN_RANK: Record<PlanId, number> = { free: 0, pro: 1, ultra: 2 }

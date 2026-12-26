@@ -74,6 +74,75 @@ export const users = pgTable(
   ],
 )
 
+/**
+ * Automatic Pro trial, one row per account. The row exists at most once per
+ * user, which makes initialization idempotent: `insert ... on conflict do
+ * nothing` is the only writer, and the expiry is derived from `started_at`.
+ * The granted credits live in `credit_transactions` with type `trial_grant`.
+ */
+export const trialEntitlements = pgTable(
+  'trial_entitlements',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    planId: text('plan_id').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    creditsGranted: integer('credits_granted').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('trial_entitlements_expires_at_idx').on(table.expiresAt),
+    check(
+      'trial_entitlements_plan_id_check',
+      sql`${table.planId} in ('free', 'pro', 'ultra')`,
+    ),
+    check(
+      'trial_entitlements_window_check',
+      sql`${table.expiresAt} > ${table.startedAt}`,
+    ),
+  ],
+)
+
+/**
+ * Administrative Pro grant, one live row per account. `revoked_at` keeps the
+ * history instead of deleting the record; the resolver only reads live rows.
+ * Grants never touch `users.plan_id`, so a grant and a purchase stay separate.
+ */
+export const adminEntitlementGrants = pgTable(
+  'admin_entitlement_grants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    planId: text('plan_id').notNull(),
+    grantedByUserId: text('granted_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    grantedByEmail: text('granted_by_email').notNull(),
+    reason: text('reason'),
+    grantedAt: timestamp('granted_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedByEmail: text('revoked_by_email'),
+  },
+  (table) => [
+    index('admin_entitlement_grants_user_id_idx').on(table.userId),
+    uniqueIndex('admin_entitlement_grants_live_unique')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
+    check(
+      'admin_entitlement_grants_plan_id_check',
+      sql`${table.planId} in ('free', 'pro', 'ultra')`,
+    ),
+  ],
+)
+
 export const sessions = pgTable(
   'sessions',
   {
