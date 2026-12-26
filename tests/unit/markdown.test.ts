@@ -121,6 +121,31 @@ describe('markdown math', () => {
     expect(container.textContent ?? '').toContain('$x$ + $y$')
   })
 
+  it('renders LaTeX paren and bracket delimiters without touching code', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: [
+          'Inline \\(O(\\log n)\\) dan $$x^2$$.',
+          '',
+          '\\[E=mc^2\\]',
+          '',
+          'Kode `$x$` dan `\\(y\\)` tetap literal.',
+          '',
+          '```js',
+          'const p = $x$ + \\(y\\)',
+          '```',
+        ].join('\n'),
+      }),
+    )
+
+    expect(container.querySelectorAll('math').length).toBe(3)
+    expect(container.textContent ?? '').not.toContain('\\(O(')
+    expect(container.textContent ?? '').not.toContain('\\[E=mc^2\\]')
+    expect(container.textContent ?? '').toContain('$x$')
+    expect(container.textContent ?? '').toContain('\\(y\\)')
+    expect(container.textContent ?? '').toContain('const p = $x$ + \\(y\\)')
+  })
+
   it('does not turn untrusted math commands into links', () => {
     const { container } = render(
       React.createElement(MarkdownContent, {
