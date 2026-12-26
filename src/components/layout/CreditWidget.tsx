@@ -87,7 +87,7 @@ export function CreditWidget({
           <span>
             {isLow
               ? 'Kredit menipis'
-              : entitlement?.trialActive
+              : plan.planLabel !== plan.planName
                 ? `Paket ${plan.planName} · ${plan.planLabel}`
                 : `Paket ${plan.planName}`}
           </span>

@@ -238,7 +238,9 @@ function SettingsPage() {
                 <span className="text-right">
                   <span className="block text-[13px] font-semibold text-ink">
                     {planPresentation.planName}
-                    {loaderData.entitlement?.trialActive ? ' · Pro trial' : ''}{' '}
+                    {planPresentation.planLabel !== planPresentation.planName
+                      ? ` · ${planPresentation.planLabel}`
+                      : ''}{' '}
                     ({loaderData.creditBalance} Kredit)
                   </span>
                   {(planPresentation.detail || planPresentation.expiryNote) && (
@@ -248,7 +250,7 @@ function SettingsPage() {
                     >
                       {[planPresentation.detail, planPresentation.expiryNote]
                         .filter(Boolean)
-                        .join(' ')}
+                        .join(' · ')}
                     </span>
                   )}
                 </span>

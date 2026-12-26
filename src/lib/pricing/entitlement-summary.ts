@@ -41,7 +41,12 @@ export function presentEntitlement(
   summary?: EntitlementSummary | null,
 ): EntitlementPresentation {
   const plan = getPlanById(planId)
-  if (summary?.trialActive && summary.trialDaysRemaining > 0) {
+  // A permanent admin grant or paid package never shows a trial countdown.
+  const trialGoverns =
+    summary?.trialActive === true &&
+    summary.adminGranted !== true &&
+    summary.source === 'trial'
+  if (trialGoverns && summary && summary.trialDaysRemaining > 0) {
     const expiry = summary.trialExpiresAt
       ? formatTrialExpiry(summary.trialExpiresAt)
       : ''
