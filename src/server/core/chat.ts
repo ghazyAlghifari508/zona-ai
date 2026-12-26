@@ -40,14 +40,20 @@ import {
 } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
 import { buildResponsePartsFromAiContent } from '../../lib/generative-ui/ai-content'
-import { GENERATIVE_UI_LIMITS } from '../../lib/generative-ui/schema'
+import {
+  GENERATIVE_UI_LIMITS,
+  GENERATIVE_UI_VERSION,
+} from '../../lib/generative-ui/schema'
 import { createGenerativeUiSseStream } from '../../lib/generative-ui/sse'
 import {
   GENERATIVE_UI_TOOL_NAME,
   generativeUiTool,
   readGenerativeUiToolSpec,
 } from '../../lib/generative-ui/tool'
-import { VISUALIZATION_LIMITS } from '../../lib/generative-ui/visual-schema'
+import {
+  VISUALIZATION_LIMITS,
+  VISUALIZATION_VERSION,
+} from '../../lib/generative-ui/visual-schema'
 import {
   readVisualizationToolSpec,
   VISUALIZATION_TOOL_NAME,
@@ -736,40 +742,40 @@ async function sendMessageWithinCapacity(
       stream?: ReadableStream
       textStream?: ReadableStream<string>
     }
-    let response: Response
+    const streamHeaders = {
+      'X-Generation-Id': genId,
+      'X-Conversation-Id': convId,
+      'X-Router-Model-Id': routerModelId,
+      ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+      ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
+    }
+    let response: Response | undefined
     if (typeof anyResult.toUIMessageStreamResponse === 'function') {
       response = (
         anyResult.toUIMessageStreamResponse as (o?: unknown) => Response
-      ).call(result, {
-        headers: {
-          'X-Generation-Id': genId,
-          'X-Conversation-Id': convId,
-          'X-Router-Model-Id': routerModelId,
-          ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-          ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
-        },
-      })
+      ).call(result, { headers: streamHeaders })
     } else if (typeof anyResult.toTextStreamResponse === 'function') {
       response = (anyResult.toTextStreamResponse as () => Response).call(result)
-      if (webSearchFailed) {
-        response.headers.set('X-Web-Search-Status', 'unavailable')
-      }
-    } else {
+    }
+    if (!(response instanceof Response)) {
       response = createTextStreamResponse({
         stream: toTextStream({
           stream: (result as { stream: ReadableStream }).stream,
         }),
-        headers: {
-          'X-Generation-Id': genId,
-          'X-Conversation-Id': convId,
-          ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
-        },
+        headers: streamHeaders,
       })
+    } else if (webSearchFailed && response.headers) {
+      response.headers.set('X-Web-Search-Status', 'unavailable')
     }
 
     return response
   } catch {
-    logServerFailure('inference.single_failed')
+    logServerFailure('inference.single_failed', {
+      stage: 'response_contract',
+      modelId: input.modelId,
+      generationId: genId,
+      category: 'runtime_exception',
+    })
     await failChatGeneration({
       genId,
       userId,
@@ -1385,6 +1391,15 @@ async function sendCompareWithinCapacity(
                   ) {
                     const visual = readVisualizationToolSpec(v.input)
                     hasUiEvents = true
+                    if (!visual.ok) {
+                      logServerFailure('generative_ui.spec_rejected', {
+                        stage: 'validation',
+                        modelId,
+                        generationId: genId,
+                        schemaVersion: VISUALIZATION_VERSION,
+                        category: 'schema_rejection',
+                      })
+                    }
                     if (
                       !visual.ok ||
                       visualSpecCount >=
@@ -1413,6 +1428,15 @@ async function sendCompareWithinCapacity(
                   ) {
                     const spec = readGenerativeUiToolSpec(v.input)
                     hasUiEvents = true
+                    if (!spec.ok) {
+                      logServerFailure('generative_ui.spec_rejected', {
+                        stage: 'validation',
+                        modelId,
+                        generationId: genId,
+                        schemaVersion: GENERATIVE_UI_VERSION,
+                        category: 'schema_rejection',
+                      })
+                    }
                     if (
                       !spec.ok ||
                       uiSpecCount >= GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||

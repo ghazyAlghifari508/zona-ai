@@ -16,6 +16,17 @@ class VisualizationErrorBoundary extends Component<
     return { failed: true }
   }
 
+  componentDidCatch() {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'visualization.render_failed',
+        stage: 'renderer',
+        category: 'rendering_failure',
+      }),
+    )
+  }
+
   render() {
     if (this.state.failed) {
       return (
