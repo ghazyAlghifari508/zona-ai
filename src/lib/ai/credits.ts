@@ -58,42 +58,24 @@ function spendCreditsSql(userId: string, amount: number, now: Date) {
 }
 
 /**
- * Refunds restore the trial portion only when the charge came from an active
- * trial window (still open, or charged before expiry). An expired trial can
- * never convert temporary credits into spendable permanent credits: restored
- * trial credits stay locked and are dropped on the next expiry pass.
+ * Refunds restore the trial portion first, capped at the granted trial amount.
+ * An expired trial can never convert temporary credits into permanent ones:
+ * restored trial credits stay locked by the resolver and are dropped on the
+ * next expiry pass.
  */
-function refundCreditsSql(
-  userId: string,
-  generationRunId: string,
-  amount: number,
-  now: Date,
-) {
+function refundCreditsSql(userId: string, amount: number) {
   return sql`UPDATE users u SET
     credits = u.credits + ${amount},
-    trial_credits = u.trial_credits + CASE
-      WHEN EXISTS (
-        SELECT 1 FROM trial_entitlements te
-        WHERE te.user_id = u.id
-          AND (
-            te.expires_at > ${now.toISOString()}::timestamptz
-            OR EXISTS (
-              SELECT 1 FROM credit_transactions ct
-              WHERE ct.user_id = u.id
-                AND ct.generation_run_id = ${generationRunId}
-                AND ct.type = 'usage'
-                AND ct.created_at < te.expires_at
-            )
-          )
-      ) THEN LEAST(
-        ${amount},
+    trial_credits = u.trial_credits + LEAST(
+      ${amount},
+      GREATEST(
+        0,
         COALESCE((
           SELECT te.credits_granted FROM trial_entitlements te
           WHERE te.user_id = u.id
         ), 0) - u.trial_credits
       )
-      ELSE 0
-    END
+    )
   WHERE u.id = ${userId} RETURNING u.credits`
 }
 export async function deductCredits({
@@ -160,14 +142,7 @@ export async function refundCredits(opts: {
       )
       .limit(1)
     if (existing[0]) return existing[0].balanceAfter
-    const res = await tx.execute(
-      refundCreditsSql(
-        opts.userId,
-        opts.generationRunId,
-        opts.amount,
-        authoritativeNow(),
-      ),
-    )
+    const res = await tx.execute(refundCreditsSql(opts.userId, opts.amount))
     const rows = getRows<{ credits: number }>(res)
     const bal = rows[0]?.credits
     if (bal === undefined) {
