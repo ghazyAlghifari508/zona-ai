@@ -14,7 +14,7 @@ const svgStatePathSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/, 'Invalid SVG state key')
 
-const svgIdSchema = z
+export const svgElementIdSchema = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/, 'Invalid SVG id')
 
@@ -130,7 +130,7 @@ export type SvgElementType = (typeof SVG_ELEMENT_TYPES)[number]
 
 const svgPropsSchema = z
   .object({
-    id: svgIdSchema.optional(),
+    id: svgElementIdSchema.optional(),
     x: numericValueSchema.optional(),
     y: numericValueSchema.optional(),
     width: numericValueSchema.optional(),
@@ -220,7 +220,7 @@ export const svgNodeSchema: z.ZodType<SvgNode> = z.lazy(() =>
   z
     .object({
       type: z.enum(SVG_ELEMENT_TYPES),
-      id: svgIdSchema.optional(),
+      id: svgElementIdSchema.optional(),
       visible: svgConditionSchema.optional(),
       props: svgPropsSchema.optional(),
       children: z.array(svgNodeSchema).max(SVG_LIMITS.maxElements).optional(),

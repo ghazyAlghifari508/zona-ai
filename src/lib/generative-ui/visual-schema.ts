@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { containsForbiddenSpecKey } from './schema'
-import { svgDocumentSchema, validateSvgDocument } from './svg'
+import {
+  svgDocumentSchema,
+  svgElementIdSchema,
+  validateSvgDocument,
+} from './svg'
 
 export const VISUALIZATION_VERSION = 1
 
@@ -94,8 +98,8 @@ const animationStepSchema = z
   .object({
     id: shortIdSchema,
     label: z.string().max(80).optional(),
-    active: z.array(shortIdSchema).max(200).optional(),
-    overrides: z.record(shortIdSchema, animationOverrideSchema).optional(),
+    active: z.array(svgElementIdSchema).max(200).optional(),
+    overrides: z.record(svgElementIdSchema, animationOverrideSchema).optional(),
   })
   .strict()
 

@@ -694,6 +694,40 @@ describe('animation helpers', () => {
       }),
     ).toBe('duplicate-animation-step')
   })
+
+  it('accepts camelCase SVG element ids in animation targets and overrides', () => {
+    const spec = validVisual({
+      version: 1,
+      id: 'binary-search-labels',
+      kind: 'animation',
+      animation: {
+        svg: {
+          viewBox: [300, 120],
+          elements: [
+            { type: 'rect', id: 'cellA', props: { width: 40, height: 40 } },
+            {
+              type: 'text',
+              id: 'lowT',
+              props: { x: 10, y: 100, content: 'low' },
+            },
+            {
+              type: 'text',
+              id: 'midT',
+              props: { x: 90, y: 100, content: 'mid' },
+            },
+          ],
+        },
+        steps: [
+          {
+            id: 's1',
+            active: ['cellA'],
+            overrides: { lowT: { opacity: 0.4 }, midT: { opacity: 1 } },
+          },
+        ],
+      },
+    })
+    expect(spec.kind).toBe('animation')
+  })
 })
 
 describe('native visualization envelope', () => {
