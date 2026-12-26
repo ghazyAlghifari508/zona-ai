@@ -45,8 +45,11 @@ Not inspected (no `altr` production diagnostics in this pass; production untouch
   - `\[...\]` → display `$$` block (unambiguous, always);
   - `$...$` → `$$...$$` only when the guarded heuristic passes (non-space boundaries, no newline, length ≤ 200, math signal `\ ^ _ = < > / + * ( ) { } |`, contains a letter/backslash or arithmetic digits; single letters allowed); currency like `$5 dan $10`, `$5-$10` left untouched.
 - `$$...$$` unchanged; `singleDollarTextMath: false` retained.
+- Edge case 1 — nested delimiters inside math spans: KaTeX rejects `\(`, `\)`, `\[`, `\]` in math mode, so inside an existing `$$...$$` (or normalized `$...$`) span the preprocessor rewrites nested `\(`→`(`, `\)`→`)`, `\[`→`[`, `\]`→`]`. `$$a \(b\) c$$` → `$$a (b) c$$` and renders without KaTeX errors.
+- Edge case 2 — display math placement: a `\[...\]` that occupies its own line (optionally after list/blockquote markers) becomes an indented `$$` block that keeps list and blockquote structure; a mid-line `\[...\]` becomes `$$inner$$` inline so no blank lines split the surrounding block. `- \[E=mc^2\]` stays inside the list item; `> \[a^2+b^2=c^2\]` stays inside the blockquote.
+- The normalizer is idempotent (`normalizeInlineMath(normalizeInlineMath(x)) === normalizeInlineMath(x)`) and returns immediately when no `$`, `\(`, or `\[` is present.
 - System prompt math line: inline may use `\(...\)` or `$$...$$`; display uses `\[...\]` or `$$` on own lines; single `$` is never a delimiter.
-- Tests: `tests/unit/markdown.test.ts` (guarded `$...$`, currency, code span/fence preservation, `\(...\)`, `\[...\]`).
+- Tests: `tests/unit/markdown.test.ts` (guarded `$...$`, currency, code span/fence preservation, `\(...\)`, `\[...\]`, nested delimiters, list/blockquote placement, idempotence).
 - Live: GPT 6 Luna `\(n\)`, `\(O(n)\)`, `\(\log_2 n\)` rendered as KaTeX in a fresh conversation (`baebdbf6-…`); stored content still contains `\(...\)` so restored history renders identically.
 
 ## 6. Raw tool-call handling
@@ -135,6 +138,7 @@ bun x vitest run <10 focused suites>       → 10 files, 185/185 passed
 - `66cf3b8` fix(generative-ui): align animation target id schema with SVG ids
 - `197a090` fix(markdown): render guarded single-dollar inline math without touching currency or code
 - `94577a8` fix(markdown): support LaTeX paren delimiters and guarded single-dollar math
+- `8814344` fix(markdown): keep inline math normalizer idempotent and escape-safe
 - `7ec1fe6` fix(markdown): validate image sources and degrade unavailable images
 - `aa02c0e` fix(generative-ui): strip leaked provider tool-call markup from text
 - `417a2e2` fix(chat): surface concise errors and never complete empty generations silently
