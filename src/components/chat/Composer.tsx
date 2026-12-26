@@ -706,7 +706,7 @@ export function Composer({
           onDragLeave={handleDragLeave}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
-          className="relative flex flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 dark:shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
+          className="@container relative flex flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 dark:shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
         >
           {compareEnabled && compareModelIds.length >= 2 && (
             <div
@@ -820,25 +820,62 @@ export function Composer({
               className="min-h-[56px] max-h-[240px] w-full resize-none bg-transparent text-[15px] leading-[1.5] text-ink placeholder:text-ink/35 focus:outline-none"
             />
           </div>
-          <div className="flex items-center justify-between gap-1 sm:gap-2 px-1 pt-1 min-w-0">
-            <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-              <ModelSelector
-                value={modelId}
-                onChange={changeModel}
-                credits={credits}
-                planId={planId}
-                compareEnabled={compareEnabled}
-                onCompareEnabledChange={(enabled) => {
-                  if (enabled && !skillSupportsCompare(skillId)) {
-                    changeSkill('none')
-                  }
-                  onCompareEnabledChange?.(enabled)
-                }}
-                compareModelIds={compareModelIds}
-                onCompareModelIdsChange={(ids) =>
-                  onCompareModelIdsChange?.(ids)
+          <div
+            data-testid="composer-toolbar"
+            className="flex min-w-0 flex-wrap items-center gap-1.5 px-1 pt-1"
+          >
+            <ModelSelector
+              value={modelId}
+              onChange={changeModel}
+              credits={credits}
+              planId={planId}
+              compareEnabled={compareEnabled}
+              onCompareEnabledChange={(enabled) => {
+                if (enabled && !skillSupportsCompare(skillId)) {
+                  changeSkill('none')
                 }
-              />
+                onCompareEnabledChange?.(enabled)
+              }}
+              compareModelIds={compareModelIds}
+              onCompareModelIdsChange={(ids) => onCompareModelIdsChange?.(ids)}
+            />
+            <div className="order-2 flex shrink-0 items-center">
+              {isStreaming ? (
+                <button
+                  type="button"
+                  data-testid="stop-button"
+                  onClick={onStop}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-pure-white transition-all duration-200 hover:bg-ink/80 active:scale-95"
+                  aria-label="Stop generation"
+                >
+                  <HugeiconsIcon
+                    icon={StopIcon}
+                    size={14}
+                    strokeWidth={1.75}
+                    fill="currentColor"
+                  />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="send-button"
+                  onClick={handleSend}
+                  disabled={compareEnabled ? !canSendCompare : !canSendNormal}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-200 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Send message"
+                >
+                  <HugeiconsIcon
+                    icon={ArrowUp02Icon}
+                    size={16}
+                    strokeWidth={2}
+                  />
+                </button>
+              )}
+            </div>
+            <div
+              data-testid="composer-secondary-controls"
+              className="order-3 flex w-full min-w-0 items-center gap-1.5 @[26rem]:order-1 @[26rem]:w-auto @[26rem]:flex-1"
+            >
               <SkillSelector
                 value={skillId}
                 onChange={changeSkill}
@@ -911,39 +948,6 @@ export function Composer({
                   strokeWidth={1.75}
                 />
               </button>
-            </div>
-            <div className="flex items-center shrink-0 ml-auto">
-              {isStreaming ? (
-                <button
-                  type="button"
-                  data-testid="stop-button"
-                  onClick={onStop}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-pure-white transition-all duration-200 hover:bg-ink/80 active:scale-95"
-                  aria-label="Stop generation"
-                >
-                  <HugeiconsIcon
-                    icon={StopIcon}
-                    size={14}
-                    strokeWidth={1.75}
-                    fill="currentColor"
-                  />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="send-button"
-                  onClick={handleSend}
-                  disabled={compareEnabled ? !canSendCompare : !canSendNormal}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-200 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label="Send message"
-                >
-                  <HugeiconsIcon
-                    icon={ArrowUp02Icon}
-                    size={16}
-                    strokeWidth={2}
-                  />
-                </button>
-              )}
             </div>
           </div>
         </div>

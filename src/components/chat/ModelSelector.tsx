@@ -347,7 +347,7 @@ export function ModelSelector({
   }
 
   return (
-    <div className="min-w-0 shrink-0">
+    <div className="min-w-0 shrink">
       <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <button
@@ -358,7 +358,7 @@ export function ModelSelector({
                 ? `Pilih model, ${compareModelIds.length} dipilih`
                 : `Pilih model: ${selected?.displayName ?? 'Auto'}${selectedAvailability && selectedAvailability.state !== 'ready' ? `, ${selectedAvailability.label}` : ''}`
             }
-            className="flex h-8 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border border-hairline bg-pure-white px-2 sm:px-2.5 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 min-w-0 max-w-[140px] sm:max-w-[220px]"
+            className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[22rem]:gap-1.5 @[22rem]:px-2.5 max-w-[150px] @[22rem]:max-w-[240px]"
           >
             {compareEnabled && compareModelIds.length > 0 ? (
               <div
@@ -397,12 +397,12 @@ export function ModelSelector({
             {compareEnabled ? (
               <span
                 data-testid="compare-trigger-label"
-                className="truncate text-[12px] sm:text-[13px] font-medium tracking-[-0.01em]"
+                className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[22rem]:text-[13px]"
               >
                 {compareModelIds.length} model dipilih
               </span>
             ) : (
-              <span className="truncate text-[12px] sm:text-[13px] font-medium tracking-[-0.01em]">
+              <span className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[22rem]:text-[13px]">
                 {selected?.displayName ??
                   (catalog.length === 0 ? 'Memuat...' : 'Auto')}
               </span>
@@ -419,7 +419,7 @@ export function ModelSelector({
           side="top"
           align="start"
           sideOffset={8}
-          className="w-[340px] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+          className="w-[min(340px,calc(100vw-1.5rem))] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
         >
           <div className="flex items-center justify-between px-2 py-1">
             <span className="text-[10px] font-bold tracking-[0.11em] text-stone uppercase">
@@ -491,7 +491,7 @@ export function ModelSelector({
               className="w-full rounded-md border border-hairline bg-paper/50 py-1.5 pl-8 pr-2.5 text-[12.5px] text-ink outline-none placeholder:text-stone transition-colors duration-150 focus:border-notion-blue focus:bg-pure-white"
             />
           </label>
-          <div className="mt-2 max-h-[380px] space-y-2.5 overflow-y-auto pr-0.5">
+          <div className="mt-2 max-h-[min(380px,50dvh)] space-y-2.5 overflow-y-auto pr-0.5">
             {autoModel && (
               <div className="space-y-1">
                 {!compareEnabled && (

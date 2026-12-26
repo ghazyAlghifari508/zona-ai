@@ -47,7 +47,7 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
         <button
           type="button"
           data-testid="skill-selector-trigger"
-          className="flex h-8 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border border-hairline bg-pure-white px-2 sm:px-2.5 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 min-w-0 max-w-[110px] sm:max-w-none"
+          className="flex h-8 min-w-0 shrink items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[27rem]:gap-1.5 @[27rem]:px-2.5 max-w-[140px] @[27rem]:max-w-[200px]"
         >
           <HugeiconsIcon
             icon={selected.icon}
@@ -55,7 +55,7 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
             strokeWidth={1.75}
             className="shrink-0 text-ink"
           />
-          <span className="truncate text-[12px] sm:text-[13px] font-medium tracking-[-0.01em]">
+          <span className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[27rem]:text-[13px]">
             {selected.label}
           </span>
           <HugeiconsIcon
@@ -70,7 +70,7 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
         side="top"
         align="start"
         sideOffset={8}
-        className="w-[280px] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+        className="w-[min(280px,calc(100vw-1.5rem))] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
       >
         <div className="mb-2 px-2 py-1 text-[10px] font-bold tracking-[0.11em] text-stone uppercase">
           PILIH SKILL
