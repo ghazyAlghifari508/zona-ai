@@ -1,12 +1,17 @@
 import { GemIcon, ZapIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
-import { getPlanById, type PlanId } from '../../lib/pricing/plans'
+import {
+  type EntitlementSummary,
+  presentEntitlement,
+} from '../../lib/pricing/entitlement-summary'
+import type { PlanId } from '../../lib/pricing/plans'
 import { resetDevCreditsFn } from '../../server/functions/credits'
 
 type Props = {
   credits: number
   planId?: PlanId
+  entitlement?: EntitlementSummary | null
   onReset?: (newBalance: number) => void
   user?: {
     role?: string | null
@@ -14,7 +19,13 @@ type Props = {
   } | null
 }
 
-export function CreditWidget({ credits, planId, onReset, user }: Props) {
+export function CreditWidget({
+  credits,
+  planId,
+  entitlement,
+  onReset,
+  user,
+}: Props) {
   const [balance, setBalance] = useState(credits)
   const [resetting, setResetting] = useState(false)
 
@@ -38,6 +49,7 @@ export function CreditWidget({ credits, planId, onReset, user }: Props) {
   const maxCredits = Math.max(100, balance)
   const percentage = Math.min(100, Math.max(0, (balance / maxCredits) * 100))
   const isLow = balance < 20
+  const plan = presentEntitlement(planId ?? 'free', entitlement)
 
   return (
     <div data-testid="credit-widget" className="p-3">
@@ -75,7 +87,9 @@ export function CreditWidget({ credits, planId, onReset, user }: Props) {
           <span>
             {isLow
               ? 'Kredit menipis'
-              : `Paket ${getPlanById(planId ?? 'free').name}`}
+              : entitlement?.trialActive
+                ? `Paket ${plan.planName} · ${plan.planLabel}`
+                : `Paket ${plan.planName}`}
           </span>
           <span>
             {balance > 100
@@ -83,6 +97,14 @@ export function CreditWidget({ credits, planId, onReset, user }: Props) {
               : `${Math.round(percentage)}% tersisa`}
           </span>
         </div>
+        {plan.detail && (
+          <p
+            data-testid="credit-widget-plan-detail"
+            className="mt-1.5 text-[11px] leading-snug text-graphite"
+          >
+            {plan.detail}
+          </p>
+        )}
 
         {user?.role === 'admin' && (
           <button

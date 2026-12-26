@@ -94,6 +94,7 @@ export const Route = createFileRoute('/')({
       session,
       creditBalance: credit?.balance ?? 0,
       planId: credit?.planId ?? 'free',
+      entitlement: credit?.entitlement ?? null,
     }
   },
   component: ChatHome,
@@ -105,6 +106,7 @@ function ChatHome() {
   const serverSession = loaderData?.session
   const serverCredits = loaderData?.creditBalance ?? 0
   const planId = loaderData?.planId ?? 'free'
+  const entitlement = loaderData?.entitlement ?? null
   const { data: clientSession, isPending } = authClient.useSession()
 
   // Hydrate Better Auth client store safely in effect
@@ -244,6 +246,7 @@ function ChatHome() {
     <WorkspaceShell
       credits={credits}
       planId={planId}
+      entitlement={entitlement}
       authState={authStatus}
       user={activeSession?.user}
       signingIn={signingIn}

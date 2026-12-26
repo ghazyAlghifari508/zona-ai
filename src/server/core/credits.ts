@@ -12,8 +12,10 @@ import { requireAdminSession } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
 import { auditLogs, creditTransactions, users } from '../../lib/db/schema'
+import { authoritativeNow } from '../../lib/pricing/clock'
+import { trialDaysRemaining } from '../../lib/pricing/effective-plan'
 import { AppError } from '../../lib/utils/errors'
-import { getAccountPlanAndCredits } from './entitlement'
+import { resolveAccountEntitlement } from './entitlement'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/credits.ts is server-only')
@@ -21,8 +23,23 @@ if (typeof window !== 'undefined') {
 
 export async function getCreditBalanceCore({ request }: { request: Request }) {
   const session = await getAuthSession(request)
-  const { credits, planId } = await getAccountPlanAndCredits(session.user.id)
-  return { balance: credits, planId }
+  const entitlement = await resolveAccountEntitlement(session.user.id)
+  return {
+    balance: entitlement.credits,
+    planId: entitlement.planId,
+    entitlement: {
+      source: entitlement.source,
+      trialActive: entitlement.trialActive,
+      trialExpiresAt: entitlement.trialExpiresAt,
+      trialExpired: entitlement.trialExpired,
+      trialDaysRemaining:
+        entitlement.trialActive && entitlement.trialExpiresAt
+          ? trialDaysRemaining(entitlement.trialExpiresAt, authoritativeNow())
+          : 0,
+      trialCredits: entitlement.trialCredits,
+      adminGranted: entitlement.adminGranted,
+    },
+  }
 }
 
 export async function resetDevCreditsCore({

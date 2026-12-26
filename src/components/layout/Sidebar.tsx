@@ -21,6 +21,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { authClient } from '../../lib/auth/auth-client'
 import type { ModelCatalogEntry } from '../../lib/models/types'
+import type { EntitlementSummary } from '../../lib/pricing/entitlement-summary'
 import { getPlanById, type PlanId } from '../../lib/pricing/plans'
 import { CONVERSATIONS_PAGE_SIZE } from '../../lib/utils/constants'
 import {
@@ -65,6 +66,7 @@ function getModelDisplayInfo(
 type Props = {
   credits?: number
   planId?: PlanId
+  entitlement?: EntitlementSummary | null
   onNewChat?: () => void
   onSelectConversation?: (id: string) => void
   activeConversationId?: string
@@ -106,6 +108,7 @@ function updateCachedConversation(
 export function Sidebar({
   credits = 0,
   planId,
+  entitlement,
   onNewChat,
   onSelectConversation,
   activeConversationId,
@@ -618,7 +621,12 @@ export function Sidebar({
 
       <div className="border-t border-hairline bg-sidebar">
         {!collapsed && (
-          <CreditWidget credits={credits} planId={planId} user={currentUser} />
+          <CreditWidget
+            credits={credits}
+            planId={planId}
+            entitlement={entitlement}
+            user={currentUser}
+          />
         )}
         <div
           className={

@@ -23,7 +23,8 @@ import { authClient } from '@/lib/auth/auth-client'
 import { useDefaultSkill } from '@/lib/chat/skill-preference'
 import { getSkillDefinition, SKILL_IDS } from '@/lib/chat/skills'
 import { useDefaultModel } from '@/lib/models/preference'
-import { getPlanById, isPlanId } from '@/lib/pricing/plans'
+import { presentEntitlement } from '@/lib/pricing/entitlement-summary'
+import { isPlanId } from '@/lib/pricing/plans'
 import { deleteAllConversations } from '@/server/functions/conversations'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getCurrentSession } from '@/server/functions/session'
@@ -51,6 +52,7 @@ export const Route = createFileRoute('/settings')({
       session,
       creditBalance: credit.balance,
       planId: credit.planId,
+      entitlement: credit.entitlement,
     }
   },
   component: SettingsPage,
@@ -78,6 +80,11 @@ function SettingsPage() {
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deleteSuccess, setDeleteSuccess] = useState(false)
+
+  const planPresentation = presentEntitlement(
+    isPlanId(loaderData.planId) ? loaderData.planId : 'free',
+    loaderData.entitlement,
+  )
 
   const formattedDate = user?.createdAt
     ? new Date(user.createdAt).toLocaleDateString('id-ID', {
@@ -228,13 +235,22 @@ function SettingsPage() {
                 </div>
               </div>
               <div className="flex items-center gap-3 self-start sm:self-auto">
-                <span className="text-[13px] font-semibold text-ink">
-                  {
-                    getPlanById(
-                      isPlanId(loaderData.planId) ? loaderData.planId : 'free',
-                    ).name
-                  }{' '}
-                  ({loaderData.creditBalance} Kredit)
+                <span className="text-right">
+                  <span className="block text-[13px] font-semibold text-ink">
+                    {planPresentation.planName}
+                    {loaderData.entitlement?.trialActive ? ' · Pro trial' : ''}{' '}
+                    ({loaderData.creditBalance} Kredit)
+                  </span>
+                  {(planPresentation.detail || planPresentation.expiryNote) && (
+                    <span
+                      data-testid="settings-entitlement-note"
+                      className="mt-0.5 block text-[11.5px] text-graphite"
+                    >
+                      {[planPresentation.detail, planPresentation.expiryNote]
+                        .filter(Boolean)
+                        .join(' ')}
+                    </span>
+                  )}
                 </span>
                 <Link
                   to="/pricing"

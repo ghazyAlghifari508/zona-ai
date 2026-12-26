@@ -10,6 +10,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
+import type { EntitlementSummary } from '@/lib/pricing/entitlement-summary'
 import type { PlanId } from '@/lib/pricing/plans'
 import { BrandLogo } from '../ui/BrandLogo'
 import { Sidebar } from './Sidebar'
@@ -18,6 +19,7 @@ type Props = {
   children: React.ReactNode
   credits?: number
   planId?: PlanId
+  entitlement?: EntitlementSummary | null
   onNewChat?: () => void
   onSelectConversation?: (id: string) => void
   activeConversationId?: string
@@ -32,6 +34,7 @@ export function WorkspaceShell({
   children,
   credits = 0,
   planId,
+  entitlement,
   onNewChat,
   onSelectConversation,
   activeConversationId,
@@ -281,6 +284,7 @@ export function WorkspaceShell({
         <Sidebar
           credits={credits}
           planId={planId}
+          entitlement={entitlement}
           user={user}
           onNewChat={onNewChat}
           onSelectConversation={onSelectConversation}

@@ -161,6 +161,7 @@ export const Route = createFileRoute('/chat/$conversationId')({
       persistedMessages,
       creditBalance: credit.balance,
       planId: credit.planId,
+      entitlement: credit.entitlement,
       user: session.user,
     }
   },
@@ -190,8 +191,14 @@ function ConversationError({ reset }: { reset: () => void }) {
 
 function ChatThread() {
   const { conversationId } = Route.useParams()
-  const { conversation, persistedMessages, creditBalance, planId, user } =
-    Route.useLoaderData()
+  const {
+    conversation,
+    persistedMessages,
+    creditBalance,
+    planId,
+    entitlement,
+    user,
+  } = Route.useLoaderData()
   const navigate = Route.useNavigate()
   const queryClient = useQueryClient()
   const navigationPending = useRouterState({
@@ -2485,6 +2492,7 @@ function ChatThread() {
     <WorkspaceShell
       credits={credits}
       planId={planId}
+      entitlement={entitlement}
       activeConversationId={conversationId}
       onNewChat={() => {
         void navigate({ to: '/' })
