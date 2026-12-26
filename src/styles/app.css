@@ -275,6 +275,16 @@ textarea::-webkit-scrollbar-button {
   overscroll-behavior-y: auto;
 }
 
+/* Narrow containers wrap the composer toolbar onto a second row (~40px taller).
+   Reserve that height so the last message never sits behind the fixed composer.
+   Composer container is 32px inset (16px each side) and toolbar wraps below
+   a 26rem (416px) container, i.e. viewports under 448px. */
+@media (max-width: 447px) {
+  [data-testid="chat-messages-scroll-area"] .message-row-contain:last-child {
+    margin-bottom: 4rem;
+  }
+}
+
 /* Off-screen rendering optimizations for smooth scrolling */
 .message-row-contain {
   content-visibility: auto;
@@ -493,6 +503,7 @@ textarea::-webkit-scrollbar-button {
 }
 .chat-prose th {
   padding: 0.5em 0.75em;
+  min-width: 8.5em;
   border-bottom: 1px solid var(--hairline-strong);
   color: var(--graphite);
   font-size: 12.5px;
@@ -505,6 +516,7 @@ textarea::-webkit-scrollbar-button {
   padding: 0.5em 0.75em;
   border-bottom: 1px solid var(--hairline);
   vertical-align: top;
+  min-width: 8.5em;
 }
 .chat-prose tbody tr:last-child td {
   border-bottom: 0;

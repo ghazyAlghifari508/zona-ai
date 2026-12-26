@@ -952,7 +952,7 @@ export function Composer({
           </div>
         </div>
         {!compareEnabled && isPremium && (
-          <p className="px-2 text-[13px] text-stone">
+          <p className="hidden px-2 text-[13px] text-stone min-[448px]:block">
             Model premium memakai kredit lebih cepat — pakai Auto →
           </p>
         )}
