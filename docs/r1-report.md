@@ -102,27 +102,42 @@ Measured after fix:
 - No copy changes made (T1 owns plan/credit copy; G5.2 owns response copy).
 - No redesign; existing tokens/radius/colors preserved.
 
-## 12. Viewport verification matrix
+## 12. Viewport verification matrix (updated after follow-up live pass)
 
-| Viewport | Landing | Chat | Compare | Pricing/FAQ/Help/Feedback/Settings | Light | Dark |
+| Viewport | Landing | Chat (Single AI) | Compare (fresh) | Pricing/FAQ/Help/Feedback/Settings | Light | Dark |
 | --- | --- | --- | --- | --- | --- | --- |
-| 320 | PASS | PASS | PARTIAL (existing conv layout PASS; fresh inference not run) | PASS | PASS | — |
+| 320 | PASS | PASS (fresh GPT Luna, table + bullets; composer clearance fixed) | PASS (layout, existing conv) | PASS | PASS | — |
 | 360 | PASS (measured) | — | — | — | PASS | — |
-| 390 | PASS | PASS | PASS (layout) | — | PASS | PASS |
+| 390 | PASS | PASS (fresh GPT Luna; table scrolls locally, no page overflow) | PASS (fresh GPT Luna + DeepSeek: 2 stacked cols, 358px each, docW 390) | — | PASS | PASS (real assistant response + table) |
 | 430 | PASS (measured) | — | — | — | PASS | — |
-| 768 | PASS | PASS | PASS (layout) | — | PASS | — |
+| 768 | PASS | PASS (single-row toolbar, h=36) | PASS (fresh: 2 cols 520px, scroll region 1060/720, docW 768) | — | PASS | — |
 | 820 | — | PASS (measured) | — | — | PASS | — |
-| 1024 | — | PASS (measured) | — | — | PASS | — |
-| 1280 | — | — | — | — | — | — |
-| 1440 | — | PASS (measured) | — | — | PASS | — |
+| 844×390 (landscape) | — | PASS (no overlap, docW 844) | — | — | PASS | — |
+| 1024×768 (landscape) | — | PASS (no overlap, docW 1024) | — | — | PASS | — |
+| 1280 | — | — | PASS (fresh: 2 cols 520px, scroll 904/1060 — scroll region, docW 1280) | — | PASS | — |
+| 1440 | — | PASS (measured) | PASS (fresh: 2 cols 522px equal, scroll 1064/1064 = no scroll, docW 1440) | — | PASS | — |
 
-— = not exercised (request budget); previous G5.1 verified 1536 desktop.
+— = not exercised. Previous G5.1 verified 1536 desktop.
 
+### Fresh-conversation inference results (follow-up pass, bounded)
+
+- **Compare Mode** (`/chat/40cbf49e-b98f-4dcf-98f0-60f75bf458ea`, GPT 6 Luna + DeepSeek V4.1 Flash, prompt "Kenapa binary search lebih cepat daripada linear search?"): both columns completed independently (513 / 1744 chars), identities `GPT 6 Luna | OpenAI` and `DeepSeek V4.1 Flash | DeepSeek` visible, no page overflow at 390/768/1280/1440, composer usable and no overlap. At 768 the two 520 px columns sit in the horizontal scroll region (`scrollW 1060` vs `clientW 720`); at 1440 columns are equal (522 px) and no scroll is needed.
+- **Single AI** (`/chat/e808ae62-f8a9-4ae5-ac06-38940bfcd470`, GPT 6 Luna, prompt "Jelaskan perbedaan React, Vue, dan Svelte menggunakan tabel dan bullet point."): 1 Markdown table rendered, 0 code blocks; table scrolls locally (320: 297 vs 252; 390: 459 vs 322) with no page overflow (docW 320/390); composer 2-row toolbar (h=74) intact, stop button was rendered in the send slot during streaming, then send restored; last message clears composer after CSS fix.
+- **Expanded viewer on mobile** (existing diagram in `/chat/f76f7ccd-…`): dialog 374×828 inside 390×844, `Tutup` reachable, zoom controls present, closing preserves state (both `Perbesar` triggers still present), docW 390.
+- **Dark mode at 390 with real response**: `html.dark`, body `rgb(25,25,25)`, prose/table text `rgb(233,233,231)`, readable; no page overflow.
+- **Note (G5.2-owned, not changed)**: GPT Luna's compare answer included `\(...\)` math delimiters that rendered as raw text in the markdown renderer — flagged for G5.2, out of R1 scope.
+
+### Additional defects found and fixed in follow-up pass
+
+1. **Last message behind composer at <448 px**: the 2-row toolbar makes the composer ~170 px tall, but normal chat reserved only `pb-44` (176 px); measured overlap 53 px at 320. Fixed in `src/styles/app.css` with a `@media (max-width: 447px)` rule adding bottom margin to the last `.message-row-contain`. After fix: gap +11 px at 320, +50 px at 390.
+2. **Table word-breaking compression at 320/390**: 4-column tables crushed to 74 px cells and broke words mid-word. Fixed in `src/styles/app.css` by giving `th`/`td` `min-width: 8.5em`, so the table scrolls locally inside `.chat-table-wrap` (page width unchanged).
+3. **Premium model hint floating over messages below 448 px**: the hint sits below the composer inside the fixed bottom container and overlapped content when the toolbar wrapped. Hidden below 448 px (`hidden min-[448px]:block`), still shown on tablet/desktop.
 ## 13. Modified files
 
-- `src/components/chat/Composer.tsx` — `@container` root, wrapping toolbar with order-based two-row layout, shrinkable secondary controls, action column.
+- `src/components/chat/Composer.tsx` — `@container` root, wrapping toolbar with order-based two-row layout, shrinkable secondary controls, action column; premium hint hidden below 448 px.
 - `src/components/chat/ModelSelector.tsx` — shrinkable trigger, container-query compaction, viewport-capped popover, dvh max-height list.
 - `src/components/chat/SkillSelector.tsx` — shrinkable trigger, container-query compaction, viewport-capped popover.
+- `src/styles/app.css` — narrow-viewport composer clearance (`@media (max-width: 447px)`) and readable minimum width for table cells.
 - `docs/r1-report.md` — this report.
 
 Note: `biome check --write` normalized CRLF line endings in `ModelSelector.tsx`, so commit `11794fc` shows 567+/567- (line endings only + one width value). Functionally one line changed.
@@ -132,20 +147,25 @@ Note: `biome check --write` normalized CRLF line endings in `ModelSelector.tsx`,
 - `bun x tsc --noEmit` → only pre-existing/other-worker error in `src/lib/pricing/effective-plan.ts(69,74)` (T1-owned, not touched). No errors in R1 files.
 - `bun x biome check src/components/chat/{Composer,ModelSelector,SkillSelector}.tsx` → 0 errors after formatting.
 - `bun x vitest run` focused 9 suites (skill-selector, model-selector-trigger/semantics/grouping/search, composer-disabled, composer-draft-preservation, composer-artifact-mentions, compare-status) → **9 files / 39 tests passed**.
-- Live DevTools measurements listed in §5–§8.
+- Live DevTools measurements listed in §5–§8 and §12.
+- Follow-up pass: `bun x biome check src/components/chat/Composer.tsx` → 0 errors; `bun x tsc --noEmit` → no errors in R1 files (only T1-owned `effective-plan.ts`); fresh inference measured live at 320/390/768/1280/1440 + 844×390 + 1024×768.
 
 ## 15. Atomic commit hashes
 
 - `9d912a2` — `fix(composer): make toolbar wrap and reserve send/stop column on narrow viewports`
 - `11794fc` — `fix(composer): widen compact model trigger so compare selection count fits`
+- `01cbe3a` — `docs(r1): record responsive remediation report`
+- `9e8ed2f` — `fix(responsive): reserve wrapped-toolbar clearance, keep table cells readable on mobile`
+- `a1bf254` — `style(composer): format premium hint class`
+- (follow-up) `docs(r1): close remaining responsive verification gaps`
 
 ## 16. Remaining limitations / BLOCKED
 
-- **Fresh-conversation live inference** (GPT Luna rich response; GPT Luna + DeepSeek Compare Mode) not run in R1 due to request budget; existing persisted conversations used for layout verification. G5.1 verified inference content at desktop; layout verified here.
 - **Real mobile keyboard** behavior not observable in DevTools emulation.
-- **1280 px** and landscape orientations not explicitly measured in this pass (neighboring widths 1024/1440 measured; same single-row branch).
+- **Landscape phone/tablet** verified at 844×390 and 1024×768 only; other orientations not exercised.
 - `MobileCompareTabs.tsx` unused dead code left in place.
 - Playwright launch timeout on this host prevented scripted regression; DevTools MCP used instead.
 - `tsc` currently red due to T1-owned `effective-plan.ts`; not an R1 regression.
+- GPT Luna `\(...\)` math delimiters render raw in Compare output — G5.2-owned markdown/math handling, reported not changed.
 
-**Status summary**: Composer overlap root cause fixed and verified live (PASS); adaptive toolbar (PASS); model selector responsiveness (PASS); skill/tool accessibility (PASS); mobile composer (PASS, keyboard emulation PARTIAL); tablet (PASS); desktop regression (PASS); Compare Mode responsive layout (PASS, fresh inference PARTIAL); rich rendering overflow (PASS); public pages (PASS); live inference/compare fresh-conversation (BLOCKED by budget).
+**Status summary**: Composer overlap root cause fixed and verified live (PASS); adaptive toolbar (PASS); model selector responsiveness (PASS); skill/tool accessibility (PASS); mobile composer incl. fresh GPT Luna response and dark mode (PASS, soft keyboard emulation PARTIAL); tablet + landscape (PASS); desktop regression (PASS); Compare Mode responsive layout with fresh GPT Luna + DeepSeek inference (PASS); expanded viewer on mobile (PASS); rich rendering/table overflow (PASS); public pages (PASS).
