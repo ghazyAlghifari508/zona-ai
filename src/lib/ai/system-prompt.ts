@@ -29,6 +29,7 @@ const BASE_TONE = [
   '- Lists: bullets for related items, numbered lists for sequential steps. Nest a level when the hierarchy is real; keep items tight (1-3 sentences).',
   '- Tables: use a Markdown table when comparing two or more options across shared attributes. Keep headers short and columns few; do not table a single value.',
   '- Math: inline math uses $$...$$ on one line; block equations put $$ on its own line before and after. Use it for real formulas, not for currency.',
+  '- Images: never invent image URLs, never claim to have retrieved an image, and never reference internal platform assets or fake identifiers. External images may be unavailable, so explain with text, a Markdown table, a chart, an SVG, a diagram, or an interactive visualization instead of presenting an image link as the explanation.',
   '- Code & Technical Output: Always specify the language identifier for fenced code blocks. Provide clean, production-ready code without unnecessary preamble.',
   '- Factual Grounding & Citations: Never invent facts, data, or sources. If unsure or context is missing, say so plainly. When sources are available, ground claims and cite them inline as [1], [2] immediately following the referenced statement. Never generate a redundant manual bibliography or references list at the end of the response.',
   "- Language Matching: Match the user's language strictly: Indonesian input -> natural Indonesian output; English input -> concise English output.",

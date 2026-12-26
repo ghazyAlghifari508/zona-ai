@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useContext,
   useMemo,
+  useState,
 } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
@@ -15,6 +16,7 @@ import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { createChecklistItemId } from '@/lib/artifacts/checklist-toggle'
+import { isAllowedImageSrc } from '@/lib/chat/image-policy'
 import { normalizeInlineMath } from '@/lib/chat/inline-math'
 import { chatMathOptions, chatMathRemarkOptions } from '@/lib/chat/math'
 import {
@@ -164,6 +166,40 @@ function renderInput({
   return <input type={type} checked={checked} disabled={disabled} {...rest} />
 }
 
+function UnavailableImage({ alt }: { alt: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={alt || 'Gambar tidak tersedia'}
+      data-testid="unavailable-image"
+      className="my-1 inline-flex max-w-full items-center gap-1.5 rounded border border-hairline bg-paper px-2 py-1 text-[12px] leading-snug text-stone"
+    >
+      <span className="truncate">
+        {alt ? `${alt} — gambar tidak tersedia` : 'Gambar tidak tersedia'}
+      </span>
+    </span>
+  )
+}
+
+function SafeImage({ src, alt }: { src?: string; alt?: string }) {
+  const [failed, setFailed] = useState(false)
+  const label = alt?.trim() ?? ''
+  if (failed || !isAllowedImageSrc(src)) {
+    return <UnavailableImage alt={label} />
+  }
+  return (
+    <img
+      src={src}
+      alt={label}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="my-2 h-auto max-w-full rounded-md border border-hairline"
+    />
+  )
+}
+
 function renderTable({
   children,
   className,
@@ -204,6 +240,7 @@ export const CHAT_MARKDOWN_COMPONENTS: NonNullable<
   table: renderTable,
   th: renderTh,
   td: renderTd,
+  img: SafeImage,
 }
 
 export type MarkdownContentProps = MarkdownComponentOptions & {
