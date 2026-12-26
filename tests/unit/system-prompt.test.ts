@@ -56,6 +56,13 @@ describe('system prompt', () => {
     expect(prompt).toContain('Never use the old shallow format')
     expect(prompt).toContain('Definition of Done')
   })
+  it('states math delimiters and forbids invented images', () => {
+    const prompt = buildSystemPrompt({ skillId: 'none' })
+    expect(prompt).toContain('\\(...\\)')
+    expect(prompt).toContain('\\[...\\]')
+    expect(prompt).toMatch(/single \$ is never a math delimiter/)
+    expect(prompt).toMatch(/never invent image URLs/)
+  })
   it('adds native tool guidance only when the strategy allows it', () => {
     const prompt = buildSystemPrompt({
       skillId: 'none',
@@ -64,6 +71,15 @@ describe('system prompt', () => {
     expect(prompt).toContain('render_zona_ui')
     expect(prompt).toContain('at most three times')
     expect(prompt).not.toContain('```zona-ui')
+  })
+  it('tells models to choose visuals without trigger words and stay text for simple answers', () => {
+    const prompt = buildSystemPrompt({
+      skillId: 'none',
+      generativeUi: 'native-tools',
+    })
+    expect(prompt).toMatch(/no trigger word is required/i)
+    expect(prompt).toMatch(/stay plain text for greetings/i)
+    expect(prompt).toMatch(/shrink the search range|shrinking range/i)
   })
   it('adds fenced structured-text guidance for structured-output models', () => {
     const prompt = buildSystemPrompt({

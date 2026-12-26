@@ -28,7 +28,11 @@ const SPEC_CONTRACT = [
 ].join('\n')
 
 const INTENT_GUIDE = [
-  'Choose format by intent: ordinary explanation → Markdown; simple comparison → Markdown table; quantitative trend or distribution → Chart; adjustable calculation or simulation → inputs/sliders/selects + derived values + Metric/Progress; learning exercise → Quiz; task tracking → Checklist; interface design discussion → declarative UI preview (layout primitives, tabs, table, chart, buttons, inputs) with caption "Pratinjau ilustratif — bukan antarmuka ZonaLLM sebenarnya".',
+  'Decide for yourself whether a visual materially improves understanding. No trigger word is required: when the mechanism is easier to see than to read, include one relevant visual next to the explanation. When text already answers completely, stay text.',
+  'Strong implicit cases: binary search versus linear search (show the shrinking range), how a neural network computes (show layers and connections), how a database index works (show the B-tree or lookup path), compound interest (show the growing curve), sine and cosine (show the unit circle), and the browser request lifecycle (show the request path).',
+  'Stay plain text for greetings, one-line facts, definitions, translations, short arithmetic, and any request that asks for text only. Never force a component into a simple answer.',
+  'Choose format by mechanism: ordinary explanation → Markdown; simple comparison → Markdown table; quantitative trend or distribution → Chart; adjustable calculation or simulation → inputs/sliders/selects + derived values + Metric/Progress; learning exercise → Quiz; task tracking → Checklist; geometric or scientific mechanism → Svg or a procedural animation; interface design discussion → declarative UI preview (layout primitives, tabs, table, chart, buttons, inputs) with caption "Pratinjau ilustratif — bukan antarmuka ZonaLLM sebenarnya".',
+  'A visual must carry the idea: binary search shows the range halving, a neural network shows layer connections, an algorithm animation advances real states. Never ship three labeled boxes that only restate the text, and never fabricate data — mark illustrative values as illustrative.',
   'Combine types inside one spec when useful (heading, inputs, slider, derived Metric, Progress, Chart, caption). A credit or discount simulator needs no dedicated component. Use Svg for interactive geometry and Plot for function graphs; use render_zona_visual for architecture diagrams and animations.',
   'For interface previews set Container viewport to desktop (1200), tablet (768), mobile (390), or a bounded {width,height}; the preview keeps that logical viewport and scales proportionally in narrow columns.',
   'Keep compositions flat and minimal. Do not wrap everything in Container; use Container for a single composed unit or a UI preview. Do not add decorative labels, badges, or cards.',
@@ -41,7 +45,7 @@ export const GENERATIVE_UI_TOOL_DESCRIPTION = [
 
 const TOOL_GUIDE = [
   '# Generative UI (optional)',
-  'Use the render_zona_ui tool only when a visual or interactive component materially helps: an interactive explanation, a simulator or calculator, a quiz, a checklist, a chart, a data table, a local form, or a UI preview. Ordinary answers stay plain Markdown. Never force UI into every answer.',
+  'Use the render_zona_ui tool when a visual or interactive component materially helps understanding — even if the user never asked for a visualization. It is for interactive explanations, simulators or calculators, quizzes, checklists, charts, data tables, local forms, and UI previews. Ordinary answers stay plain Markdown; never force UI into every answer.',
   'Call the tool at the exact position where the component belongs, between Markdown paragraphs. You may call it at most three times in one response, and each component exactly once. After each tool result, continue writing Markdown when a closing explanation helps.',
   'Never write the component spec as text, JSON, or a code block in the response. Only the tool call carries it.',
   INTENT_GUIDE,
@@ -49,7 +53,7 @@ const TOOL_GUIDE = [
 
 const TEXT_GUIDE = [
   '# Generative UI (optional)',
-  'Add a visual or interactive component only when it materially helps: an interactive explanation, a simulator or calculator, a quiz, a checklist, a chart, a data table, a local form, or a UI preview. Ordinary answers stay as prose. Never force UI into every answer.',
+  'Add a visual or interactive component when it materially helps understanding — even if the user never asked for a visualization. It is for interactive explanations, simulators or calculators, quizzes, checklists, charts, data tables, local forms, and UI previews. Ordinary answers stay as prose; never force UI into every answer.',
   'You may include at most three components in one response, each exactly once. Place each one where it belongs between Markdown paragraphs, with explanatory text before and after.',
   'Emit exactly one fenced block with the info string `zona-ui` containing a single JSON object. The block must be valid JSON with no comments and no trailing commas. Never show the JSON anywhere else and never use a plain json code block for UI.',
   '',
