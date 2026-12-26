@@ -32,7 +32,7 @@ import {
 import {
   initializeTrialAfterAccountCreation,
   initializeTrialForNewAccount,
-} from '../../src/server/core/trial'
+} from '../../src/server/trial'
 
 const USER_ID = 'trial-lifecycle-user'
 const ADMIN_ID = 'trial-lifecycle-admin'

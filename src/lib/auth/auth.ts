@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
-import { initializeTrialAfterAccountCreation } from '../../server/core/trial'
+import { initializeTrialAfterAccountCreation } from '../../server/trial'
 import { db } from '../db/index'
 import { env } from '../env.server'
 import { logServerFailure } from '../utils/server-log'

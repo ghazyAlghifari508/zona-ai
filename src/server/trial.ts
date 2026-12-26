@@ -4,22 +4,15 @@
  * repeated or concurrent calls cannot duplicate the entitlement or its credits.
  */
 import { eq, sql } from 'drizzle-orm'
-import { db } from '../../lib/db/index'
-import {
-  creditTransactions,
-  trialEntitlements,
-  users,
-} from '../../lib/db/schema'
-import { authoritativeNow } from '../../lib/pricing/clock'
-import {
-  trialExpiresAtFrom,
-  trialPlanId,
-} from '../../lib/pricing/effective-plan'
-import { TRIAL_CREDITS } from '../../lib/pricing/plans'
-import { logServerFailure } from '../../lib/utils/server-log'
+import { db } from '../lib/db/index'
+import { creditTransactions, trialEntitlements, users } from '../lib/db/schema'
+import { authoritativeNow } from '../lib/pricing/clock'
+import { trialExpiresAtFrom, trialPlanId } from '../lib/pricing/effective-plan'
+import { TRIAL_CREDITS } from '../lib/pricing/plans'
+import { logServerFailure } from '../lib/utils/server-log'
 
 if (typeof window !== 'undefined') {
-  throw new Error('src/server/core/trial.ts is server-only')
+  throw new Error('src/server/trial.ts is server-only')
 }
 
 export interface TrialInitialization {
