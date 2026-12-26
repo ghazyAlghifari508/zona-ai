@@ -1,9 +1,9 @@
 # T1 — Admin-Granted Pro, Automatic 7-Day Pro Trial & Entitlement Lifecycle Report
 
-**Status: PARTIAL** — core entitlement lifecycle implemented and verified deterministically
-locally. Seven-day elapsed production expiry is **PENDING** (not observed); live browser
-UI verification was not completed in this pass; production migration and production grant
-were intentionally not executed.
+**Status: PASS (local)** — core entitlement lifecycle implemented and verified
+deterministically and live in the local browser (§19). Seven-day *elapsed* production
+expiry is **PENDING** (not observed; deterministic clock only). Production migration and
+the production account grant were intentionally not executed.
 
 ## 1. Existing entitlement architecture assessment — PASS
 
@@ -165,17 +165,21 @@ Only the Better Auth `user.create.after` hook was added; sign-up/sign-in pages u
 extra onboarding, pricing step, payment requirement or fake checkout. Hook failures are
 swallowed after logging so registration is never blocked or partially initialised.
 
-## 15. Trial UI changes — PARTIAL
+## 15. Trial UI changes — PASS
 
 - `src/lib/pricing/entitlement-summary.ts`: `presentEntitlement` (labels "Pro trial",
   "N hari tersisa", "Akses Pro berakhir pada …", "Pro trial telah berakhir.") and
-  `formatTrialExpiry` (id-ID date, Asia/Jakarta, no countdown).
+  `formatTrialExpiry` (id-ID date, Asia/Jakarta, no countdown). Trial copy is shown only
+  when the trial is the governing source (`trialActive && source === 'trial' &&
+  !adminGranted`), so a permanent admin grant or paid package never shows a countdown.
 - `getCreditBalanceCore` returns `{ balance, planId, entitlement }`; route loaders
   (`/`, `/chat/$conversationId`, `/settings`) pass it through `WorkspaceShell` → `Sidebar` →
   `CreditWidget`; Settings shows effective plan + trial note + credits.
-- No countdown for permanent admin Pro (no `trialActive`), no paid-subscription wording.
-- **PARTIAL**: live browser verification of the trial UI (desktop/mobile, light/dark) was
-  not completed in this pass.
+- Fix from live verification (`f8b620e`): admin-granted accounts no longer show the trial
+  countdown when a trial row is concurrently active; the Settings note now joins parts with
+  ` · ` instead of a space.
+- Verified live (see §19): Indonesian copy is concise, no marketing banners/popups/seconds
+  countdown, no paid-subscription wording.
 
 ## 16. Payment-independent behavior — PASS
 
@@ -212,13 +216,45 @@ Also ran a local end-to-end check through `initializeTrialForNewAccount` +
 injected +8 day clock → `free` (source `free`, trialExpired true, credits 100). This is
 **deterministic verification, not seven-day elapsed time**.
 
-## 19. Actual UI verification results — BLOCKED / NOT DONE in this pass
+## 19. Actual UI verification results — PASS (bounded live run, local only)
 
-Chrome DevTools live UI verification (registration/onboarding, trial badge/days, credits,
-premium selection, GPT 6 Luna request, Free 403, DeepSeek free request, mobile/tablet,
-light/dark) was **not** completed before this report due to run budget. Code paths and
-deterministic tests cover the underlying data; browser verification remains for the main
-agent/V1. No production clock or DB state was altered.
+Environment: local app `http://localhost:3000`, Chrome DevTools MCP on the owner's
+authenticated browser profile. Screenshots saved under `.tmp-t1-ui/` (not committed).
+No production data or production clocks touched. Inference budget used: 2 of 4.
+
+Setup for the non-owner identities: a throwaway local user row was inserted with the same
+shape Better Auth's `createUser` writes, then `initializeTrialForNewAccount` was called (the
+same server path as the `user.create.after` hook). **Label: deterministic/DB-seeded, not a
+real Google OAuth registration.** A real session cookie was minted with Better Auth's
+`makeSignature` (same helper as `tests/e2e/compare.spec.ts`) and injected through an
+isolated browser context (`extraHttpHeaders: Cookie`). The Free test user was seeded with
+`plan_id = 'free'` and no trial; the real `cubegaming186@gmail.com` account was not modified.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Owner surfaces: plan label, spendable credits, no trial countdown | PASS | Settings: `Pro (1097 Kredit)`, no entitlement note. Sidebar widget: `Paket Pro`, `1097 kredit`, no trial line. Indonesian, concise. |
+| Trial account: sidebar label + days | PASS | Seeded trial user (`t1-ui-trial-user@local.test`): widget `Paket Pro · Pro trial`, `385 kredit`, `7 hari tersisa`; sidebar footer badge `Pro`. |
+| Trial account: settings expiry date | PASS | Settings: `Pro · Pro trial (385 Kredit)` and `7 hari tersisa · Akses Pro berakhir pada 3 Januari.` |
+| Trial account: initial credits | PASS | Immediately after seeding: `400` (100 registration + 300 trial). |
+| Trial account: premium model selectable | PASS | Model selector listed `GPT 6 Luna — Aktif — Premium` enabled; no "Model premium memerlukan…" lock after selection. |
+| Trial account: actual GPT 6 Luna request | PASS | One request ("Balas satu kata: halo") returned `halo`; credits `400 → 385` (15 deducted, trial bucket consumed first). |
+| Trial account: admin grant → no countdown | PASS (after `f8b620e`) | After granting Pro: widget `Paket Pro`, `385 kredit`, no `hari tersisa`. Before the fix it still showed the trial countdown; fixed and re-verified. |
+| Trial expiry simulation | PASS (unit only) | `tests/integration/trial-lifecycle.test.ts` with injected clock (8 days ahead): plan `free`, source `free`, `trialExpired: true`, credits `100`. **Live app DB was not altered to fake expiry.** |
+| Free account: premium selector blocked | PASS | Seeded free user (`t1-ui-free-user@local.test`): `GPT 6 Luna — Aktif — Premium` `disabled` with description `Model premium memerlukan paket Pro atau Ultra`; `DeepSeek V4.1 Flash` enabled. |
+| Free account: direct premium request | PASS | `sendMessageCore` with the free user's real session cookie and `modelId: 'cx/gpt-6-luna'` threw `ZonaApiError` `{ status: 403, code: 'ERR-022' }`. No inference performed. |
+| Free account: Free model works | PASS | One DeepSeek V4.1 Flash request returned a reply; credits `100 → 94` (6 deducted). |
+| Admin grant UI: dialog target + exact email | PASS | `/admin/users` row menu → "Beri Pro permanen" opened dialog showing `T1 UI Trial` / `t1-ui-trial-user@local.test` and `Paket efektif saat ini: pro · belum ada hibah Pro`. Submitting `wrong@example.com` was rejected with `Ketik ulang email target persis untuk konfirmasi.`; exact email succeeded with notice `Pro permanen diberikan ke t1-ui-trial-user@local.test. Kredit tidak diubah.` |
+| Admin grant UI: idempotent repeat | PASS | Second grant showed `Paket efektif saat ini: pro · hibah Pro aktif`; confirm returned `Pro permanen sudah aktif untuk t1-ui-trial-user@local.test; tidak ada perubahan.` DB: exactly 1 `admin_entitlement_grants` row. |
+| Admin revoke UI | PASS | "Cabut hibah Pro" confirm → `Hibah Pro dicabut dari t1-ui-trial-user@local.test. Paket efektif: pro.` (falls back to the still-active trial). Test user's UI returned to `Paket Pro · Pro trial`, `7 hari tersisa`. DB: 1 grant row with `revoked_at` set; audit rows `entitlement.grant`, `entitlement.revoke`. |
+| Responsive 390 | PASS | Trial sidebar/widget and settings at 390: `scrollWidth === innerWidth` (390); settings note wraps cleanly; sidebar drawer widget fully visible. |
+| Responsive 768 | PASS | Settings at 768: `scrollWidth 753 <= 768`, note `7 hari tersisa · Akses Pro berakhir pada 3 Januari.`. |
+| Admin dialog responsive | PASS | 390: modal box `left 0, right 390, width 390`, `scrollWidth 390` (no overflow); 768: `width 448`, centered (`left 160, right 608`), `scrollWidth 768`. |
+| Light / dark mode | N/A (light-only) | App declares `color-scheme: light` and the DESIGN.md warm-paper canvas; emulating `prefers-color-scheme: dark` leaves `body` background `rgb(246,245,244)` and `colorScheme: light`. No dark theme exists to verify. |
+
+Cleanup: both seeded test users, their sessions, and their audit rows were deleted after
+verification; the four existing local accounts were left unchanged. The owner's credits
+changed during the run (1097 → 1061) from the owner's own concurrent browser activity, not
+from the admin grant (the grant does not touch credits).
 
 ## 20. Security findings — PASS
 
@@ -267,6 +303,7 @@ agent/V1. No production clock or DB state was altered.
 - `4860a1b` feat(ui): surface trial status and effective plan in account surfaces
 - `d6c0700` feat(admin): add browser grant and revoke for permanent Pro with audit
 - `36016b2` test(admin): mock entitlement server functions in admin route suite
+- `f8b620e` fix(entitlement): suppress trial countdown for admin-granted Pro and join trial notes
 
 ## 24. Production migration prerequisites
 
@@ -290,7 +327,8 @@ agent/V1. No production clock or DB state was altered.
 ## 26. Remaining limitations
 
 - Seven-day real elapsed-time production expiry not observed (deterministic clock only).
-- Live Chrome DevTools UI verification not performed in this pass (see §19).
+- Dark mode is not implemented in the app (light-only by DESIGN.md), so only light mode was verified.
+- Registration was verified via the server-side hook path on a seeded user, not a real Google OAuth callback (OAuth cannot be completed by automation).
 - `tests/integration/payments-core.test.ts` `createPaymentCore` tests need
   `PAYMENTS_ENABLED=true` in the local environment; not a T1 regression.
 - Multi-account trial abuse is not prevented (documented).
