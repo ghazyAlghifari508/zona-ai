@@ -98,6 +98,29 @@ describe('markdown math', () => {
     expect(container.textContent ?? '').toContain('$5-$10')
   })
 
+  it('renders guarded single-dollar inline math without touching currency or code', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: [
+          'Rumus $O(\\log n)$ dan $\\frac{a}{b}$ inline.',
+          '',
+          'Harga $5 dan $10, total $15 saja.',
+          '',
+          'Kode `$x^2$` tetap literal.',
+          '',
+          '```ts',
+          'const p = $x$ + $y$',
+          '```',
+        ].join('\n'),
+      }),
+    )
+
+    expect(container.querySelectorAll('math').length).toBe(2)
+    expect(container.textContent ?? '').toContain('$5 dan $10')
+    expect(container.textContent ?? '').toContain('$x^2$')
+    expect(container.textContent ?? '').toContain('$x$ + $y$')
+  })
+
   it('does not turn untrusted math commands into links', () => {
     const { container } = render(
       React.createElement(MarkdownContent, {

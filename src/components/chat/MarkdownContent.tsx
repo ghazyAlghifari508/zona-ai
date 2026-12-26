@@ -6,6 +6,7 @@ import {
   memo,
   type ReactNode,
   useContext,
+  useMemo,
 } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
@@ -14,6 +15,7 @@ import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { createChecklistItemId } from '@/lib/artifacts/checklist-toggle'
+import { normalizeInlineMath } from '@/lib/chat/inline-math'
 import { chatMathOptions, chatMathRemarkOptions } from '@/lib/chat/math'
 import {
   chatHighlightOptions,
@@ -215,6 +217,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   taskOverrides,
   onToggleTask,
 }: MarkdownContentProps) {
+  const mathNormalizedText = useMemo(() => normalizeInlineMath(text), [text])
   return (
     <div
       className={
@@ -234,7 +237,7 @@ export const MarkdownContent = memo(function MarkdownContent({
           rehypePlugins={CHAT_MARKDOWN_PLUGINS}
           components={CHAT_MARKDOWN_COMPONENTS}
         >
-          {text}
+          {mathNormalizedText}
         </ReactMarkdown>
       </TaskContext.Provider>
     </div>
