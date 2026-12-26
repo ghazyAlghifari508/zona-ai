@@ -4,6 +4,7 @@ import {
   type GenerativeUiSpec,
   validateGenerativeUiSpec,
 } from './schema'
+import { stripLeakedToolCallMarkup } from './tool-call-leak'
 import {
   VISUALIZATION_LIMITS,
   type VisualizationSpec,
@@ -177,7 +178,7 @@ export function parseResponseParts(
   let otherFenceMarker: string | null = null
 
   const flushText = () => {
-    const text = textLines.join('\n')
+    const text = stripLeakedToolCallMarkup(textLines.join('\n'))
     textLines = []
     if (text.trim().length === 0) return
     parts.push({ kind: 'text', id: `text-${textCounter}`, text })

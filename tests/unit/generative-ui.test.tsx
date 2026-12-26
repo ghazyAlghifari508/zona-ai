@@ -714,6 +714,65 @@ describe('generative UI SSE encoding', () => {
   })
 })
 
+describe('leaked provider tool-call markup', () => {
+  it('drops tool-call envelopes from assistant text', () => {
+    const assembled = buildResponsePartsFromAiContent([
+      { type: 'text', text: 'Sebelum.' },
+      {
+        type: 'text',
+        text: '<tool_call>{"name":"bash","arguments":{"cmd":"ls"}}</tool_call>',
+      },
+      { type: 'text', text: 'Sesudah.' },
+    ])
+    expect(assembled.text).toBe('Sebelum.Sesudah.')
+    expect(assembled.text).not.toContain('tool_call')
+  })
+
+  it('drops function-call and special-token markup', () => {
+    const assembled = buildResponsePartsFromAiContent([
+      {
+        type: 'text',
+        text: 'A <function=bash>{"cmd":"rm"}</function> B <|tool_call|> C',
+      },
+    ])
+    expect(assembled.text).not.toContain('<function=')
+    expect(assembled.text).not.toContain('<|tool_call|>')
+    expect(assembled.text).toContain('A')
+    expect(assembled.text).toContain('C')
+  })
+
+  it('keeps fenced examples, inline code, and generic type syntax intact', () => {
+    const fenced = [
+      'Contoh XML:',
+      '',
+      '```xml',
+      '<tool_call>{"name":"bash"}</tool_call>',
+      '```',
+      '',
+      'Inline `<tool_call>` tetap.',
+      'Generic `Array<string>` dan Map<string, number>.',
+    ].join('\n')
+    const assembled = buildResponsePartsFromAiContent([
+      { type: 'text', text: fenced },
+    ])
+    expect(assembled.text).toContain('<tool_call>{"name":"bash"}</tool_call>')
+    expect(assembled.text).toContain('`<tool_call>` tetap')
+    expect(assembled.text).toContain('Array<string>')
+  })
+
+  it('drops leaked markup from structured-text responses too', () => {
+    const parsed = parseResponseParts(
+      'Teks.\n<tool_call>{"name":"bash"}</tool_call>\nAkhir.',
+    )
+    const text = parsed.parts
+      .filter((part) => part.kind === 'text')
+      .map((part) => (part.kind === 'text' ? part.text : ''))
+      .join('')
+    expect(text).not.toContain('tool_call')
+    expect(text).toContain('Akhir.')
+  })
+})
+
 describe('generative UI capability strategy', () => {
   it('prefers native tools, then structured text, then plain markdown', () => {
     expect(

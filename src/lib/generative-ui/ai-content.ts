@@ -11,6 +11,7 @@ import {
   responseTextFromParts,
 } from './parts-state'
 import { GENERATIVE_UI_TOOL_NAME, readGenerativeUiToolSpec } from './tool'
+import { stripLeakedToolCallMarkup } from './tool-call-leak'
 import {
   readVisualizationToolSpec,
   VISUALIZATION_TOOL_NAME,
@@ -53,7 +54,11 @@ export function buildResponsePartsFromAiContent(
   for (const raw of content ?? []) {
     const text = textContentSchema.safeParse(raw)
     if (text.success) {
-      parts = appendTextPart(parts, text.data.text)
+      const cleaned = stripLeakedToolCallMarkup(text.data.text)
+      const hadContent = text.data.text.trim().length > 0
+      if (!hadContent || cleaned.trim().length > 0) {
+        parts = appendTextPart(parts, cleaned)
+      }
       continue
     }
     const toolCall = toolCallContentSchema.safeParse(raw)
