@@ -90,6 +90,7 @@ import { validateGenerativeUiSpec } from '@/lib/generative-ui/schema'
 import { validateVisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { getDefaultModelPreference } from '@/lib/models/preference'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
+import { humanizeGenerationError } from '@/lib/utils/error-display'
 import {
   getArtifact,
   listConversationArtifacts,
@@ -790,11 +791,7 @@ function ChatThread() {
               ? {
                   ...m,
                   artifactStatus: 'failed',
-                  errorMessage:
-                    err.message ||
-                    (kind === 'agent-skill'
-                      ? 'Pembuatan skill gagal.'
-                      : 'Pembuatan PRD gagal.'),
+                  errorMessage: humanizeGenerationError(err).userMessage,
                   streaming: false,
                 }
               : m,
@@ -962,7 +959,7 @@ function ChatThread() {
             ? {
                 ...m,
                 artifactStatus: 'failed',
-                errorMessage: err.message || 'Revisi artifact gagal.',
+                errorMessage: humanizeGenerationError(err).userMessage,
                 streaming: false,
               }
             : m,
@@ -1320,14 +1317,17 @@ function ChatThread() {
         )
       } else {
         const premiumLocked = err.code === 'ERR-022'
+        const userMessage = premiumLocked
+          ? 'Model ini hanya tersedia untuk paket Pro atau Ultra. Buka halaman harga untuk upgrade.'
+          : humanizeGenerationError(err).userMessage
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
               ? {
                   ...m,
-                  content: premiumLocked
-                    ? `${err.message} Buka halaman harga untuk upgrade.`
-                    : `Error: ${err.message}`,
+                  content: '',
+                  errorCode: err.code,
+                  errorMessage: userMessage,
                   streaming: false,
                 }
               : m,
@@ -1907,12 +1907,11 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
-      console.error('[CLIENT handleSendCompare CAUGHT ERROR]:', e)
       const err = e as Error & { status?: number; code?: string }
       const errorContent =
         err.status === 402 || err.code === 'ERR-019'
           ? 'Kredit tidak mencukupi'
-          : `Error: ${err.message}`
+          : humanizeGenerationError(err).userMessage
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
       }
@@ -2268,7 +2267,7 @@ function ChatThread() {
       await refreshMessages().catch(() => {})
     } catch (e) {
       const err = e as Error
-      const msg = err.message || 'Coba lagi gagal'
+      const msg = humanizeGenerationError(err).userMessage
       setMessages((prev) =>
         prev.map((m) =>
           m.compareGenerations
@@ -2452,8 +2451,7 @@ function ChatThread() {
             ? {
                 ...m,
                 artifactStatus: 'failed',
-                errorMessage:
-                  err.message || 'Gagal menjalankan ulang pembuatan.',
+                errorMessage: humanizeGenerationError(err).userMessage,
                 streaming: false,
               }
             : m,

@@ -591,6 +591,19 @@ async function sendMessageWithinCapacity(
         const hasFinalAnswer =
           finishReason !== 'error' &&
           (finalText.trim().length > 0 || assembled.hasRenderableParts)
+        if (!hasFinalAnswer) {
+          logServerFailure('inference.empty_response', {
+            stage: 'generation',
+            modelId: input.modelId,
+            generationId: genId,
+            category:
+              finishReason === 'error'
+                ? 'provider_failure'
+                : finishReason === 'length'
+                  ? 'truncated'
+                  : 'invalid_model_output',
+          })
+        }
         try {
           const u = usage as UsageLike
           if (hasFinalAnswer) {
@@ -668,8 +681,13 @@ async function sendMessageWithinCapacity(
           controllers.delete(genId)
         }
       },
-      onError: async () => {
-        logServerFailure('inference.single_failed')
+      onError: async ({ error }) => {
+        logServerFailure('inference.single_failed', {
+          stage: 'provider',
+          modelId: input.modelId,
+          generationId: genId,
+          category: 'provider_failure',
+        })
         try {
           const won = await finalizeTerminalRun({
             genId,
@@ -692,6 +710,7 @@ async function sendMessageWithinCapacity(
         } finally {
           controllers.delete(genId)
         }
+        void error
       },
     })
 
