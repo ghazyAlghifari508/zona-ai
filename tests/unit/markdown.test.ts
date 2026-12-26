@@ -11,6 +11,7 @@ vi.mock('../../src/components/chat/useModelCatalog', () => ({
 import { CodeBlock, getCodeLanguage } from '../../src/components/chat/CodeBlock'
 import { MarkdownContent } from '../../src/components/chat/MarkdownContent'
 import { MessageList } from '../../src/components/chat/MessageList'
+import { normalizeInlineMath } from '../../src/lib/chat/inline-math'
 
 afterEach(cleanup)
 
@@ -119,6 +120,38 @@ describe('markdown math', () => {
     expect(container.textContent ?? '').toContain('$5 dan $10')
     expect(container.textContent ?? '').toContain('$x^2$')
     expect(container.textContent ?? '').toContain('$x$ + $y$')
+  })
+
+  it('normalizes nested delimiters inside math spans and keeps display math inside list items and blockquotes', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: [
+          '$$a \\(b\\) c$$',
+          '',
+          '- \\[E=mc^2\\]',
+          '',
+          '> \\[a^2+b^2=c^2\\]',
+        ].join('\n'),
+      }),
+    )
+
+    expect(container.querySelectorAll('math').length).toBe(3)
+    expect(container.querySelector('.katex-error')).toBeNull()
+    expect(container.textContent ?? '').not.toContain('\\(b\\)')
+    expect(container.querySelectorAll('ul li').length).toBe(1)
+    expect(container.querySelectorAll('blockquote').length).toBe(1)
+  })
+
+  it('is idempotent and leaves text without delimiters untouched', () => {
+    const source = [
+      'Inline \\(x^2\\) dan $O(n)$ dan $$y$$.',
+      '',
+      'Harga $5 dan $10.',
+    ].join('\n')
+    const once = normalizeInlineMath(source)
+    expect(normalizeInlineMath(once)).toBe(once)
+    const plain = 'Tanpa delimiter sama sekali.'
+    expect(normalizeInlineMath(plain)).toBe(plain)
   })
 
   it('renders LaTeX paren and bracket delimiters without touching code', () => {

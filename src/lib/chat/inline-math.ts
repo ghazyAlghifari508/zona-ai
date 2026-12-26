@@ -1,10 +1,19 @@
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/
 
+const DISPLAY_LINE = /^\\\[([\s\S]*?)\\\]$/
+
+const NESTED_DELIMITER = /\\\(|\\\)|\\\[|\\\]/g
+
 const MATH_SIGNAL = /[\\^_=<>/+*(){}|]/
 
 const SINGLE_LETTER = /^[A-Za-z]$/
 
 const MAX_INLINE_MATH_LENGTH = 200
+
+// KaTeX rejects \(, \), \[, \] in math mode, so nested delimiters become literal brackets.
+function sanitizeMathInner(inner: string): string {
+  return inner.replace(NESTED_DELIMITER, (match) => match[1])
+}
 
 function isMathCandidate(inner: string): boolean {
   if (inner.length === 0 || inner.length > MAX_INLINE_MATH_LENGTH) return false
@@ -31,7 +40,7 @@ function transformSegment(segment: string): string {
       if (close !== -1) {
         const inner = segment.slice(index + 2, close).trim()
         if (inner.length > 0) {
-          out += `$$${inner}$$`
+          out += `$$${sanitizeMathInner(inner)}$$`
           index = close + 2
           continue
         }
@@ -45,7 +54,7 @@ function transformSegment(segment: string): string {
       if (close !== -1) {
         const inner = segment.slice(index + 2, close).trim()
         if (inner.length > 0) {
-          out += `\n\n$$\n${inner}\n$$\n\n`
+          out += `$$${sanitizeMathInner(inner)}$$`
           index = close + 2
           continue
         }
@@ -65,7 +74,7 @@ function transformSegment(segment: string): string {
         out += segment.slice(index)
         break
       }
-      out += segment.slice(index, close + 2)
+      out += `$$${sanitizeMathInner(segment.slice(index + 2, close))}$$`
       index = close + 2
       continue
     }
@@ -77,7 +86,7 @@ function transformSegment(segment: string): string {
     }
     const inner = segment.slice(index + 1, close)
     if (isMathCandidate(inner)) {
-      out += `$$${inner}$$`
+      out += `$$${sanitizeMathInner(inner)}$$`
       index = close + 1
       continue
     }
@@ -117,6 +126,16 @@ function splitInlineCode(line: string): LineSegment[] {
   return segments
 }
 
+function displayMathLines(line: string): string[] | null {
+  const trimmed = line.trim()
+  const match = DISPLAY_LINE.exec(trimmed)
+  if (!match) return null
+  const inner = match[1].trim()
+  if (inner.length === 0) return null
+  const indent = line.slice(0, line.length - line.trimStart().length)
+  return [`${indent}$$`, `${indent}${sanitizeMathInner(inner)}`, `${indent}$$`]
+}
+
 export function normalizeInlineMath(text: string): string {
   if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
     return text
@@ -133,6 +152,11 @@ export function normalizeInlineMath(text: string): string {
     if (opening) {
       fenceMarker = opening[1]
       output.push(line)
+      continue
+    }
+    const display = displayMathLines(line)
+    if (display) {
+      output.push(...display)
       continue
     }
     output.push(
