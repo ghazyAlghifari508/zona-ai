@@ -4,11 +4,10 @@
  */
 import { and, desc, eq, gt, inArray } from 'drizzle-orm'
 import { z } from 'zod'
-import { getCreditBalance } from '../../lib/ai/credits'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
-import { payments, users } from '../../lib/db/schema'
+import { payments } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
 import { createMayarCheckout } from '../../lib/mayar/client'
 import {
@@ -32,7 +31,6 @@ import {
   creditPackageOf,
   getPlanById,
   isBillingPeriod,
-  isPlanId,
   isPurchasablePlan,
   type PlanId,
   type PurchasablePlanId,
@@ -49,6 +47,7 @@ import {
 } from '../../lib/utils/constants'
 import { AppError, throwZonaError, ZonaApiError } from '../../lib/utils/errors'
 import { logServerFailure } from '../../lib/utils/server-log'
+import { resolveAccountEntitlement } from './entitlement'
 import { verifyMayarPayment } from './payment-mayar'
 import { type PaymentRow, settlePaymentIfPending } from './payment-settlement'
 
@@ -568,11 +567,7 @@ export async function getPaymentResultCore(params: {
     }
   }
 
-  const [account] = await db
-    .select({ credits: users.credits, planId: users.planId })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-  const stored: string = account?.planId ?? ''
+  const account = await resolveAccountEntitlement(session.user.id)
   return {
     orderId: current.orderId,
     planId: current.planId,
@@ -584,8 +579,8 @@ export async function getPaymentResultCore(params: {
     createdAt: current.createdAt,
     settledAt: current.settledAt,
     fulfilledAt: current.fulfilledAt,
-    balance: account?.credits ?? 0,
-    activePlanId: isPlanId(stored) ? stored : 'free',
+    balance: account.credits,
+    activePlanId: account.planId,
   }
 }
 
@@ -594,12 +589,6 @@ export async function getPricingSummaryCore(params: {
 }): Promise<{ balance: number; activePlanId: 'free' | PurchasablePlanId }> {
   const session = await getAuthSession(params.request)
   await reconcilePendingPaymentsCore(params)
-  const balance = await getCreditBalance(session.user.id)
-  const [account] = await db
-    .select({ planId: users.planId })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-  const stored: string = account?.planId ?? ''
-  const activePlanId: PlanId = isPlanId(stored) ? stored : 'free'
-  return { balance, activePlanId }
+  const account = await resolveAccountEntitlement(session.user.id)
+  return { balance: account.credits, activePlanId: account.planId }
 }
