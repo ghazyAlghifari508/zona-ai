@@ -21,6 +21,10 @@ if (typeof window !== 'undefined') {
   throw new Error('src/server/core/admin-entitlement.ts is server-only')
 }
 
+function storedPlanId(value: string | undefined): PlanId {
+  return value !== undefined && isPlanId(value) ? value : 'free'
+}
+
 /** Only Pro is grantable; Ultra stays a paid entitlement. */
 const GRANTABLE_PLAN_ID: PlanId = 'pro'
 
@@ -109,6 +113,41 @@ async function liveGrantFor(userId: string) {
     )
     .limit(1)
   return row ?? null
+}
+
+export interface AdminGrantTargetPreview extends AdminGrantTarget {
+  hasLiveGrant: boolean
+  storedPlanId: PlanId
+  effectivePlanId: PlanId
+  trialActive: boolean
+}
+
+/**
+ * Read-only target preview used by the admin UI confirm dialog: resolves the
+ * exact identity and reports the current state before any write.
+ */
+export async function resolveAdminGrantTargetCore(params: {
+  request: Request
+  targetEmail: string
+}): Promise<AdminGrantTargetPreview> {
+  await requireAdminSession(params.request)
+  const target = await resolveUniqueUserByEmail(params.targetEmail)
+  const [grant, effective, stored] = await Promise.all([
+    liveGrantFor(target.userId),
+    resolveAccountEntitlement(target.userId),
+    db
+      .select({ planId: users.planId })
+      .from(users)
+      .where(eq(users.id, target.userId))
+      .limit(1),
+  ])
+  return {
+    ...target,
+    hasLiveGrant: grant !== null,
+    storedPlanId: storedPlanId(stored[0]?.planId),
+    effectivePlanId: effective.planId,
+    trialActive: effective.trialActive,
+  }
 }
 
 export async function grantAdminProCore(params: {

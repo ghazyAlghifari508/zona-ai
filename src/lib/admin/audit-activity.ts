@@ -19,6 +19,8 @@ export const AUDIT_ACTION_CODES = [
   'user.delete',
   'credit.adjust',
   'credit.reset',
+  'entitlement.grant',
+  'entitlement.revoke',
   'feedback.status_update',
 ] as const
 
@@ -38,6 +40,8 @@ const actionLabels: Record<AuditActionCode, string> = {
   'user.delete': 'Menghapus pengguna',
   'credit.adjust': 'Menyesuaikan kredit',
   'credit.reset': 'Reset kredit',
+  'entitlement.grant': 'Memberikan Pro permanen',
+  'entitlement.revoke': 'Mencabut hibah Pro',
   'feedback.status_update': 'Memperbarui status feedback',
 }
 
@@ -239,6 +243,16 @@ function buildDetails(input: AuditActivityInput): AuditActivityDetail[] {
       detail('Status sebelumnya', formatStatus(input.metadata?.previousStatus)),
       detail('Status sesudah', formatStatus(input.metadata?.status)),
     ]
+  }
+  if (
+    input.action === 'entitlement.grant' ||
+    input.action === 'entitlement.revoke'
+  ) {
+    const details = statusDetails(input.metadata)
+    const permanent =
+      input.metadata === null ? null : readString(input.metadata.permanent)
+    if (permanent !== null) details.push(detail('Sifat', 'Permanen'))
+    return details
   }
   if (input.action === 'user.ban') {
     const details = statusDetails(input.metadata)

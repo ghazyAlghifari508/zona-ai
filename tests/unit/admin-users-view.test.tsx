@@ -27,6 +27,12 @@ vi.mock('../../src/server/functions/admin-auth', () => ({
   verifyAdminAccessFn: vi.fn(),
 }))
 
+vi.mock('../../src/server/functions/admin-entitlement', () => ({
+  grantAdminProFn: vi.fn(),
+  revokeAdminProFn: vi.fn(),
+  resolveAdminGrantTargetFn: vi.fn(),
+}))
+
 vi.mock('../../src/routes/admin', () => ({
   getCachedAdminUser: () => null,
 }))

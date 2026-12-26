@@ -50,6 +50,11 @@ import { resolveUserListState } from '../../lib/admin/user-list-state'
 import { isProtectedAdminAccount } from '../../lib/admin/user-protection'
 import { verifyAdminAccessFn } from '../../server/functions/admin-auth'
 import {
+  grantAdminProFn,
+  resolveAdminGrantTargetFn,
+  revokeAdminProFn,
+} from '../../server/functions/admin-entitlement'
+import {
   banUserFn,
   deleteUserFn,
   listUsersFn,
@@ -135,6 +140,19 @@ export function AdminUsersView({
   const [deleteTargetUser, setDeleteTargetUser] =
     useState<AdminUserItem | null>(null)
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false)
+
+  const [grantMode, setGrantMode] = useState<'grant' | 'revoke' | null>(null)
+  const [grantTargetUser, setGrantTargetUser] = useState<AdminUserItem | null>(
+    null,
+  )
+  const [grantConfirmEmail, setGrantConfirmEmail] = useState('')
+  const [grantTargetState, setGrantTargetState] = useState<{
+    effectivePlanId: string
+    hasLiveGrant: boolean
+  } | null>(null)
+  const [grantLookupError, setGrantLookupError] = useState<string | null>(null)
+  const [isSubmittingGrant, setIsSubmittingGrant] = useState(false)
+  const [grantNotice, setGrantNotice] = useState<string | null>(null)
 
   const fetchUsers = async (
     targetPage: number,
@@ -252,6 +270,86 @@ export function AdminUsersView({
       )
     } finally {
       setIsSubmittingDelete(false)
+    }
+  }
+
+  const openGrantDialog = async (
+    user: AdminUserItem,
+    mode: 'grant' | 'revoke',
+  ) => {
+    setGrantMode(mode)
+    setGrantTargetUser(user)
+    setGrantConfirmEmail('')
+    setGrantTargetState(null)
+    setGrantLookupError(null)
+    setActionError(null)
+    setGrantNotice(null)
+    try {
+      const preview = await resolveAdminGrantTargetFn({
+        data: { targetEmail: user.email },
+      })
+      if (preview.userId !== user.id) {
+        setGrantLookupError('Email target tidak cocok dengan pengguna ini.')
+        return
+      }
+      setGrantTargetState({
+        effectivePlanId: preview.effectivePlanId,
+        hasLiveGrant: preview.hasLiveGrant,
+      })
+    } catch (err) {
+      setGrantLookupError(
+        err instanceof Error ? err.message : 'Gagal memverifikasi akun target.',
+      )
+    }
+  }
+
+  const closeGrantDialog = () => {
+    setGrantMode(null)
+    setGrantTargetUser(null)
+    setGrantConfirmEmail('')
+    setGrantTargetState(null)
+    setGrantLookupError(null)
+  }
+
+  const handleGrantConfirm = async () => {
+    if (!grantTargetUser || grantMode === null) return
+    if (
+      grantConfirmEmail.trim().toLowerCase() !==
+      grantTargetUser.email.trim().toLowerCase()
+    ) {
+      setGrantLookupError('Ketik ulang email target persis untuk konfirmasi.')
+      return
+    }
+    setIsSubmittingGrant(true)
+    setGrantLookupError(null)
+    try {
+      if (grantMode === 'grant') {
+        const result = await grantAdminProFn({
+          data: { targetEmail: grantTargetUser.email },
+        })
+        setGrantNotice(
+          result.changed
+            ? `Pro permanen diberikan ke ${result.email}. Kredit tidak diubah.`
+            : `Hibah Pro permanen sudah aktif untuk ${result.email}; tidak ada perubahan.`,
+        )
+      } else {
+        const result = await revokeAdminProFn({
+          data: { targetEmail: grantTargetUser.email },
+        })
+        setGrantNotice(
+          result.revoked
+            ? `Hibah Pro dicabut dari ${result.email}. Paket efektif: ${result.effectivePlanId}.`
+            : `Tidak ada hibah Pro aktif untuk ${result.email}.`,
+        )
+      }
+      closeGrantDialog()
+      await fetchUsers(page, search, roleFilter, statusFilter)
+    } catch (err) {
+      setGrantLookupError(
+        err instanceof Error ? err.message : 'Operasi hibah Pro gagal.',
+      )
+    } finally {
+      setIsSubmittingGrant(false)
     }
   }
 
@@ -384,6 +482,19 @@ export function AdminUsersView({
               )}
               <AdminRowMenuSeparator />
               <AdminRowMenuItem
+                data-testid={`grant-pro-btn-${user.id}`}
+                onSelect={() => void openGrantDialog(user, 'grant')}
+              >
+                Beri Pro permanen
+              </AdminRowMenuItem>
+              <AdminRowMenuItem
+                data-testid={`revoke-pro-btn-${user.id}`}
+                onSelect={() => void openGrantDialog(user, 'revoke')}
+              >
+                Cabut hibah Pro
+              </AdminRowMenuItem>
+              <AdminRowMenuSeparator />
+              <AdminRowMenuItem
                 destructive
                 disabled={isProtected}
                 data-testid={`delete-user-btn-${user.id}`}
@@ -405,6 +516,11 @@ export function AdminUsersView({
       {actionError && (
         <AdminNotice tone="error" role="alert">
           {actionError}
+        </AdminNotice>
+      )}
+      {grantNotice && (
+        <AdminNotice tone="success" testId="admin-grant-notice">
+          {grantNotice}
         </AdminNotice>
       )}
 
@@ -650,6 +766,86 @@ export function AdminUsersView({
                 />
               )}
               <span>Hapus pengguna</span>
+            </AdminButton>
+          </DialogFooter>
+        </AdminDialogContent>
+      </Dialog>
+
+      <Dialog
+        open={grantMode !== null && grantTargetUser !== null}
+        onOpenChange={(open) => {
+          if (!open) closeGrantDialog()
+        }}
+      >
+        <AdminDialogContent
+          data-testid="admin-grant-pro-modal"
+          className="max-w-md"
+        >
+          <DialogHeader>
+            <AdminDialogTitle>
+              {grantMode === 'grant' ? 'Beri Pro permanen' : 'Cabut hibah Pro'}
+            </AdminDialogTitle>
+            <AdminDialogDescription>
+              {grantMode === 'grant'
+                ? 'Memberikan akses Pro permanen sampai dicabut. Kredit, peran, dan paket berbayar tidak diubah.'
+                : 'Mencabut hibah Pro. Paket efektif kembali ke paket berbayar atau Free.'}
+            </AdminDialogDescription>
+          </DialogHeader>
+
+          {grantTargetUser && (
+            <div className="space-y-3 text-[13px]">
+              <UserSummary user={grantTargetUser} />
+              {grantTargetState && (
+                <p className="text-[12px] text-admin-muted">
+                  Paket efektif saat ini: {grantTargetState.effectivePlanId}
+                  {grantTargetState.hasLiveGrant
+                    ? ' · hibah Pro aktif'
+                    : ' · belum ada hibah Pro'}
+                </p>
+              )}
+              {grantLookupError && (
+                <p role="alert" className="text-[12px] text-coral">
+                  {grantLookupError}
+                </p>
+              )}
+              <AdminField
+                label="Konfirmasi email target"
+                htmlFor="grant-confirm-email-input"
+                hint="Ketik ulang email target persis untuk melanjutkan."
+              >
+                <AdminInput
+                  id="grant-confirm-email-input"
+                  data-testid="admin-grant-confirm-email"
+                  value={grantConfirmEmail}
+                  onChange={(e) => setGrantConfirmEmail(e.target.value)}
+                  autoComplete="off"
+                />
+              </AdminField>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <DialogClose asChild>
+              <AdminButton variant="secondary">Batal</AdminButton>
+            </DialogClose>
+            <AdminButton
+              variant={grantMode === 'revoke' ? 'danger' : 'primary'}
+              data-testid="admin-grant-confirm-btn"
+              disabled={isSubmittingGrant || grantTargetState === null}
+              onClick={() => void handleGrantConfirm()}
+            >
+              {isSubmittingGrant && (
+                <HugeiconsIcon
+                  icon={Loading03Icon}
+                  size={14}
+                  className="animate-spin"
+                />
+              )}
+              <span>
+                {grantMode === 'grant'
+                  ? 'Beri Pro permanen'
+                  : 'Cabut hibah Pro'}
+              </span>
             </AdminButton>
           </DialogFooter>
         </AdminDialogContent>

@@ -7,6 +7,7 @@ import { getRequest } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import {
   grantAdminProCore,
+  resolveAdminGrantTargetCore,
   revokeAdminProCore,
 } from '../core/admin-entitlement'
 
@@ -24,6 +25,18 @@ const targetSchema = z
 
 export const grantAdminProSchema = targetSchema
 export const revokeAdminProSchema = targetSchema
+
+export const resolveAdminGrantTargetFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) =>
+    z.object({ targetEmail: z.string().min(1) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const request = getRequest()
+    return resolveAdminGrantTargetCore({
+      request,
+      targetEmail: data.targetEmail,
+    })
+  })
 
 export const grantAdminProFn = createServerFn({ method: 'POST' })
   .validator((data: unknown) => grantAdminProSchema.parse(data))
