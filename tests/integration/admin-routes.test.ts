@@ -30,6 +30,13 @@ vi.mock('../../src/server/functions/admin-users', () => ({
   listUsersFn: vi.fn(),
   banUserFn: vi.fn(),
   unbanUserFn: vi.fn(),
+  deleteUserFn: vi.fn(),
+}))
+
+vi.mock('../../src/server/functions/admin-entitlement', () => ({
+  grantAdminProFn: vi.fn(),
+  revokeAdminProFn: vi.fn(),
+  resolveAdminGrantTargetFn: vi.fn(),
 }))
 
 vi.mock('../../src/server/functions/admin-models', () => ({
