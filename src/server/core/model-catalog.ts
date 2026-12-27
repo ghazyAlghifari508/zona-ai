@@ -35,6 +35,7 @@ import {
   buildLegacyCatalogSeed,
   LEGACY_IDENTITY_ALIASES,
 } from '../../lib/models/legacy-seed'
+import { isModelCoolingDown } from '../../lib/models/provider-health'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/model-catalog.ts is server-only')
@@ -271,9 +272,14 @@ export async function resolveAutoForInference(
   database?: CatalogDatabase,
 ): Promise<ResolvedAutoCandidate | null> {
   const snapshot = await loadCatalogSnapshot(database)
-  const candidates: AutoCandidate[] = snapshot.rows
-    .filter((row) => isCatalogEntryEligible(row))
-    .map((row) => ({
+  const eligibleRows = snapshot.rows.filter((row) =>
+    isCatalogEntryEligible(row),
+  )
+  const healthyRows = eligibleRows.filter(
+    (row) => !isModelCoolingDown(row.routerModelId),
+  )
+  const candidatesFor = (rows: typeof eligibleRows): AutoCandidate[] =>
+    rows.map((row) => ({
       id: row.id,
       routerModelId: row.routerModelId,
       credit: row.creditCostMax,
@@ -283,15 +289,17 @@ export async function resolveAutoForInference(
       vision: row.visionStatus === 'supported' && row.capabilities.vision,
       files: row.capabilities.files,
     }))
-  return selectAutoCandidate({
-    prompt: input.prompt,
-    credits: input.credits ?? Number.POSITIVE_INFINITY,
-    candidates,
-    requireVision: input.requireVision,
-    requireFiles: input.requireFiles,
-    purpose: input.purpose,
-    premiumAccess: input.premiumAccess,
-  })
+  const select = (rows: typeof eligibleRows) =>
+    selectAutoCandidate({
+      prompt: input.prompt,
+      credits: input.credits ?? Number.POSITIVE_INFINITY,
+      candidates: candidatesFor(rows),
+      requireVision: input.requireVision,
+      requireFiles: input.requireFiles,
+      purpose: input.purpose,
+      premiumAccess: input.premiumAccess,
+    })
+  return select(healthyRows) ?? select(eligibleRows)
 }
 
 export async function resolveTitleModel(

@@ -64,6 +64,10 @@ import {
   VISUALIZATION_TOOL_NAME,
   visualizationTool,
 } from '../../lib/generative-ui/visual-tool'
+import {
+  recordModelFailure,
+  recordModelSuccess,
+} from '../../lib/models/provider-health'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { searchProvider } from '../../lib/tavily/client'
@@ -602,7 +606,10 @@ async function sendMessageWithinCapacity(
         const hasFinalAnswer =
           finishReason !== 'error' &&
           (finalText.trim().length > 0 || assembled.hasRenderableParts)
-        if (!hasFinalAnswer) {
+        if (hasFinalAnswer) {
+          recordModelSuccess(routerModelId)
+        } else {
+          recordModelFailure(routerModelId)
           logServerFailure('inference.empty_response', {
             stage: 'generation',
             modelId: input.modelId,
@@ -693,6 +700,7 @@ async function sendMessageWithinCapacity(
         }
       },
       onError: async ({ error }) => {
+        recordModelFailure(routerModelId)
         logServerFailure('inference.single_failed', {
           stage: 'provider',
           modelId: input.modelId,
@@ -1284,6 +1292,11 @@ async function sendCompareWithinCapacity(
                 `[STREAM_METRICS_SERVER] modelId=${modelId} genId=${genId} hasFinalAnswer=${hasFinalAnswer} contentLength=${finalText.length} reasoningLength=${finalReasoning?.length ?? 0} finishReason=${finishReason}`,
               )
 
+              if (hasFinalAnswer) {
+                recordModelSuccess(routerId)
+              } else {
+                recordModelFailure(routerId)
+              }
               try {
                 const u = usage as UsageLike
                 if (hasFinalAnswer) {
@@ -1361,6 +1374,7 @@ async function sendCompareWithinCapacity(
               }
             },
             onError: () => {
+              recordModelFailure(routerId)
               logServerFailure('inference.compare_failed')
               streamState.errorMessage = getZonaError('ERR-001').message
             },
