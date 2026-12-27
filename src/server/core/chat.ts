@@ -229,6 +229,10 @@ function createIdleGenerationTimeoutHandler({
   return async () => {
     if (triggered) return
     triggered = true
+    logServerEvent('inference.idle_timeout', {
+      generationId: genId,
+      modelId,
+    })
     const timeoutReason = new DOMException(
       'Generation timed out',
       'TimeoutError',

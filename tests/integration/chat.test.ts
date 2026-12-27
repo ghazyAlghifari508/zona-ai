@@ -680,15 +680,31 @@ describe('sendMessage integration', () => {
     }
   }, 15000)
 
-  it('times out a stalled native-tools single-AI stream and refunds once', async () => {
+  it('times out a stalled native-tools single-AI stream after first byte and refunds once', async () => {
     const originalTimeout = env.GENERATION_TIMEOUT_MS
+    const infoSpy = vi.spyOn(console, 'info')
     env.GENERATION_TIMEOUT_MS = 150
     try {
-      mockState.streamOverrides.push(() => {
+      mockState.streamOverrides.push((opts) => {
+        const onChunk = opts.onChunk as
+          | ((event: { chunk: { type: string } }) => void)
+          | undefined
+        onChunk?.({ chunk: { type: 'start' } })
+        let yieldedStart = false
         const stalledIterable: AsyncIterable<unknown> = {
           [Symbol.asyncIterator]() {
             return {
-              next: () => Promise.withResolvers<IteratorResult<unknown>>().promise,
+              next: () => {
+                if (yieldedStart) {
+                  return Promise.withResolvers<IteratorResult<unknown>>()
+                    .promise
+                }
+                yieldedStart = true
+                return Promise.resolve({
+                  done: false as const,
+                  value: { type: 'start' },
+                })
+              },
             }
           },
         }
@@ -712,7 +728,7 @@ describe('sendMessage integration', () => {
       const response = await sendMessageCore({
         data: {
           conversationId: conversation.id,
-          modelId: 'cx/gpt-6.2-sol',
+          modelId: 'zro-prod/zro/deepseek-v4.1-flash',
           content: 'stalled native generation',
           skillId: 'none',
         },
@@ -720,7 +736,7 @@ describe('sendMessage integration', () => {
       })
       const body = await response.text()
 
-      expect(body).toContain('"type":"generation-error"')
+      expect(body.match(/"type":"generation-error"/g) ?? []).toHaveLength(1)
       expect(body).toContain('"code":"ERR-004"')
 
       const gens = await db
@@ -730,6 +746,21 @@ describe('sendMessage integration', () => {
       expect(gens).toHaveLength(1)
       expect(gens[0].status).toBe('failed')
       expect(gens[0].error).toMatchObject({ code: 'ERR-004' })
+
+      const idleLogs = infoSpy.mock.calls
+        .map(([entry]) => {
+          try {
+            return JSON.parse(String(entry)) as Record<string, unknown>
+          } catch {
+            return null
+          }
+        })
+        .filter((entry) => entry?.event === 'inference.idle_timeout')
+      expect(idleLogs).toHaveLength(1)
+      expect(idleLogs[0]).toMatchObject({
+        generationId: gens[0].id,
+        modelId: 'zro-prod/zro/deepseek-v4.1-flash',
+      })
 
       const txs = await db
         .select()
@@ -746,6 +777,7 @@ describe('sendMessage integration', () => {
         .where(eq(users.id, mockUserId))
       expect(user.credits).toBe(100)
     } finally {
+      infoSpy.mockRestore()
       env.GENERATION_TIMEOUT_MS = originalTimeout
     }
   }, 15000)

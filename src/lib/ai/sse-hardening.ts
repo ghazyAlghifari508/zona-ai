@@ -8,7 +8,10 @@ const TERMINAL_TYPES: Record<string, true> = {
   abort: true,
 }
 
-export const SSE_HEARTBEAT_INTERVAL_MS = 10_000
+// Must stay well below Bun.serve's default 10s idleTimeout: at 10s the ping
+// races the transport timeout and Bun can cut a stalled streaming response
+// before the application idle deadline emits ERR-004.
+export const SSE_HEARTBEAT_INTERVAL_MS = 3_000
 
 const SSE_OPEN_FRAME = ': open\n\n'
 const SSE_PING_FRAME = ': ping\n\n'

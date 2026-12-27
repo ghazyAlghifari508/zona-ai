@@ -335,6 +335,31 @@ describe('idle deadline hardening', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("emits default heartbeats before Bun's 10s transport idle timeout", async () => {
+    vi.useFakeTimers()
+    const upstream = new ReadableStream<Uint8Array>({ start() {} })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      timeoutEvent,
+      idleTimeoutMs: 60_000,
+      onIdleTimeout: vi.fn(),
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+
+    let firstPing: string | null = null
+    const pendingPing = reader.read().then(({ value }) => {
+      firstPing = value ? decoder.decode(value) : null
+    })
+    await vi.advanceTimersByTimeAsync(9_000)
+    const received = firstPing
+    await reader.cancel()
+    await pendingPing
+    expect(received).toBe(': ping\n\n')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('resets the idle deadline on each chunk so a slow but alive stream completes', async () => {
     vi.useFakeTimers()
     const onIdleTimeout = vi.fn()

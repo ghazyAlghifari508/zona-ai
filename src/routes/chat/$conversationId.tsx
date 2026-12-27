@@ -1351,7 +1351,12 @@ function ChatThread() {
             : m,
         ),
       )
-      await refreshMessages()
+      // A stream that ended without content has already set a local terminal
+      // error. Refreshing here would overwrite it with an empty hydrated card
+      // when the run is still streaming or was cancelled server-side.
+      if (hasFinalText) {
+        await refreshMessages()
+      }
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
