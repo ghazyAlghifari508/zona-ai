@@ -25,6 +25,7 @@ import { getSkillDefinition, SKILL_IDS } from '@/lib/chat/skills'
 import { useDefaultModel } from '@/lib/models/preference'
 import { presentEntitlement } from '@/lib/pricing/entitlement-summary'
 import { isPlanId } from '@/lib/pricing/plans'
+import { DISPLAY_LOCALE, DISPLAY_TIME_ZONE } from '@/lib/utils/constants'
 import { deleteAllConversations } from '@/server/functions/conversations'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getCurrentSession } from '@/server/functions/session'
@@ -87,11 +88,12 @@ function SettingsPage() {
   )
 
   const formattedDate = user?.createdAt
-    ? new Date(user.createdAt).toLocaleDateString('id-ID', {
+    ? new Intl.DateTimeFormat(DISPLAY_LOCALE, {
         day: 'numeric',
         month: 'long',
         year: 'numeric',
-      })
+        timeZone: DISPLAY_TIME_ZONE,
+      }).format(new Date(user.createdAt))
     : null
 
   const handleSignOut = () => {

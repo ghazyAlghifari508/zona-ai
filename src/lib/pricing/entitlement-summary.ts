@@ -1,3 +1,4 @@
+import { DISPLAY_LOCALE, DISPLAY_TIME_ZONE } from '../utils/constants'
 import { getPlanById, type PlanId } from './plans'
 
 /** Serializable entitlement state shared by server loaders and client UI. */
@@ -25,11 +26,11 @@ export interface EntitlementPresentation {
 export function formatTrialExpiry(expiresAt: string | Date): string {
   const date = expiresAt instanceof Date ? expiresAt : new Date(expiresAt)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('id-ID', {
+  return new Intl.DateTimeFormat(DISPLAY_LOCALE, {
     day: 'numeric',
     month: 'long',
-    timeZone: 'Asia/Jakarta',
-  })
+    timeZone: DISPLAY_TIME_ZONE,
+  }).format(date)
 }
 
 /**

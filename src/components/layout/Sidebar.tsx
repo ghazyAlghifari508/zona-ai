@@ -23,7 +23,11 @@ import { authClient } from '../../lib/auth/auth-client'
 import type { ModelCatalogEntry } from '../../lib/models/types'
 import type { EntitlementSummary } from '../../lib/pricing/entitlement-summary'
 import { getPlanById, type PlanId } from '../../lib/pricing/plans'
-import { CONVERSATIONS_PAGE_SIZE } from '../../lib/utils/constants'
+import {
+  CONVERSATIONS_PAGE_SIZE,
+  DISPLAY_LOCALE,
+  DISPLAY_TIME_ZONE,
+} from '../../lib/utils/constants'
 import {
   createConversation,
   deleteConversation,
@@ -534,9 +538,12 @@ export function Sidebar({
                               />
                               <span>
                                 {conversation.updatedAt
-                                  ? new Date(
-                                      conversation.updatedAt,
-                                    ).toLocaleDateString('id-ID')
+                                  ? new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+                                      day: 'numeric',
+                                      month: 'numeric',
+                                      year: 'numeric',
+                                      timeZone: DISPLAY_TIME_ZONE,
+                                    }).format(new Date(conversation.updatedAt))
                                   : ''}
                               </span>
                             </span>

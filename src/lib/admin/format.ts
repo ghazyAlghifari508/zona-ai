@@ -1,9 +1,12 @@
+import { DISPLAY_LOCALE, DISPLAY_TIME_ZONE } from '../utils/constants'
+
 type DateInput = Date | string | null | undefined
 
 const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
+  timeZone: DISPLAY_TIME_ZONE,
 }
 
 const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
@@ -21,17 +24,17 @@ function toValidDate(value: DateInput): Date | null {
 }
 
 export function formatAdminNumber(value: number): string {
-  return new Intl.NumberFormat('id-ID').format(value)
+  return new Intl.NumberFormat(DISPLAY_LOCALE).format(value)
 }
 
 export function formatAdminDate(value: DateInput): string {
   const date = toValidDate(value)
   if (!date) return MISSING_VALUE
-  return new Intl.DateTimeFormat('id-ID', DATE_OPTIONS).format(date)
+  return new Intl.DateTimeFormat(DISPLAY_LOCALE, DATE_OPTIONS).format(date)
 }
 
 export function formatAdminDateTime(value: DateInput): string {
   const date = toValidDate(value)
   if (!date) return MISSING_VALUE
-  return new Intl.DateTimeFormat('id-ID', DATE_TIME_OPTIONS).format(date)
+  return new Intl.DateTimeFormat(DISPLAY_LOCALE, DATE_TIME_OPTIONS).format(date)
 }

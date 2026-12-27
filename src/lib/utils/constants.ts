@@ -1,3 +1,7 @@
+/** Canonical display locale and timezone; every rendered date uses both so SSR and hydration agree. */
+export const DISPLAY_LOCALE = 'id-ID'
+export const DISPLAY_TIME_ZONE = 'Asia/Jakarta'
+
 export const CONVERSATIONS_PAGE_SIZE = 20
 export const CONVERSATIONS_MAX_PAGE_SIZE = 50
 export const ADMIN_MODEL_PAGE_SIZES = [10, 20, 50] as const
