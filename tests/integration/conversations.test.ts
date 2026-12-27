@@ -21,6 +21,7 @@ import {
   messages,
   users,
 } from '../../src/lib/db/schema'
+import { AppError } from '../../src/lib/utils/errors'
 
 const ownerId = 'phase-04-owner'
 const otherId = 'phase-04-other'
@@ -258,18 +259,26 @@ describe('conversation persistence', () => {
       .values({ userId: otherId, title: 'Private' })
       .returning()
 
-    await expect(
-      getConversationCore({
-        data: { id: privateConversation.id },
-        request: requestFor(ownerId),
-      }),
-    ).rejects.toMatchObject({ status: 403 })
-    await expect(
-      updateConversationCore({
-        data: { id: crypto.randomUUID(), title: 'Missing' },
-        request: requestFor(ownerId),
-      }),
-    ).rejects.toMatchObject({ status: 404 })
+    const forbidden = await getConversationCore({
+      data: { id: privateConversation.id },
+      request: requestFor(ownerId),
+    }).catch((error: unknown) => error)
+    expect(forbidden).toBeInstanceOf(AppError)
+    expect(forbidden).toMatchObject({ status: 403 })
+
+    const missing = await getConversationCore({
+      data: { id: crypto.randomUUID() },
+      request: requestFor(ownerId),
+    }).catch((error: unknown) => error)
+    expect(missing).toBeInstanceOf(AppError)
+    expect(missing).toMatchObject({ status: 404 })
+
+    const missingUpdate = await updateConversationCore({
+      data: { id: crypto.randomUUID(), title: 'Missing' },
+      request: requestFor(ownerId),
+    }).catch((error: unknown) => error)
+    expect(missingUpdate).toBeInstanceOf(AppError)
+    expect(missingUpdate).toMatchObject({ status: 404 })
   })
 
   it('deletes a conversation with its messages', async () => {

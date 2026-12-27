@@ -8,6 +8,7 @@ import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db'
 import { attachments, conversations, generationRuns } from '../../lib/db/schema'
 import { deleteObject } from '../../lib/r2/client'
+import { AppError } from '../../lib/utils/errors'
 import type {
   createConversationSchema,
   deleteConversationSchema,
@@ -33,8 +34,20 @@ const cursorSchema = z.object({
   id: z.string().uuid(),
 })
 
+const ERROR_CODES_BY_STATUS: Record<number, string> = {
+  400: 'ERR-001',
+  403: 'ERR-003',
+  404: 'ERR-003',
+  409: 'ERR-003',
+  500: 'ERR-016',
+}
+
 function httpError(status: number, message: string) {
-  return Object.assign(new Error(message), { status })
+  return new AppError(
+    message,
+    status,
+    ERROR_CODES_BY_STATUS[status] ?? 'ERR-016',
+  )
 }
 
 function encodeCursor(cursor: ConversationCursor) {

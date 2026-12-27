@@ -9,6 +9,10 @@ import {
   setResponseStatus,
 } from '@tanstack/react-start/server'
 import { ZodError } from 'zod'
+import {
+  clientErrorForStatus,
+  clientErrorStatus,
+} from './lib/utils/error-status'
 import { AppError, ZonaApiError } from './lib/utils/errors'
 import { logServerFailure } from './lib/utils/server-log'
 
@@ -46,6 +50,11 @@ const handleError = createMiddleware({ type: 'function' }).server(
         }
         if (error.status < 500 || error instanceof ZonaApiError)
           throw publicError(error)
+      }
+      const status = clientErrorStatus(error)
+      if (status !== null) {
+        setResponseStatus(status)
+        throw publicError(clientErrorForStatus(status))
       }
       logServerFailure('http.server_function_failed')
       setResponseStatus(500)

@@ -1737,7 +1737,7 @@ async function retryChatWithinCapacity(
     .select()
     .from(messages)
     .where(eq(messages.id, gen.messageId))
-  if (!msg) throw Object.assign(new Error('Message not found'), { status: 404 })
+  if (!msg) throw new AppError('Message not found', 404, 'ERR-003')
 
   const newGenId = crypto.randomUUID()
   let retryMentionSources: ArtifactMentionSource[] = []

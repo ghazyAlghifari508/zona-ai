@@ -1,6 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createFileRoute,
+  notFound,
   redirect,
   useRouter,
   useRouterState,
@@ -91,6 +92,7 @@ import { validateVisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { getDefaultModelPreference } from '@/lib/models/preference'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
+import { clientErrorStatus } from '@/lib/utils/error-status'
 import {
   getArtifact,
   listConversationArtifacts,
@@ -115,6 +117,30 @@ import { setResponseRatingFn } from '@/server/functions/response-rating'
 import { getCurrentSession } from '@/server/functions/session'
 import type { RouterContext } from '../__root'
 
+type ChatRouteContext = RouterContext & {
+  session?: Awaited<ReturnType<typeof getCurrentSession>>
+}
+
+type ChatRouteLoadedData = {
+  conversation: Awaited<ReturnType<typeof getConversation>>
+  persistedMessages: Awaited<ReturnType<typeof getMessages>>
+  credit: Awaited<ReturnType<typeof getCreditBalanceFn>>
+  session: Awaited<ReturnType<typeof getCurrentSession>>
+}
+
+async function loadChatRouteData(
+  conversationId: string,
+  context: ChatRouteContext,
+): Promise<ChatRouteLoadedData> {
+  const [conversation, persistedMessages, credit, session] = await Promise.all([
+    getConversation({ data: { id: conversationId } }),
+    getMessages({ data: { conversationId } }),
+    getCreditBalanceFn(),
+    context?.session ? Promise.resolve(context.session) : getCurrentSession(),
+  ])
+  return { conversation, persistedMessages, credit, session }
+}
+
 export const Route = createFileRoute('/chat/$conversationId')({
   staleTime: 30_000,
   shouldReload: true,
@@ -135,15 +161,22 @@ export const Route = createFileRoute('/chat/$conversationId')({
       session?: Awaited<ReturnType<typeof getCurrentSession>>
     }
   }) => {
-    const [conversation, persistedMessages, credit, session] =
-      await Promise.all([
-        getConversation({ data: { id: params.conversationId } }),
-        getMessages({ data: { conversationId: params.conversationId } }),
-        getCreditBalanceFn(),
-        context?.session
-          ? Promise.resolve(context.session)
-          : getCurrentSession(),
-      ])
+    let loaded: ChatRouteLoadedData
+    try {
+      loaded = await loadChatRouteData(params.conversationId, context)
+    } catch (error) {
+      const status = clientErrorStatus(error)
+      if (status === 404) throw notFound()
+      if (status === 403) {
+        throw redirect({
+          to: '/error',
+          search: { code: '403' },
+          statusCode: 403,
+        })
+      }
+      throw error
+    }
+    const { conversation, persistedMessages, credit, session } = loaded
     const messageQueryKey = conversationMessagesQueryKey(
       params.conversationId,
       session.user.id,

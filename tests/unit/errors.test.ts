@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clientErrorForStatus,
+  clientErrorStatus,
+} from '../../src/lib/utils/error-status'
+import {
+  AppError,
   getZonaError,
   throwZonaError,
   ZONA_ERROR_CODES,
@@ -56,5 +61,34 @@ describe('errors', () => {
 
   it('unknown code throws', () => {
     expect(() => getZonaError('ERR-999')).toThrow(/Unknown/)
+  })
+
+  it('maps plain errors with a 4xx status to that status and leaves 5xx to the 500 path', () => {
+    expect(
+      clientErrorStatus(Object.assign(new Error('Not Found'), { status: 404 })),
+    ).toBe(404)
+    expect(
+      clientErrorStatus(Object.assign(new Error('Forbidden'), { status: 403 })),
+    ).toBe(403)
+    expect(clientErrorStatus(new AppError('Bad', 400, 'ERR-001'))).toBe(400)
+    expect(
+      clientErrorStatus(Object.assign(new Error('Boom'), { status: 500 })),
+    ).toBeNull()
+    expect(clientErrorStatus(new Error('Unexpected'))).toBeNull()
+    expect(clientErrorStatus({ status: '404' })).toBeNull()
+    expect(clientErrorStatus(null)).toBeNull()
+  })
+
+  it('builds generic client-facing errors without leaking internals', () => {
+    const notFound = clientErrorForStatus(404)
+    expect(notFound).toBeInstanceOf(AppError)
+    expect(notFound.status).toBe(404)
+    expect(notFound.message).toBe('Not Found')
+    const forbidden = clientErrorForStatus(403)
+    expect(forbidden.status).toBe(403)
+    expect(forbidden.message).toBe('Forbidden')
+    const other = clientErrorForStatus(422)
+    expect(other.status).toBe(422)
+    expect(other.message).not.toContain('Error')
   })
 })
