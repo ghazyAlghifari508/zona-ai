@@ -458,7 +458,6 @@ export function AdminUsersView({
             <AdminRowMenu
               label={`Aksi untuk ${displayName}`}
               testId={`user-actions-${user.id}`}
-              disabled={isProtected && !user.banned}
               title={
                 isProtected
                   ? 'Akun sendiri dan akun admin dilindungi dari pemblokiran dan penghapusan.'
@@ -474,6 +473,12 @@ export function AdminUsersView({
                 </AdminRowMenuItem>
               ) : (
                 <AdminRowMenuItem
+                  disabled={isProtected}
+                  title={
+                    isProtected
+                      ? 'Akun sendiri dan akun admin dilindungi dari pemblokiran.'
+                      : undefined
+                  }
                   data-testid={`ban-user-btn-${user.id}`}
                   onSelect={() => setBanTargetUser(user)}
                 >
@@ -497,6 +502,11 @@ export function AdminUsersView({
               <AdminRowMenuItem
                 destructive
                 disabled={isProtected}
+                title={
+                  isProtected
+                    ? 'Akun sendiri dan akun admin dilindungi dari penghapusan.'
+                    : undefined
+                }
                 data-testid={`delete-user-btn-${user.id}`}
                 onSelect={() => setDeleteTargetUser(user)}
               >

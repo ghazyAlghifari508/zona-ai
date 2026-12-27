@@ -15,6 +15,9 @@ const listUsers = vi.fn()
 const banUser = vi.fn()
 const unbanUser = vi.fn()
 const deleteUser = vi.fn()
+const resolveGrantTarget = vi.fn()
+const grantAdminPro = vi.fn()
+const revokeAdminPro = vi.fn()
 
 vi.mock('../../src/server/functions/admin-users', () => ({
   listUsersFn: (...args: unknown[]) => listUsers(...args),
@@ -28,9 +31,10 @@ vi.mock('../../src/server/functions/admin-auth', () => ({
 }))
 
 vi.mock('../../src/server/functions/admin-entitlement', () => ({
-  grantAdminProFn: vi.fn(),
-  revokeAdminProFn: vi.fn(),
-  resolveAdminGrantTargetFn: vi.fn(),
+  grantAdminProFn: (...args: unknown[]) => grantAdminPro(...args),
+  revokeAdminProFn: (...args: unknown[]) => revokeAdminPro(...args),
+  resolveAdminGrantTargetFn: (...args: unknown[]) =>
+    resolveGrantTarget(...args),
 }))
 
 vi.mock('../../src/routes/admin', () => ({
@@ -87,6 +91,9 @@ beforeEach(() => {
   banUser.mockReset()
   unbanUser.mockReset()
   deleteUser.mockReset()
+  resolveGrantTarget.mockReset()
+  grantAdminPro.mockReset()
+  revokeAdminPro.mockReset()
   banUser.mockResolvedValue({ success: true })
   deleteUser.mockResolvedValue({ success: true })
 })
@@ -175,14 +182,28 @@ describe('AdminUsersView', () => {
     )
   })
 
-  it('locks the row actions of the signed-in admin', () => {
+  it('keeps the signed-in admin row menu reachable while locking destructive items', () => {
     renderUsers([adminUser])
 
-    const trigger = screen.getByRole('button', {
+    const trigger = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Aksi untuk Admin Uji',
-    }) as HTMLButtonElement
+    })
+    expect(trigger.disabled).toBe(false)
+    expect(trigger.getAttribute('title')).toContain('dilindungi')
 
-    expect(trigger.disabled).toBe(true)
+    openRowMenu('Admin Uji')
+    const banItem = screen.getByTestId('ban-user-btn-admin-1')
+    expect(banItem.getAttribute('aria-disabled')).toBe('true')
+    const deleteItem = screen.getByTestId('delete-user-btn-admin-1')
+    expect(deleteItem.getAttribute('aria-disabled')).toBe('true')
+
+    const grantItem = screen.getByTestId('grant-pro-btn-admin-1')
+    expect(grantItem.getAttribute('aria-disabled')).not.toBe('true')
+    expect(
+      screen
+        .getByTestId('revoke-pro-btn-admin-1')
+        .getAttribute('aria-disabled'),
+    ).not.toBe('true')
   })
 
   it('protects another administrator independent of their email', () => {
@@ -193,8 +214,42 @@ describe('AdminUsersView', () => {
     const trigger = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Aksi untuk Admin Uji',
     })
+    expect(trigger.disabled).toBe(false)
 
-    expect(trigger.disabled).toBe(true)
+    openRowMenu('Admin Uji')
+    expect(
+      screen.getByTestId('ban-user-btn-admin-2').getAttribute('aria-disabled'),
+    ).toBe('true')
+    expect(
+      screen
+        .getByTestId('delete-user-btn-admin-2')
+        .getAttribute('aria-disabled'),
+    ).toBe('true')
+    expect(
+      screen.getByTestId('grant-pro-btn-admin-2').getAttribute('aria-disabled'),
+    ).not.toBe('true')
+  })
+
+  it('lets the admin open the audited Pro grant dialog for their own row', async () => {
+    resolveGrantTarget.mockResolvedValue({
+      userId: 'admin-1',
+      email: 'admin@zona.test',
+      hasLiveGrant: false,
+      storedPlanId: 'free',
+      effectivePlanId: 'free',
+      trialActive: false,
+    })
+    renderUsers([adminUser])
+
+    openRowMenu('Admin Uji')
+    fireEvent.click(screen.getByTestId('grant-pro-btn-admin-1'))
+
+    await waitFor(() =>
+      expect(resolveGrantTarget).toHaveBeenCalledWith({
+        data: { targetEmail: 'admin@zona.test' },
+      }),
+    )
+    expect(await screen.findByTestId('admin-grant-pro-modal')).toBeTruthy()
   })
 
   it('permits unblocking a protected admin while keeping deletion disabled', async () => {

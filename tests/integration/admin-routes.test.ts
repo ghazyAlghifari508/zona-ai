@@ -550,7 +550,19 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
       const selfActions = screen.getByRole('button', {
         name: 'Aksi untuk Current Admin',
       }) as HTMLButtonElement
-      expect(selfActions.disabled).toBe(true)
+      expect(selfActions.disabled).toBe(false)
+
+      fireEvent.pointerDown(selfActions, { button: 0, ctrlKey: false })
+      fireEvent.click(selfActions)
+      const selfBanItem = screen.getByTestId('ban-user-btn-admin-self')
+      expect(selfBanItem.getAttribute('aria-disabled')).toBe('true')
+      const selfDeleteItem = screen.getByTestId('delete-user-btn-admin-self')
+      expect(selfDeleteItem.getAttribute('aria-disabled')).toBe('true')
+      const selfGrantItem = screen.getByTestId('grant-pro-btn-admin-self')
+      expect(selfGrantItem.getAttribute('aria-disabled')).not.toBe('true')
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: 'Escape',
+      })
 
       const targetActions = screen.getByRole('button', {
         name: 'Aksi untuk Regular Target',
