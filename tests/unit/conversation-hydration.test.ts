@@ -547,4 +547,29 @@ describe('conversation reload hydration', () => {
     expect(hydrated[0].artifactMentions?.[1].title).toBe('Checklist')
     expect(hydrated[0].artifactMentions?.[1].mode).toBe('revise')
   })
+
+  it('treats a completed run with empty content as failed so no empty bubble renders', () => {
+    const hydrated = hydrateMessages([
+      {
+        id: '30000000-0000-4000-8000-000000000001',
+        role: 'assistant',
+        content: '',
+        generationRuns: [
+          {
+            id: '30000000-0000-4000-8000-000000000002',
+            messageId: '30000000-0000-4000-8000-000000000001',
+            modelId: 'tokenharbor/mimo-v2.6-flash:free',
+            routerModelId: 'tokenharbor/mimo-v2.6-flash:free',
+            status: 'completed',
+            content: '',
+            reasoningContent: null,
+          },
+        ],
+      },
+    ])
+
+    expect(hydrated[0]?.content).toBe('')
+    expect(hydrated[0]?.errorMessage).toBeTruthy()
+    expect(hydrated[0]?.errorCode).toBe('ERR-001')
+  })
 })
