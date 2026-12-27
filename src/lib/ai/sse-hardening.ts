@@ -113,11 +113,17 @@ export function hardenSseBody({
   terminalEvent,
   isTerminal = isTerminalFrame,
   heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
+  idleTimeoutMs = 0,
+  timeoutEvent = terminalEvent,
+  onIdleTimeout,
 }: {
   upstream: ReadableStream<Uint8Array>
   terminalEvent: unknown
   isTerminal?: TerminalPredicate
   heartbeatMs?: number
+  idleTimeoutMs?: number
+  timeoutEvent?: unknown
+  onIdleTimeout?: () => void | Promise<void>
 }): ReadableStream<Uint8Array> {
   const reader = upstream.getReader()
   const decoder = new TextDecoder()
@@ -128,6 +134,22 @@ export function hardenSseBody({
   let trailingNewlines = 2
   let pendingPing = false
   let stopKeepalive: (() => void) | null = null
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const { promise: idleDeadline, resolve: onIdleDeadline } =
+    Promise.withResolvers<'idle'>()
+  const armIdle = () => {
+    if (!(idleTimeoutMs > 0)) return
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined
+      onIdleDeadline('idle')
+    }, idleTimeoutMs)
+    idleTimer.unref?.()
+  }
+  const disarmIdle = () => {
+    clearTimeout(idleTimer)
+    idleTimer = undefined
+  }
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -183,10 +205,28 @@ export function hardenSseBody({
         }
       }
 
+      let idleTimedOut = false
       try {
+        armIdle()
         while (true) {
-          const { done, value } = await reader.read()
+          const result =
+            idleTimeoutMs > 0
+              ? await Promise.race([reader.read(), idleDeadline])
+              : await reader.read()
+          if (result === 'idle') {
+            idleTimedOut = true
+            disarmIdle()
+            if (!closed) {
+              try {
+                await onIdleTimeout?.()
+              } catch {}
+              if (!sawTerminal && !closed) send(timeoutEvent, true)
+            }
+            break
+          }
+          const { done, value } = result
           if (done) break
+          armIdle()
           trackTerminal(value)
           if (!closed) {
             write(value)
@@ -200,10 +240,15 @@ export function hardenSseBody({
           }
           if (closed) break
         }
-        if (!sawTerminal && !closed) send(terminalEvent, true)
+        if (!idleTimedOut && !sawTerminal && !closed) {
+          send(terminalEvent, true)
+        }
       } catch {
-        if (!sawTerminal && !closed) send(terminalEvent, true)
+        if (!idleTimedOut && !sawTerminal && !closed) {
+          send(terminalEvent, true)
+        }
       } finally {
+        disarmIdle()
         stopKeepalive?.()
         stopKeepalive = null
         if (!closed) {
@@ -212,18 +257,31 @@ export function hardenSseBody({
             controller.close()
           } catch {}
         }
-        try {
-          await reader.cancel()
-        } catch {}
+        if (idleTimedOut) {
+          // The provider may ignore cancellation; never hold the body open on it.
+          void reader.cancel().catch(() => {})
+        } else {
+          try {
+            await reader.cancel()
+          } catch {}
+        }
       }
     },
     cancel(reason) {
       closed = true
+      disarmIdle()
       stopKeepalive?.()
       stopKeepalive = null
       return reader.cancel(reason).catch(() => {})
     },
   })
+}
+
+export type StreamHardeningOptions = {
+  heartbeatMs?: number
+  idleTimeoutMs?: number
+  timeoutEvent?: unknown
+  onIdleTimeout?: () => void | Promise<void>
 }
 
 /**
@@ -233,14 +291,18 @@ export function hardenSseBody({
 export function hardenResponseBody(
   response: Response,
   terminalEvent: unknown,
-  options: { heartbeatMs?: number } = {},
+  options: StreamHardeningOptions = {},
 ): ReadableStream<Uint8Array> | null {
   const body = response.body
   if (!body) return null
   const contentType = response.headers.get('content-type') ?? ''
   return contentType.includes('text/event-stream')
     ? hardenSseBody({ upstream: body, terminalEvent, ...options })
-    : hardenTextBody(body)
+    : hardenTextBody(body, {
+        idleTimeoutMs: options.idleTimeoutMs,
+        timeoutEvent: options.timeoutEvent,
+        onIdleTimeout: options.onIdleTimeout,
+      })
 }
 
 /**
@@ -251,7 +313,7 @@ export function hardenResponseBody(
 export function hardenStreamingResponse(
   response: Response,
   terminalEvent: unknown,
-  options: { heartbeatMs?: number } = {},
+  options: StreamHardeningOptions = {},
 ): Response {
   const contentType = response.headers.get('content-type') ?? ''
   const isEventStream = contentType.includes('text/event-stream')
@@ -271,34 +333,87 @@ export function hardenStreamingResponse(
  */
 export function hardenTextBody(
   upstream: ReadableStream<Uint8Array>,
+  options: {
+    idleTimeoutMs?: number
+    timeoutEvent?: unknown
+    onIdleTimeout?: () => void | Promise<void>
+  } = {},
 ): ReadableStream<Uint8Array> {
+  const { idleTimeoutMs = 0, timeoutEvent, onIdleTimeout } = options
   const reader = upstream.getReader()
   let closed = false
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
+  const { promise: idleDeadline, resolve: onIdleDeadline } =
+    Promise.withResolvers<'idle'>()
+  const armIdle = () => {
+    if (!(idleTimeoutMs > 0)) return
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined
+      onIdleDeadline('idle')
+    }, idleTimeoutMs)
+    idleTimer.unref?.()
+  }
+  const disarmIdle = () => {
+    clearTimeout(idleTimer)
+    idleTimer = undefined
+  }
   return new ReadableStream<Uint8Array>({
     async start(controller) {
+      let idleTimedOut = false
       try {
+        armIdle()
         while (true) {
-          const { done, value } = await reader.read()
+          const result =
+            idleTimeoutMs > 0
+              ? await Promise.race([reader.read(), idleDeadline])
+              : await reader.read()
+          if (result === 'idle') {
+            idleTimedOut = true
+            disarmIdle()
+            if (!closed) {
+              try {
+                await onIdleTimeout?.()
+              } catch {}
+              if (!closed && timeoutEvent !== undefined) {
+                controller.enqueue(
+                  sseEncoder.encode(
+                    `data: ${JSON.stringify(timeoutEvent)}\n\n`,
+                  ),
+                )
+              }
+            }
+            break
+          }
+          const { done, value } = result
           if (done) break
           if (closed) break
+          armIdle()
           controller.enqueue(value)
         }
       } catch {
         // Swallow: the response stays open and completes normally.
       } finally {
+        disarmIdle()
         if (!closed) {
           closed = true
           try {
             controller.close()
           } catch {}
         }
-        try {
-          await reader.cancel()
-        } catch {}
+        if (idleTimedOut) {
+          // The provider may ignore cancellation; never hold the body open on it.
+          void reader.cancel().catch(() => {})
+        } else {
+          try {
+            await reader.cancel()
+          } catch {}
+        }
       }
     },
     cancel(reason) {
       closed = true
+      disarmIdle()
       return reader.cancel(reason).catch(() => {})
     },
   })

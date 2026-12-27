@@ -4,6 +4,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../src/lib/db/index'
+import { env } from '../../src/lib/env.server'
 import {
   comparisonRuns,
   conversations,
@@ -798,4 +799,218 @@ describe.sequential('sendCompareMessage integration', () => {
       .where(eq(comparisonRuns.id, run.id))
     expect(row.status).toBe('running')
   }, 40000)
+
+  it('bounds a hanging result.content settle with the same deadline', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 150
+    try {
+      streamOverrides.next.push(() => {
+        const never = Promise.withResolvers<never>().promise
+        const fullStream = new ReadableStream({
+          start(controller) {
+            controller.close()
+          },
+        })
+        return {
+          content: never,
+          finishReason: never,
+          fullStream,
+        }
+      })
+
+      const { sendCompareMessageCore } = await import(
+        '../../src/server/core/chat'
+      )
+      const request = new Request('http://localhost:3000')
+      const response = (await sendCompareMessageCore({
+        data: {
+          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+          content: 'hanging settle column',
+          skillId: 'none',
+        },
+        request,
+      })) as unknown as Response
+      const body = await response.text()
+
+      await vi.waitFor(
+        async () => {
+          const rows = await db
+            .select()
+            .from(generationRuns)
+            .innerJoin(
+              conversations,
+              eq(generationRuns.conversationId, conversations.id),
+            )
+            .where(eq(conversations.userId, compareUserId))
+          expect(rows).toHaveLength(2)
+          expect(
+            rows.every((row) => row.generation_runs.status !== 'streaming'),
+          ).toBe(true)
+        },
+        { timeout: 5000 },
+      )
+
+      expect(body).toContain('"type":"generation-error"')
+      expect(body).toContain('"code":"ERR-004"')
+      const rows = await db
+        .select()
+        .from(generationRuns)
+        .innerJoin(
+          conversations,
+          eq(generationRuns.conversationId, conversations.id),
+        )
+        .where(eq(conversations.userId, compareUserId))
+      const stalled = rows.find(
+        (row) => row.generation_runs.modelId === 'gcli/grok-4.7',
+      )?.generation_runs
+      const sibling = rows.find(
+        (row) => row.generation_runs.modelId === 'cx/gpt-6.2-sol',
+      )?.generation_runs
+      expect(stalled?.status).toBe('failed')
+      expect(stalled?.error).toMatchObject({ code: 'ERR-004' })
+      expect(sibling?.status).toBe('completed')
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, compareUserId))
+      expect(txs.filter((tx) => tx.type === 'refund')).toHaveLength(1)
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, compareUserId))
+      expect(user.credits).toBe(100 - 21 + 6)
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
+
+  it('settles a stalled column at the deadline even when the provider ignores abort', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 150
+    let stalledSignal: AbortSignal | undefined
+    try {
+      streamOverrides.next.push((opts) => {
+        stalledSignal = opts.abortSignal as AbortSignal
+        const fullStream = new ReadableStream({
+          start() {},
+          cancel() {
+            return Promise.withResolvers<void>().promise
+          },
+        })
+        const never = Promise.withResolvers<never>().promise
+        return {
+          content: never,
+          finishReason: never,
+          fullStream,
+        }
+      })
+
+      const { sendCompareMessageCore } = await import(
+        '../../src/server/core/chat'
+      )
+      const request = new Request('http://localhost:3000')
+      const response = (await sendCompareMessageCore({
+        data: {
+          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+          content: 'stalled compare column',
+          skillId: 'none',
+        },
+        request,
+      })) as unknown as Response
+      expect(response).toBeInstanceOf(Response)
+      const body = await response.text()
+
+      await vi.waitFor(
+        async () => {
+          const rows = await db
+            .select()
+            .from(generationRuns)
+            .innerJoin(
+              conversations,
+              eq(generationRuns.conversationId, conversations.id),
+            )
+            .where(eq(conversations.userId, compareUserId))
+          expect(rows).toHaveLength(2)
+          expect(
+            rows.every((row) => row.generation_runs.status !== 'streaming'),
+          ).toBe(true)
+        },
+        { timeout: 5000 },
+      )
+
+      expect(stalledSignal?.aborted).toBe(true)
+      const events = body
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith('data:'))
+        .map(
+          (line) =>
+            JSON.parse(line.slice(5).trim()) as {
+              type?: string
+              modelId?: string
+              code?: string
+            },
+        )
+      const stalledErrors = events.filter(
+        (event) =>
+          event.type === 'generation-error' &&
+          event.modelId === 'gcli/grok-4.7',
+      )
+      expect(stalledErrors).toHaveLength(1)
+      expect(stalledErrors[0]).toMatchObject({ code: 'ERR-004' })
+      expect(
+        events.some(
+          (event) =>
+            event.type === 'generation-finish' &&
+            event.modelId === 'cx/gpt-6.2-sol',
+        ),
+      ).toBe(true)
+      expect(
+        events.some(
+          (event) =>
+            event.type === 'generation-error' &&
+            event.modelId === 'cx/gpt-6.2-sol',
+        ),
+      ).toBe(false)
+
+      const rows = await db
+        .select()
+        .from(generationRuns)
+        .innerJoin(
+          conversations,
+          eq(generationRuns.conversationId, conversations.id),
+        )
+        .where(eq(conversations.userId, compareUserId))
+      const stalled = rows.find(
+        (row) => row.generation_runs.modelId === 'gcli/grok-4.7',
+      )?.generation_runs
+      const sibling = rows.find(
+        (row) => row.generation_runs.modelId === 'cx/gpt-6.2-sol',
+      )?.generation_runs
+      expect(stalled?.status).toBe('failed')
+      expect(stalled?.error).toMatchObject({ code: 'ERR-004' })
+      expect(sibling?.status).toBe('completed')
+
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, compareUserId))
+      const stalledTxs = txs.filter(
+        (tx) => tx.generationRunId === stalled?.id,
+      )
+      const charges = stalledTxs.filter((tx) => tx.type === 'usage')
+      const refunds = stalledTxs.filter((tx) => tx.type === 'refund')
+      expect(charges).toHaveLength(1)
+      expect(refunds).toHaveLength(1)
+      expect(refunds[0].amount).toBe(-(charges[0].amount ?? 0))
+      expect(txs.filter((tx) => tx.type === 'refund')).toHaveLength(1)
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, compareUserId))
+      expect(user.credits).toBe(100 - 21 + (refunds[0].amount ?? 0))
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
 })

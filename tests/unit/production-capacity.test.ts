@@ -36,6 +36,40 @@ describe('production resource limits', () => {
     expect(cancel).toHaveBeenCalledTimes(2)
   })
 
+  it('disables the hard body deadline when timeoutMs is 0 and still releases on completion', async () => {
+    vi.useFakeTimers()
+    try {
+      const request = new AbortController()
+      const release = vi.fn()
+      let streamController!: ReadableStreamDefaultController<Uint8Array>
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          streamController = controller
+        },
+      })
+      const response = await runCapacityStream(
+        release,
+        request.signal,
+        0,
+        async () => new Response(stream),
+      )
+      const reader = response.body?.getReader()
+      expect(reader).toBeDefined()
+      if (!reader) return
+      const pending = reader.read()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(release).not.toHaveBeenCalled()
+      streamController.enqueue(new TextEncoder().encode('alive'))
+      streamController.close()
+      const first = await pending
+      expect(new TextDecoder().decode(first.value)).toBe('alive')
+      expect((await reader.read()).done).toBe(true)
+      expect(release).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('releases capacity when the generation stream ends even if the body is never read', async () => {
     const capacity = new Capacity(2)
     for (let attempt = 0; attempt < 4; attempt++) {

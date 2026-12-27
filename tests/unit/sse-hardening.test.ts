@@ -263,6 +263,145 @@ describe('hardenSseBody', () => {
   })
 })
 
+describe('idle deadline hardening', () => {
+  const terminal = {
+    type: 'generation-error',
+    error: 'Model gagal merespons.',
+    code: 'ERR-001',
+  }
+  const timeoutEvent = {
+    type: 'generation-error',
+    error: 'Model tidak merespons dalam batas waktu. Coba lagi.',
+    code: 'ERR-004',
+  }
+
+  it('emits the timeout event and closes even when the upstream ignores read cancel', async () => {
+    vi.useFakeTimers()
+    const onIdleTimeout = vi.fn()
+    const upstream = new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() {
+        return Promise.withResolvers<void>().promise
+      },
+    })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      timeoutEvent,
+      idleTimeoutMs: 1_000,
+      heartbeatMs: 0,
+      onIdleTimeout,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+    const pending = reader.read()
+    await vi.advanceTimersByTimeAsync(1_000)
+    const timedOut = await pending
+    expect(decoder.decode(timedOut.value)).toBe(
+      `data: ${JSON.stringify(timeoutEvent)}\n\n`,
+    )
+    expect(onIdleTimeout).toHaveBeenCalledTimes(1)
+    expect((await reader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keeps heartbeats from masking a stalled upstream', async () => {
+    vi.useFakeTimers()
+    const onIdleTimeout = vi.fn()
+    const upstream = new ReadableStream<Uint8Array>({ start() {} })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      timeoutEvent,
+      idleTimeoutMs: 250,
+      heartbeatMs: 100,
+      onIdleTimeout,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+    const ping = reader.read()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(decoder.decode((await ping).value)).toBe(': ping\n\n')
+    const nextPing = reader.read()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(decoder.decode((await nextPing).value)).toBe(': ping\n\n')
+    const timeout = reader.read()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(decoder.decode((await timeout).value)).toBe(
+      `data: ${JSON.stringify(timeoutEvent)}\n\n`,
+    )
+    expect(onIdleTimeout).toHaveBeenCalledTimes(1)
+    expect((await reader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('resets the idle deadline on each chunk so a slow but alive stream completes', async () => {
+    vi.useFakeTimers()
+    const onIdleTimeout = vi.fn()
+    let upstreamController!: ReadableStreamDefaultController<Uint8Array>
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        upstreamController = controller
+      },
+    })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      timeoutEvent,
+      idleTimeoutMs: 1_000,
+      heartbeatMs: 0,
+      onIdleTimeout,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+
+    for (let i = 1; i <= 3; i += 1) {
+      // Total active time (1800ms) exceeds the 1000ms idle deadline, but each
+      // gap between chunks stays below it.
+      await vi.advanceTimersByTimeAsync(600)
+      const pending = reader.read()
+      upstreamController.enqueue(encoder.encode(`data: {"n":${i}}\n\n`))
+      const chunk = await pending
+      expect(decoder.decode(chunk.value)).toContain(`"n":${i}`)
+    }
+
+    const tail = reader.read()
+    upstreamController.close()
+    expect(decoder.decode((await tail).value)).toBe(
+      `data: ${JSON.stringify(terminal)}\n\n`,
+    )
+    expect((await reader.read()).done).toBe(true)
+    expect(onIdleTimeout).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('closes a stalled plain text body at the idle deadline and emits the timeout event', async () => {
+    vi.useFakeTimers()
+    const onIdleTimeout = vi.fn()
+    const upstream = new ReadableStream<Uint8Array>({
+      start() {},
+      cancel() {
+        return Promise.withResolvers<void>().promise
+      },
+    })
+    const reader = hardenTextBody(upstream, {
+      idleTimeoutMs: 500,
+      timeoutEvent,
+      onIdleTimeout,
+    }).getReader()
+
+    const pending = reader.read()
+    await vi.advanceTimersByTimeAsync(500)
+    const timedOut = await pending
+    expect(decoder.decode(timedOut.value)).toBe(
+      `data: ${JSON.stringify(timeoutEvent)}\n\n`,
+    )
+    expect((await reader.read()).done).toBe(true)
+    expect(onIdleTimeout).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('hardenTextBody', () => {
   it('closes normally when the upstream fails mid-stream', async () => {
     const upstream = failingUpstream(['hello '], 1)

@@ -5,6 +5,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../src/lib/db/index'
+import { env } from '../../src/lib/env.server'
 import {
   conversations,
   creditTransactions,
@@ -16,7 +17,10 @@ import {
   users,
 } from '../../src/lib/db/schema'
 
-const mockState = vi.hoisted(() => ({ titleFailure: false }))
+const mockState = vi.hoisted(() => ({
+  titleFailure: false,
+  streamOverrides: [] as Array<(opts: Record<string, unknown>) => unknown>,
+}))
 
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
@@ -28,6 +32,10 @@ vi.mock('ai', async () => {
         | undefined
       const onChunk = opts.onChunk as (() => void) | undefined
       const isTitleCall = String(opts.system ?? '').includes('title')
+      if (!isTitleCall && mockState.streamOverrides.length > 0) {
+        const override = mockState.streamOverrides.shift()
+        if (override) return override(opts)
+      }
       const fakeText = isTitleCall
         ? 'Judul AI Otomatis'
         : 'Hello mocked response'
@@ -118,6 +126,7 @@ describe('generation_runs schema', () => {
 
 describe('sendMessage integration', () => {
   beforeEach(async () => {
+    mockState.streamOverrides.length = 0
     await db
       .delete(creditTransactions)
       .where(eq(creditTransactions.userId, mockUserId))
@@ -459,6 +468,394 @@ describe('sendMessage integration', () => {
       )
     })
   })
+
+  it('settles a stalled single-AI stream at the idle deadline with ERR-004 and one refund', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 150
+    let capturedSignal: AbortSignal | undefined
+    try {
+      mockState.streamOverrides.push((opts) => {
+        capturedSignal = opts.abortSignal as AbortSignal
+        const stalled = new ReadableStream<Uint8Array>({
+          start() {},
+          cancel() {
+            return Promise.withResolvers<void>().promise
+          },
+        })
+        return {
+          text: Promise.resolve(''),
+          toUIMessageStreamResponse: (init?: {
+            headers?: Record<string, string>
+          }) =>
+            new Response(stalled, {
+              headers: {
+                ...(init?.headers ?? {}),
+                'Content-Type': 'text/event-stream',
+              },
+            }),
+        }
+      })
+      const [conversation] = await db
+        .insert(conversations)
+        .values({
+          id: crypto.randomUUID(),
+          userId: mockUserId,
+          title: 'Stall deadline test',
+        } as never)
+        .returning()
+      const { sendMessageCore } = await import('../../src/server/core/chat')
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const response = await sendMessageCore({
+        data: {
+          conversationId: conversation.id,
+          modelId: 'tokenharbor/mimo-v2.6-flash:free',
+          content: 'stalled single generation',
+          skillId: 'none',
+        },
+        request,
+      })
+      expect(response).toBeInstanceOf(Response)
+      const body = await response.text()
+
+      expect(body).toContain('"type":"generation-error"')
+      expect(body).toContain('"code":"ERR-004"')
+      expect(capturedSignal?.aborted).toBe(true)
+
+      const gens = await db
+        .select()
+        .from(generationRuns)
+        .where(eq(generationRuns.conversationId, conversation.id))
+      expect(gens).toHaveLength(1)
+      expect(gens[0].status).toBe('failed')
+      expect(gens[0].error).toMatchObject({ code: 'ERR-004' })
+
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, mockUserId))
+      const usage = txs.filter((tx) => tx.type === 'usage')
+      const refunds = txs.filter((tx) => tx.type === 'refund')
+      expect(usage).toHaveLength(1)
+      expect(usage[0].amount).toBeLessThan(0)
+      expect(refunds).toHaveLength(1)
+      expect(refunds[0].amount).toBe(-(usage[0].amount ?? 0))
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      expect(user.credits).toBe(100)
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
+
+  it('keeps a slow but alive single-AI stream alive past the idle timeout', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 350
+    let capturedSignal: AbortSignal | undefined
+    try {
+      const pieces = [
+        'Halo ',
+        'dunia ',
+        'dari ',
+        'stream ',
+        'yang ',
+        'lambat',
+      ]
+      const fullText = pieces.join('')
+      mockState.streamOverrides.push((opts) => {
+        capturedSignal = opts.abortSignal as AbortSignal
+        const onChunk = opts.onChunk as
+          | ((event: { chunk: { type: string; text: string } }) => void)
+          | undefined
+        const onFinish = opts.onFinish as
+          | ((result: unknown) => Promise<void>)
+          | undefined
+        const encoder = new TextEncoder()
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            for (const piece of pieces) {
+              // Real timer is intentional: this DB-backed integration test
+              // exercises the real idle deadline resetting on live chunks.
+              const { promise: gap, resolve: releaseGap } =
+                Promise.withResolvers<void>()
+              setTimeout(releaseGap, 100)
+              await gap
+              if (capturedSignal?.aborted) {
+                controller.error(new Error('aborted'))
+                return
+              }
+              onChunk?.({ chunk: { type: 'text-delta', text: piece } })
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ type: 'text-delta', id: '0', delta: piece })}\n\n`,
+                ),
+              )
+            }
+            await onFinish?.({
+              text: fullText,
+              usage: { inputTokens: 5, outputTokens: 10, totalTokens: 15 },
+              finishReason: 'stop',
+              reasoningText: undefined,
+            })
+            controller.enqueue(encoder.encode('data: {"type":"finish"}\n\n'))
+            controller.close()
+          },
+        })
+        return {
+          text: Promise.resolve(fullText),
+          stream,
+          toUIMessageStreamResponse: (init?: {
+            headers?: Record<string, string>
+          }) =>
+            new Response(stream, {
+              headers: {
+                ...(init?.headers ?? {}),
+                'Content-Type': 'text/event-stream',
+              },
+            }),
+        }
+      })
+      const [conversation] = await db
+        .insert(conversations)
+        .values({
+          id: crypto.randomUUID(),
+          userId: mockUserId,
+          title: 'Slow alive test',
+        } as never)
+        .returning()
+      const { sendMessageCore } = await import('../../src/server/core/chat')
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const response = await sendMessageCore({
+        data: {
+          conversationId: conversation.id,
+          modelId: 'tokenharbor/mimo-v2.6-flash:free',
+          content: 'slow but alive generation',
+          skillId: 'none',
+        },
+        request,
+      })
+      const body = await response.text()
+
+      for (const piece of pieces) {
+        expect(body).toContain(piece)
+      }
+      expect(body).not.toContain('"type":"generation-error"')
+      expect(body).not.toContain('"code":"ERR-004"')
+      expect(capturedSignal?.aborted).toBe(false)
+
+      const gens = await db
+        .select()
+        .from(generationRuns)
+        .where(eq(generationRuns.conversationId, conversation.id))
+      expect(gens).toHaveLength(1)
+      expect(gens[0].status).toBe('completed')
+      const assistantMessages = await db
+        .select()
+        .from(messages)
+        .where(eq(messages.conversationId, conversation.id))
+      expect(
+        assistantMessages.find((message) => message.role === 'assistant')
+          ?.content,
+      ).toBe(fullText)
+
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, mockUserId))
+      const usage = txs.filter((tx) => tx.type === 'usage')
+      expect(usage).toHaveLength(1)
+      expect(txs.filter((tx) => tx.type === 'refund')).toHaveLength(0)
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      expect(user.credits).toBe(100 + (usage[0].amount ?? 0))
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
+
+  it('times out a stalled native-tools single-AI stream and refunds once', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 150
+    try {
+      mockState.streamOverrides.push(() => {
+        const stalledIterable: AsyncIterable<unknown> = {
+          [Symbol.asyncIterator]() {
+            return {
+              next: () => Promise.withResolvers<IteratorResult<unknown>>().promise,
+            }
+          },
+        }
+        return {
+          text: Promise.resolve(''),
+          fullStream: stalledIterable,
+        }
+      })
+      const [conversation] = await db
+        .insert(conversations)
+        .values({
+          id: crypto.randomUUID(),
+          userId: mockUserId,
+          title: 'Native stall deadline test',
+        } as never)
+        .returning()
+      const { sendMessageCore } = await import('../../src/server/core/chat')
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const response = await sendMessageCore({
+        data: {
+          conversationId: conversation.id,
+          modelId: 'cx/gpt-6.2-sol',
+          content: 'stalled native generation',
+          skillId: 'none',
+        },
+        request,
+      })
+      const body = await response.text()
+
+      expect(body).toContain('"type":"generation-error"')
+      expect(body).toContain('"code":"ERR-004"')
+
+      const gens = await db
+        .select()
+        .from(generationRuns)
+        .where(eq(generationRuns.conversationId, conversation.id))
+      expect(gens).toHaveLength(1)
+      expect(gens[0].status).toBe('failed')
+      expect(gens[0].error).toMatchObject({ code: 'ERR-004' })
+
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, mockUserId))
+      const usage = txs.filter((tx) => tx.type === 'usage')
+      const refunds = txs.filter((tx) => tx.type === 'refund')
+      expect(usage).toHaveLength(1)
+      expect(refunds).toHaveLength(1)
+      expect(refunds[0].amount).toBe(-(usage[0].amount ?? 0))
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      expect(user.credits).toBe(100)
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
+
+  it('times out a stalled single-AI retry at the idle deadline and refunds once', async () => {
+    const originalTimeout = env.GENERATION_TIMEOUT_MS
+    env.GENERATION_TIMEOUT_MS = 150
+    try {
+      mockState.streamOverrides.push(() => {
+        const stalled = new ReadableStream<Uint8Array>({
+          start() {},
+          cancel() {
+            return Promise.withResolvers<void>().promise
+          },
+        })
+        return {
+          text: Promise.resolve(''),
+          toUIMessageStreamResponse: (init?: {
+            headers?: Record<string, string>
+          }) =>
+            new Response(stalled, {
+              headers: {
+                ...(init?.headers ?? {}),
+                'Content-Type': 'text/event-stream',
+              },
+            }),
+        }
+      })
+      const [conversation] = await db
+        .insert(conversations)
+        .values({
+          id: crypto.randomUUID(),
+          userId: mockUserId,
+          title: 'Retry stall deadline test',
+        } as never)
+        .returning()
+      const [userMessage] = await db
+        .insert(messages)
+        .values({
+          conversationId: conversation.id,
+          role: 'user',
+          content: 'retry stalled generation',
+        })
+        .returning()
+      const [assistantMessage] = await db
+        .insert(messages)
+        .values({
+          conversationId: conversation.id,
+          role: 'assistant',
+          content: '',
+        })
+        .returning()
+      const failedGenId = crypto.randomUUID()
+      await db.insert(generationRuns).values({
+        id: failedGenId,
+        messageId: assistantMessage.id,
+        requestMessageId: userMessage.id,
+        conversationId: conversation.id,
+        modelId: 'tokenharbor/mimo-v2.6-flash:free',
+        routerModelId: 'tokenharbor/mimo-v2.6-flash:free',
+        skillId: 'none',
+        status: 'failed',
+        error: { message: 'Model gagal merespons.', code: 'ERR-001' },
+        startedAt: new Date(),
+        completedAt: new Date(),
+      })
+      const { retryGenerationCore } = await import(
+        '../../src/server/core/chat'
+      )
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const response = await retryGenerationCore({
+        generationId: failedGenId,
+        request,
+      })
+      const body = await response.text()
+
+      expect(body).toContain('"type":"generation-error"')
+      expect(body).toContain('"code":"ERR-004"')
+      const gens = await db
+        .select()
+        .from(generationRuns)
+        .where(eq(generationRuns.conversationId, conversation.id))
+      expect(gens).toHaveLength(2)
+      const retried = gens.find((gen) => gen.id !== failedGenId)
+      expect(retried?.status).toBe('failed')
+      expect(retried?.error).toMatchObject({ code: 'ERR-004' })
+      const txs = await db
+        .select()
+        .from(creditTransactions)
+        .where(eq(creditTransactions.userId, mockUserId))
+      const usage = txs.filter(
+        (tx) => tx.type === 'usage' && tx.generationRunId === retried?.id,
+      )
+      const refunds = txs.filter(
+        (tx) => tx.type === 'refund' && tx.generationRunId === retried?.id,
+      )
+      expect(usage).toHaveLength(1)
+      expect(refunds).toHaveLength(1)
+      expect(refunds[0].amount).toBe(-(usage[0].amount ?? 0))
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      expect(user.credits).toBe(100)
+    } finally {
+      env.GENERATION_TIMEOUT_MS = originalTimeout
+    }
+  }, 15000)
 
   it('getModels returns available models', async () => {
     const { getModelsCore } = await import('../../src/server/core/models')

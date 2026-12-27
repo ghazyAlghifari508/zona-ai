@@ -10,6 +10,7 @@ import type { z } from 'zod'
 import { nineRouter } from '../../lib/ai/9router'
 import {
   type CompareTerminalEvent,
+  GENERATION_TIMEOUT_MESSAGE,
   planCompareFailure,
   planCompareTerminal,
 } from '../../lib/ai/compare-terminal'
@@ -114,6 +115,12 @@ const generativeUiTools = {
   [VISUALIZATION_TOOL_NAME]: visualizationTool,
 }
 
+const GENERATION_TIMEOUT_EVENT = {
+  type: 'generation-error',
+  error: GENERATION_TIMEOUT_MESSAGE,
+  code: 'ERR-004',
+} as const
+
 export async function autoTitleConversation(
   convId: string,
   prompt: string,
@@ -201,6 +208,46 @@ async function failChatGeneration({
   }
 }
 
+function createIdleGenerationTimeoutHandler({
+  genId,
+  userId,
+  modelId,
+  amount,
+  assistantMessageId,
+  abortController,
+  getPartialText,
+}: {
+  genId: string
+  userId: string
+  modelId: string
+  amount: number
+  assistantMessageId: string
+  abortController: AbortController
+  getPartialText: () => string
+}): () => Promise<void> {
+  let triggered = false
+  return async () => {
+    if (triggered) return
+    triggered = true
+    const timeoutReason = new DOMException(
+      'Generation timed out',
+      'TimeoutError',
+    )
+    // Settle ERR-004 first so a late onError/onFinish from the aborted provider
+    // cannot win the terminal transition with ERR-001.
+    await failChatGeneration({
+      genId,
+      userId,
+      modelId,
+      amount,
+      signal: AbortSignal.abort(timeoutReason),
+      partialText: getPartialText(),
+      assistantMessageId,
+    })
+    abortController.abort(timeoutReason)
+  }
+}
+
 async function waitForOneCompareGenerationTerminal(
   genId: string,
   timeoutMs = env.GENERATION_TIMEOUT_MS + 10_000,
@@ -277,8 +324,12 @@ export async function sendMessageCore({
       'ERR-003',
     )
   }
-  return withInferenceCapacity(request, 1, (signal) =>
-    sendMessageWithinCapacity(data, userId, signal),
+  // The single-AI stream enforces its own idle deadline, reset on each chunk.
+  return withInferenceCapacity(
+    request,
+    1,
+    (signal) => sendMessageWithinCapacity(data, userId, signal),
+    { timeoutMs: 0 },
   )
 }
 
@@ -556,6 +607,20 @@ async function sendMessageWithinCapacity(
 
   const abortController = new AbortController()
   controllers.set(genId, abortController)
+  const generationSignal = AbortSignal.any([signal, abortController.signal])
+  const idleDeadlineOptions = {
+    idleTimeoutMs: env.GENERATION_TIMEOUT_MS,
+    timeoutEvent: GENERATION_TIMEOUT_EVENT,
+    onIdleTimeout: createIdleGenerationTimeoutHandler({
+      genId,
+      userId,
+      modelId: input.modelId,
+      amount: cost,
+      assistantMessageId: assistantMsg.id,
+      abortController,
+      getPartialText: () => partialText,
+    }),
+  }
 
   if (fileParts.length) {
     for (let i = aiMessages.length - 1; i >= 0; i--) {
@@ -582,14 +647,14 @@ async function sendMessageWithinCapacity(
       tools: useNativeTools ? generativeUiTools : undefined,
       stopWhen: useNativeTools ? isStepCount(4) : undefined,
       maxRetries: useNativeTools ? 0 : undefined,
-      abortSignal: AbortSignal.any([signal, abortController.signal]),
+      abortSignal: generationSignal,
       onAbort: () =>
         failChatGeneration({
           genId,
           userId,
           modelId: input.modelId,
           amount: cost,
-          signal,
+          signal: generationSignal,
           partialText,
           assistantMessageId: assistantMsg.id,
         }),
@@ -678,7 +743,7 @@ async function sendMessageWithinCapacity(
               })
             }
           } else {
-            await db
+            const failedRows = await db
               .update(generationRuns)
               .set({
                 content: '',
@@ -698,12 +763,15 @@ async function sendMessageWithinCapacity(
                   eq(generationRuns.status, 'streaming'),
                 ),
               )
-            await refundCredits({
-              userId,
-              generationRunId: genId,
-              modelId: input.modelId,
-              amount: cost,
-            })
+              .returning({ id: generationRuns.id })
+            if (failedRows.length > 0) {
+              await refundCredits({
+                userId,
+                generationRunId: genId,
+                modelId: input.modelId,
+                amount: cost,
+              })
+            }
           }
         } catch {
           logServerFailure('inference.settlement_failed')
@@ -752,12 +820,15 @@ async function sendMessageWithinCapacity(
       })
       return new Response(
         hardenSseBody({
-          upstream: createGenerativeUiSseStream(result.fullStream),
+          upstream: createGenerativeUiSseStream(result.fullStream, {
+            heartbeatMs: 0,
+          }),
           terminalEvent: {
             type: 'generation-error',
             error: 'Model gagal merespons.',
             code: 'ERR-001',
           },
+          ...idleDeadlineOptions,
         }),
         {
           headers: streamingResponseHeaders(
@@ -814,10 +885,14 @@ async function sendMessageWithinCapacity(
       generationId: genId,
       modelId: input.modelId,
     })
-    return hardenStreamingResponse(response, {
-      type: 'error',
-      errorText: 'Model gagal merespons.',
-    })
+    return hardenStreamingResponse(
+      response,
+      {
+        type: 'error',
+        errorText: 'Model gagal merespons.',
+      },
+      idleDeadlineOptions,
+    )
   } catch {
     logServerFailure('inference.single_failed', {
       stage: 'response_contract',
@@ -864,8 +939,12 @@ export async function sendCompareMessageCore({
       'ERR-003',
     )
   }
-  return withInferenceCapacity(request, data.modelIds.length, (signal) =>
-    sendCompareWithinCapacity(data, userId, signal),
+  // Each compare column enforces its own deterministic generation deadline.
+  return withInferenceCapacity(
+    request,
+    data.modelIds.length,
+    (signal) => sendCompareWithinCapacity(data, userId, signal),
+    { timeoutMs: 0 },
   )
 }
 
@@ -1262,20 +1341,42 @@ async function sendCompareWithinCapacity(
         const sendTerminal = (event: CompareTerminalEvent) => {
           if (terminalSent) return
           terminalSent = true
-          controller.enqueue({
-            generationId: genId,
-            modelId,
-            ...event,
-          } as StreamEvent)
+          try {
+            controller.enqueue({
+              generationId: genId,
+              modelId,
+              ...event,
+            } as StreamEvent)
+          } catch {}
         }
         // A provider that stalls must never hold this column open forever.
+        // The deadline promise settles the read/wait races even when the
+        // provider ignores the abort signal.
+        const DEADLINE = Symbol('compare-generation-deadline')
+        const { promise: deadline, resolve: onDeadline } =
+          Promise.withResolvers<typeof DEADLINE>()
         const watchdog = setTimeout(() => {
           timedOut = true
+          onDeadline(DEADLINE)
           abortController.abort(
             new DOMException('Compare generation timed out', 'TimeoutError'),
           )
         }, env.GENERATION_TIMEOUT_MS)
         watchdog.unref?.()
+        const readBeforeDeadline = async <T>(
+          reader: ReadableStreamDefaultReader<T>,
+        ) => {
+          const next = await Promise.race([reader.read(), deadline])
+          if (next === DEADLINE) {
+            // Best-effort cleanup; never await a provider that ignores cancel.
+            void reader.cancel().catch(() => {})
+            throw new DOMException(
+              'Compare generation timed out',
+              'TimeoutError',
+            )
+          }
+          return next
+        }
 
         try {
           generationSignal.throwIfAborted()
@@ -1345,7 +1446,7 @@ async function sendCompareWithinCapacity(
               try {
                 const u = usage as UsageLike
                 if (hasFinalAnswer) {
-                  await db
+                  const completedRows = await db
                     .update(generationRuns)
                     .set({
                       content: finalText,
@@ -1367,6 +1468,8 @@ async function sendCompareWithinCapacity(
                         eq(generationRuns.status, 'streaming'),
                       ),
                     )
+                    .returning({ id: generationRuns.id })
+                  if (completedRows.length === 0) return
                   await db
                     .update(messages)
                     .set({ content: finalText })
@@ -1384,7 +1487,7 @@ async function sendCompareWithinCapacity(
                   }
                 } else {
                   // Guard: no final answer text, or the provider ended the stream with an error
-                  await db
+                  const failedRows = await db
                     .update(generationRuns)
                     .set({
                       content: '',
@@ -1405,12 +1508,15 @@ async function sendCompareWithinCapacity(
                         eq(generationRuns.status, 'streaming'),
                       ),
                     )
-                  await refundCredits({
-                    userId,
-                    generationRunId: genId,
-                    modelId,
-                    amount: costs[i],
-                  })
+                    .returning({ id: generationRuns.id })
+                  if (failedRows.length > 0) {
+                    await refundCredits({
+                      userId,
+                      generationRunId: genId,
+                      modelId,
+                      amount: costs[i],
+                    })
+                  }
                 }
               } catch {
                 logServerFailure('inference.settlement_failed')
@@ -1438,7 +1544,7 @@ async function sendCompareWithinCapacity(
             const effReader = anyResult.fullStream.getReader()
             try {
               while (true) {
-                const { done, value } = await effReader.read()
+                const { done, value } = await readBeforeDeadline(effReader)
                 if (done) break
                 if (value && typeof value === 'object') {
                   const v = value as Record<string, unknown>
@@ -1570,7 +1676,7 @@ async function sendCompareWithinCapacity(
               const effReader = effectiveStream.getReader()
               try {
                 while (true) {
-                  const { done, value } = await effReader.read()
+                  const { done, value } = await readBeforeDeadline(effReader)
                   if (done) break
                   let deltaText: string | null = null
                   if (typeof value === 'string') deltaText = value
@@ -1602,13 +1708,6 @@ async function sendCompareWithinCapacity(
             }
           }
 
-          const { promise: settleTimeout, resolve: onSettleTimeout } =
-            Promise.withResolvers<null>()
-          const settleTimer = setTimeout(
-            () => onSettleTimeout(null),
-            env.GENERATION_TIMEOUT_MS,
-          )
-          settleTimer.unref?.()
           const sdkFinish = await Promise.race([
             Promise.all([result.content, result.finishReason]).then(
               ([content, reason]) => {
@@ -1625,9 +1724,8 @@ async function sendCompareWithinCapacity(
               },
               () => null,
             ),
-            settleTimeout,
+            deadline.then(() => null),
           ])
-          clearTimeout(settleTimer)
           generationSignal.throwIfAborted()
           const settlement = settleGeneration(sdkFinish)
 
@@ -1668,7 +1766,9 @@ async function sendCompareWithinCapacity(
               errorMessage: streamState.errorMessage,
             }),
           )
-          controller.close()
+          try {
+            controller.close()
+          } catch {}
           controllers.delete(genId)
         } catch {
           if (!timedOut) {
@@ -1689,7 +1789,9 @@ async function sendCompareWithinCapacity(
               errorMessage: streamState.errorMessage,
             }),
           )
-          controller.close()
+          try {
+            controller.close()
+          } catch {}
           controllers.delete(genId)
         } finally {
           clearTimeout(watchdog)
@@ -1841,8 +1943,12 @@ export async function retryGenerationCore({
   if (isArtifactSkill(gen.skillId ?? 'none')) {
     return retryArtifactGenerationCore({ generationId, request })
   }
-  return withInferenceCapacity(request, 1, (signal) =>
-    retryChatWithinCapacity(gen, session.user.id, signal),
+  // The retry stream enforces its own idle deadline, reset on each chunk.
+  return withInferenceCapacity(
+    request,
+    1,
+    (signal) => retryChatWithinCapacity(gen, session.user.id, signal),
+    { timeoutMs: 0 },
   )
 }
 
@@ -1935,9 +2041,23 @@ async function retryChatWithinCapacity(
   }
   const abortController = new AbortController()
   controllers.set(newGenId, abortController)
+  const generationSignal = AbortSignal.any([signal, abortController.signal])
   const startTime = Date.now()
   let firstTokenAt: number | null = null
   let partialText = ''
+  const idleDeadlineOptions = {
+    idleTimeoutMs: env.GENERATION_TIMEOUT_MS,
+    timeoutEvent: GENERATION_TIMEOUT_EVENT,
+    onIdleTimeout: createIdleGenerationTimeoutHandler({
+      genId: newGenId,
+      userId,
+      modelId: gen.modelId,
+      amount: cost,
+      assistantMessageId: newMsg.id,
+      abortController,
+      getPartialText: () => partialText,
+    }),
+  }
   const generativeUiStrategy = await resolveGenerativeUiStrategy({
     modelId: gen.modelId,
     skillId: gen.skillId,
@@ -1953,14 +2073,14 @@ async function retryChatWithinCapacity(
     tools: useNativeTools ? generativeUiTools : undefined,
     stopWhen: useNativeTools ? isStepCount(4) : undefined,
     maxRetries: useNativeTools ? 0 : undefined,
-    abortSignal: AbortSignal.any([signal, abortController.signal]),
+    abortSignal: generationSignal,
     onAbort: () =>
       failChatGeneration({
         genId: newGenId,
         userId,
         modelId: gen.modelId,
         amount: cost,
-        signal: AbortSignal.any([signal, abortController.signal]),
+        signal: generationSignal,
         partialText,
         assistantMessageId: newMsg.id,
       }),
@@ -2025,7 +2145,7 @@ async function retryChatWithinCapacity(
           })
         }
       } else {
-        await db
+        const failedRows = await db
           .update(generationRuns)
           .set({
             content: '',
@@ -2045,14 +2165,17 @@ async function retryChatWithinCapacity(
               eq(generationRuns.status, 'streaming'),
             ),
           )
-        try {
-          await refundCredits({
-            userId,
-            generationRunId: newGenId,
-            modelId: gen.modelId,
-            amount: cost,
-          })
-        } catch {}
+          .returning({ id: generationRuns.id })
+        if (failedRows.length > 0) {
+          try {
+            await refundCredits({
+              userId,
+              generationRunId: newGenId,
+              modelId: gen.modelId,
+              amount: cost,
+            })
+          } catch {}
+        }
       }
       controllers.delete(newGenId)
     },
@@ -2063,7 +2186,7 @@ async function retryChatWithinCapacity(
         userId,
         modelId: gen.modelId,
         amount: cost,
-        signal,
+        signal: generationSignal,
       })
     },
   })
@@ -2074,12 +2197,15 @@ async function retryChatWithinCapacity(
     })
     return new Response(
       hardenSseBody({
-        upstream: createGenerativeUiSseStream(result.fullStream),
+        upstream: createGenerativeUiSseStream(result.fullStream, {
+          heartbeatMs: 0,
+        }),
         terminalEvent: {
           type: 'generation-error',
           error: 'Model gagal merespons.',
           code: 'ERR-001',
         },
+        ...idleDeadlineOptions,
       }),
       {
         headers: streamingResponseHeaders(
@@ -2123,10 +2249,14 @@ async function retryChatWithinCapacity(
     generationId: newGenId,
     modelId: gen.modelId,
   })
-  return hardenStreamingResponse(response, {
-    type: 'error',
-    errorText: 'Model gagal merespons.',
-  })
+  return hardenStreamingResponse(
+    response,
+    {
+      type: 'error',
+      errorText: 'Model gagal merespons.',
+    },
+    idleDeadlineOptions,
+  )
 }
 
 export async function stopGenerationCore({

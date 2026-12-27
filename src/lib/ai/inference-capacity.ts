@@ -15,13 +15,14 @@ export function withInferenceCapacity(
   request: Request,
   weight: number,
   run: (signal: AbortSignal) => Promise<Response>,
+  options: { timeoutMs?: number } = {},
 ): Promise<Response> {
   const release = acquireInferenceCapacity(weight)
   if (!release) throw capacityError()
   return runCapacityStream(
     release,
     request.signal,
-    env.GENERATION_TIMEOUT_MS,
+    options.timeoutMs ?? env.GENERATION_TIMEOUT_MS,
     run,
   )
 }

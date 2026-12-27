@@ -46,12 +46,19 @@ export async function runCapacityStream(
     client.signal,
     deadline.signal,
   ])
-  const timeout = setTimeout(
-    () =>
-      deadline.abort(new DOMException('Generation timed out', 'TimeoutError')),
-    timeoutMs,
-  )
-  timeout.unref?.()
+  // A non-positive timeout disables the hard body deadline; streams that own
+  // their own idle/deadline enforcement still close and release capacity.
+  const timeout =
+    timeoutMs > 0
+      ? setTimeout(
+          () =>
+            deadline.abort(
+              new DOMException('Generation timed out', 'TimeoutError'),
+            ),
+          timeoutMs,
+        )
+      : undefined
+  timeout?.unref?.()
   let finished = false
   function finish() {
     if (finished) return

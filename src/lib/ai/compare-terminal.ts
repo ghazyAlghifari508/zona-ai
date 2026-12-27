@@ -15,7 +15,8 @@ export type CompareTerminalInput = {
 }
 
 const EMPTY_MESSAGE = 'Model tidak menghasilkan jawaban akhir. Coba lagi.'
-const TIMEOUT_MESSAGE = 'Model tidak merespons dalam batas waktu. Coba lagi.'
+export const GENERATION_TIMEOUT_MESSAGE =
+  'Model tidak merespons dalam batas waktu. Coba lagi.'
 
 function normalizeFinishReason(
   value: string,
@@ -34,7 +35,9 @@ function normalizeFinishReason(
 export function planCompareFailure(
   input: Omit<CompareTerminalInput, 'settlement'>,
 ): { message: string; code: string } {
-  if (input.timedOut) return { message: TIMEOUT_MESSAGE, code: 'ERR-004' }
+  if (input.timedOut) {
+    return { message: GENERATION_TIMEOUT_MESSAGE, code: 'ERR-004' }
+  }
   return { message: input.errorMessage ?? EMPTY_MESSAGE, code: 'ERR-001' }
 }
 
@@ -48,7 +51,11 @@ export function planCompareTerminal(
     }
   }
   if (input.timedOut) {
-    return { type: 'generation-error', error: TIMEOUT_MESSAGE, code: 'ERR-004' }
+    return {
+      type: 'generation-error',
+      error: GENERATION_TIMEOUT_MESSAGE,
+      code: 'ERR-004',
+    }
   }
   return {
     type: 'generation-error',
