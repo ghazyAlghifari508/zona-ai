@@ -183,17 +183,36 @@ export function Composer({
   const [uploading, setUploading] = useState(false)
   const [enableWebSearch, setEnableWebSearch] = useState(false)
 
+  const appliedHeightRef = useRef(0)
+
   const resizeTextarea = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
-    el.style.height = '0px'
-    const scrollHeight = el.scrollHeight
-    const newHeight = Math.max(
+    const applied = appliedHeightRef.current
+    let scrollHeight = el.scrollHeight
+    let collapsed = false
+    // scrollHeight never reports less than the current box height, so a shrink
+    // can only be measured after collapsing. Growth needs no extra reflow.
+    if (
+      applied > MIN_TEXTAREA_HEIGHT &&
+      (applied >= MAX_TEXTAREA_HEIGHT || scrollHeight <= applied)
+    ) {
+      el.style.height = '0px'
+      scrollHeight = el.scrollHeight
+      collapsed = true
+    }
+    const nextHeight = Math.max(
       MIN_TEXTAREA_HEIGHT,
       Math.min(scrollHeight, MAX_TEXTAREA_HEIGHT),
     )
-    el.style.height = `${newHeight}px`
-    el.style.overflowY = scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
+    if (collapsed || nextHeight !== applied) {
+      appliedHeightRef.current = nextHeight
+      el.style.height = `${nextHeight}px`
+    }
+    const nextOverflow = scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
+    if (el.style.overflowY !== nextOverflow) {
+      el.style.overflowY = nextOverflow
+    }
   }, [])
 
   const prevInitialContentRef = useRef(initialContent)
@@ -215,12 +234,6 @@ export function Composer({
   useLayoutEffect(() => {
     void content
     resizeTextarea()
-  }, [content, resizeTextarea])
-
-  useEffect(() => {
-    void content
-    const timer = setTimeout(resizeTextarea, 20)
-    return () => clearTimeout(timer)
   }, [content, resizeTextarea])
 
   useEffect(() => {
@@ -648,23 +661,20 @@ export function Composer({
     const caret = e.target.selectionStart ?? val.length
     const query = findActiveMentionQuery(val, caret)
     if (query && availableArtifacts.length > 0) {
-      setActiveQueryRange(query)
-      setMentionPickerActive(true)
-      setPickerSelectedIndex(0)
+      setActiveQueryRange((current) =>
+        current &&
+        current.start === query.start &&
+        current.end === query.end &&
+        current.query === query.query
+          ? current
+          : query,
+      )
+      setMentionPickerActive((current) => (current ? current : true))
+      setPickerSelectedIndex((current) => (current === 0 ? current : 0))
     } else {
-      setActiveQueryRange(null)
-      setMentionPickerActive(false)
+      setActiveQueryRange((current) => (current === null ? current : null))
+      setMentionPickerActive((current) => (current ? false : current))
     }
-
-    const el = e.target
-    el.style.height = '0px'
-    const scrollHeight = el.scrollHeight
-    const newHeight = Math.max(
-      MIN_TEXTAREA_HEIGHT,
-      Math.min(scrollHeight, MAX_TEXTAREA_HEIGHT),
-    )
-    el.style.height = `${newHeight}px`
-    el.style.overflowY = scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
   }
 
   const handleDragEnter = (e: React.DragEvent) => {
