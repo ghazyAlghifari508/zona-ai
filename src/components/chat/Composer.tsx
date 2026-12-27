@@ -117,12 +117,18 @@ export function Composer({
   mentionsValue,
   onMentionsChange,
 }: Props) {
-  const [internalContent, setInternalContent] = useState(initialContent)
+  const [internalContent, setInternalContent] = useState(() => initialContent)
   const isControlled = value !== undefined
   const content = isControlled ? value : internalContent
+  // Last value emitted through updateContent. If a parent round-trips it back
+  // through initialContent/value, that is an echo, not an external edit.
+  const lastEmittedRef = useRef<string | null>(null)
+  // Last externally supplied initialContent this composer actually adopted.
+  const appliedInitialContentRef = useRef(initialContent)
 
   const updateContent = useCallback(
     (val: string) => {
+      lastEmittedRef.current = val
       if (!isControlled) {
         setInternalContent(val)
       }
@@ -217,19 +223,23 @@ export function Composer({
 
   const prevInitialContentRef = useRef(initialContent)
   useEffect(() => {
-    if (prevInitialContentRef.current !== initialContent) {
-      const prev = prevInitialContentRef.current
-      prevInitialContentRef.current = initialContent
-      if (!isControlled) {
-        setInternalContent((current) => {
-          if (!current || current === prev) {
-            return initialContent
-          }
-          return current
-        })
-      }
+    if (prevInitialContentRef.current === initialContent) return
+    prevInitialContentRef.current = initialContent
+    if (isControlled) return
+    // Parent echoed the value this composer just emitted: the composer owns
+    // the text while typing, so re-adopting it would bounce every keystroke.
+    if (initialContent === lastEmittedRef.current) return
+    // Adopt genuine external changes (restored guest draft, starter reset)
+    // only while the user has not diverged from the applied content.
+    if (
+      !internalContent ||
+      internalContent === appliedInitialContentRef.current
+    ) {
+      appliedInitialContentRef.current = initialContent
+      lastEmittedRef.current = null
+      setInternalContent(initialContent)
     }
-  }, [initialContent, isControlled])
+  }, [initialContent, isControlled, internalContent])
 
   useLayoutEffect(() => {
     void content

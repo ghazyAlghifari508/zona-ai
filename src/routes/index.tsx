@@ -6,7 +6,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Composer } from '@/components/chat/Composer'
 import { GlobalNav } from '@/components/layout/GlobalNav'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
@@ -142,12 +142,34 @@ function ChatHome() {
   const [compareEnabled, setCompareEnabled] = useState(false)
   const [compareModelIds, setCompareModelIds] = useState<string[]>([])
   const [credits] = useState(serverCredits)
+  // Keeps a draft saved for the OAuth round-trip from being wiped when the
+  // composer clears after a guest send.
+  const authDraftSavedRef = useRef(false)
 
-  useEffect(() => setDraft(takeGuestDraft()), [])
+  useEffect(() => {
+    const restored = takeGuestDraft()
+    if (!restored) return
+    setDraft(restored)
+    // Keep the restored draft available across reloads until edited or cleared.
+    saveGuestDraft(restored)
+  }, [])
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value)
+    if (!value) {
+      if (!authDraftSavedRef.current) saveGuestDraft('')
+      return
+    }
+    authDraftSavedRef.current = false
+    saveGuestDraft(value)
+  }
 
   const signIn = async (content?: string) => {
     const draftToSave = content ?? draft
-    if (draftToSave) saveGuestDraft(draftToSave)
+    if (draftToSave) {
+      authDraftSavedRef.current = true
+      saveGuestDraft(draftToSave)
+    }
     setSigningIn(true)
     setAuthError(null)
     try {
@@ -252,6 +274,8 @@ function ChatHome() {
       signingIn={signingIn}
       onSignIn={() => void signIn()}
       onNewChat={() => {
+        authDraftSavedRef.current = false
+        saveGuestDraft('')
         setDraft('')
         setAuthError(null)
         setSelectedModel(getDefaultModelPreference())
@@ -292,6 +316,8 @@ function ChatHome() {
                     type="button"
                     data-testid={`starter-${starter.id}`}
                     onClick={() => {
+                      authDraftSavedRef.current = false
+                      saveGuestDraft(starter.prompt)
                       setDraft(starter.prompt)
                       setComposerKey((current) => current + 1)
                     }}
@@ -325,7 +351,7 @@ function ChatHome() {
                   guest={authStatus === 'unauthenticated'}
                   onSignIn={() => void signIn(draft)}
                   initialContent={draft}
-                  onDraftChange={setDraft}
+                  onDraftChange={handleDraftChange}
                   isStreaming={submitting}
                   autoFocusInput
                   credits={credits}

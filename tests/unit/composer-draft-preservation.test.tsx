@@ -272,6 +272,130 @@ describe('Composer draft preservation', () => {
     expect(resetTextarea.value).toBe('')
   })
 
+  it('landing round-trip: per-keystroke echo never re-adopts or multiplies onDraftChange calls', () => {
+    const onDraftChange = vi.fn()
+    function LandingRoundTripHarness() {
+      const [draft, setDraft] = useState('')
+      return (
+        <div>
+          <div data-testid="parent-draft">{draft}</div>
+          <Composer
+            credits={100}
+            initialContent={draft}
+            onDraftChange={(next) => {
+              onDraftChange(next)
+              setDraft(next)
+            }}
+            onSend={vi.fn()}
+          />
+        </div>
+      )
+    }
+
+    render(<LandingRoundTripHarness />)
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    const prompt =
+      'Tolong jelaskan cara kerja search engine modern secara lengkap, termasuk crawling, indexing, ranking, dan contoh penggunaan pada aplikasi nyata.'
+
+    for (let i = 1; i <= prompt.length; i += 1) {
+      fireEvent.change(textarea, { target: { value: prompt.slice(0, i) } })
+      expect(textarea.value).toBe(prompt.slice(0, i))
+      expect(screen.getByTestId('parent-draft').textContent).toBe(
+        prompt.slice(0, i),
+      )
+    }
+
+    expect(onDraftChange).toHaveBeenCalledTimes(prompt.length)
+    expect(onDraftChange).toHaveBeenLastCalledWith(prompt)
+    expect(textarea.value).toBe(prompt)
+    expect(screen.getByTestId('parent-draft').textContent).toBe(prompt)
+  })
+
+  it('keeps user-typed text when a parent replays an earlier initialContent after the echo', () => {
+    function StaleEchoHarness() {
+      const [draft, setDraft] = useState('seed')
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="replay-stale-seed"
+            onClick={() => setDraft('seed')}
+          >
+            Replay
+          </button>
+          <div data-testid="parent-draft">{draft}</div>
+          <Composer
+            credits={100}
+            initialContent={draft}
+            onDraftChange={setDraft}
+            onSend={vi.fn()}
+          />
+        </div>
+      )
+    }
+
+    render(<StaleEchoHarness />)
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    expect(textarea.value).toBe('seed')
+
+    const typed = 'seed dan lanjutan yang diketik user'
+    fireEvent.change(textarea, { target: { value: typed } })
+    expect(textarea.value).toBe(typed)
+    expect(screen.getByTestId('parent-draft').textContent).toBe(typed)
+
+    // A stale parent initialContent update must not clobber user typing.
+    fireEvent.click(screen.getByTestId('replay-stale-seed'))
+    expect(textarea.value).toBe(typed)
+  })
+
+  it('adopts a rehydrated guest draft after mount and keeps typing without echo loops', () => {
+    const onDraftChange = vi.fn()
+    const restored = 'Draf tamu yang dipulihkan dari sessionStorage.'
+    function RestoreHarness() {
+      const [draft, setDraft] = useState('')
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="restore-draft"
+            onClick={() => setDraft(restored)}
+          >
+            Restore
+          </button>
+          <div data-testid="parent-draft">{draft}</div>
+          <Composer
+            credits={100}
+            initialContent={draft}
+            onDraftChange={(next) => {
+              onDraftChange(next)
+              setDraft(next)
+            }}
+            onSend={vi.fn()}
+          />
+        </div>
+      )
+    }
+
+    render(<RestoreHarness />)
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    expect(textarea.value).toBe('')
+
+    fireEvent.click(screen.getByTestId('restore-draft'))
+    expect(textarea.value).toBe(restored)
+    expect(screen.getByTestId('parent-draft').textContent).toBe(restored)
+
+    const suffix = ' Lanjut mengetik.'
+    for (let i = 1; i <= suffix.length; i += 1) {
+      const next = restored + suffix.slice(0, i)
+      fireEvent.change(textarea, { target: { value: next } })
+      expect(textarea.value).toBe(next)
+      expect(screen.getByTestId('parent-draft').textContent).toBe(next)
+    }
+
+    expect(onDraftChange).toHaveBeenCalledTimes(suffix.length)
+    expect(textarea.value).toBe(restored + suffix)
+  })
+
   it('protects user-typed draft prompt when parent initialContent changes asynchronously', async () => {
     function AsyncInitialContentHarness() {
       const [initial, setInitial] = useState('')
