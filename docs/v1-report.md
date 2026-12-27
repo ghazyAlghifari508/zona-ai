@@ -591,3 +591,181 @@ The migrations were additive, but a pre-V1 application can lack the new entitlem
 | Regression verification | **PASS** | Typecheck/lint/build and CI green; focused suites pass, real capacity regression fixed. Only documented pre-existing deterministic failures and isolated-schema parallel flakiness that passes alone in the recorded local full-suite runs. |
 
 The final application release is deployed and the observed fresh functionality works. Remaining blocked or pending scenarios are explicitly not represented as completed production verification.
+
+---
+
+## Addendum — 2026-12-28 follow-up remediation
+
+**Release**: `main` / `949b846`, deployed to `zonallm` at `https://zonallm.my.id`. **Decision**: PASS for the tested models and the revised Pro credit policy; seven-day elapsed trial expiry remains pending. This addendum **supersedes the affected final decisions and current deployment/rollback details above**. The original 2026-12-27 report (`616fc26`) remains the historical record, including its original 14 inference sends, blocked retests and initial Compare settlement defect. The follow-up adds four new production inference sends, yielding five model generations, after an authorized plan-aware credit reset.
+
+### A. Owner-reported defects and atomic fixes
+
+#### `d39120a` — `fix(chat): emit native SSE terminal frame on successful streams`
+
+Transient red error blink on DeepSeek V4.1 Flash (`zro-prod/zro/deepseek-v4.1-flash`), reproducible in production and locally. The response ultimately succeeded and persisted, but briefly displayed "Model gagal merespons.".
+
+**Root cause (VERIFIED THROUGH SOURCE-CODE INSPECTION)**: `createGenerativeUiSseStream` in `src/lib/generative-ui/sse.ts` translated SDK `text-delta`/`tool-call` parts but ignored `finish`/`error`/`abort`. `hardenSseBody` interpreted EOF without a terminal frame as truncation and synthesized `generation-error` (`ERR-001`). The client briefly rendered `InlineError`; `refreshMessages()` then replaced it with the persisted successful answer.
+
+| Local reproduction | Observed sequence |
+| --- | --- |
+| Before fix | `text-delta` → fabricated `ERR-001` 240 ms later → close → `InlineError` added 214 ms after close, removed 277 ms later. Persisted success replaced the transient error. |
+| After fix | `text-delta` → `generation-finish` (`finishReason=stop`) 279 ms later → close. Zero `generation-error`, zero `InlineError`; reload clean. |
+
+The adapter now parses SDK `finish`/`error`/`abort` and emits exactly one terminal frame: `generation-finish` via `planCompareTerminal` for valid non-error completion, or `generation-error` / `ERR-001` for errors, aborts, empty output or a throw after the SDK finish. This fixes the shared native-tools streaming path, not a DeepSeek-specific special case. The final production retest is below (§C).
+
+**VERIFIED THROUGH DETERMINISTIC LOCAL TESTING**: 5 files changed (+270/−7), including native-tools success route coverage in `tests/integration/chat.test.ts`, `tests/unit/sse-hardening.test.ts` and `tests/unit/generative-ui*.test.tsx`; 12 focused files / 216 tests passed, typecheck zero errors, Biome clean.
+
+#### `949b846` — `feat(entitlement): grant Pro credits and reset to effective plan allocations`
+
+The owner found the permanent admin-granted Pro account still had the Free credit allocation (100/100, "Paket Pro" label only). The previous grant policy did not modify credits, and the admin reset was hardcoded to 100. This commit changes the authorized entitlement/credit policy; the original grant's no-credit-change evidence in §25 remains accurate for that historical grant.
+
+| Change | Implemented contract |
+| --- | --- |
+| New permanent admin Pro grant | In the grant transaction, raise the target's credit balance to at least `pricingPlans.pro.credits` = **2,000** using `GREATEST(credits, 2000)`. New credits are permanent; existing higher balances and `trial_credits` are preserved. Record the top-up in `credit_transactions` as `refill`; audit metadata includes `creditsBefore`, `creditsAfter`, `creditsGranted`. Concurrent/repeated grants remain idempotent; revoke does not claw back credits. |
+| Plan-aware admin reset | `resetDevCreditsCore` / `resetDevCredits` use the canonical effective-plan resolver: Free 100, Pro 2,000, Ultra 10,000. Row update protected by a `no key update` lock; ledger records the delta, audit includes `planId` and allocation. |
+| UI/copy | `CreditWidget` reset displays the plan allocation ("Reset 2000 Kredit" for Pro). `/admin/users` grant confirmation says "Hibah baru memastikan saldo minimal 2000 kredit"; `/admin/credits` reset menu/dialog are plan-aware and dev-only gated in production. |
+| Existing permanent grants | Replaying an existing grant is still a no-op; the plan-aware admin reset is the supported way to restore this account to the Pro allocation. No new grant was required for the existing owner. |
+
+**VERIFIED THROUGH SOURCE-CODE INSPECTION** and **VERIFIED THROUGH DETERMINISTIC LOCAL TESTING**: 12 files changed (+509/−286, including five test files); isolated PostgreSQL integration suites `trial-lifecycle.test.ts`, `admin-credits.test.ts`, `admin-audit-producers.test.ts`, and admin view unit tests cover allocation, preservation, replay/concurrency, plan-aware reset, ledger/audit and UI behavior. Focused runs: 126 + 18 tests passed; typecheck zero errors, Biome clean (338 files). The *new-grant* credit benefit is verified by these tests; production verification uses the already-granted owner's normal admin reset, not a recreated grant.
+
+### B. Release, regression gates and deployment
+
+| Gate | Actual result on `949b846` |
+| --- | --- |
+| `bun x tsc --noEmit` | Exit 0, no errors. |
+| `bun x biome check ./src` | Clean, 338 files. |
+| `bun run build` | Success. |
+| Full `bun x vitest run` | 212 passed files / 1,799 passed tests / 7 skipped; 4 failed files / 7 failed tests, all previously documented deterministic failures. |
+| Remaining failures | `payments-core` ×3 (`PAYMENTS_ENABLED=false`), `auth-pages` ×2, `extract` ×1, `p3-cutover` ×1; no new failing cases. |
+| Required core suites re-run | **12 files / 220 tests passed**: `trial-lifecycle`, `admin-credits`, `admin-audit-producers`, `chat`, `compare`, `artifact-context`, `artifact-compare`, `sse-hardening`, `generative-ui`, `generative-ui-g4`, `admin-credits-view`, `admin-users-view`. |
+| Git / CI | Push `616fc26..949b846`; [CI 52136148341](https://github.com/ghazyAlghifari508/zona-ai/actions/runs/52136148341) success (`verify` and `image`). |
+| Current deployed image | `ghcr.io/ghazyalghifari508/zona-ai@sha256:8e6a0cf216491a751b776a8f8eb376147ddf15f479f73440f66352ba4d44285e` |
+| Previous live / rollback image | `sha256:bb34ba0ca61b8ab2e99894d7c0628b59237a8252d8985675b4e1b5a171eca266` (`cafe95c`). |
+
+The full local suite is not wholly green, but this run contained only the seven established failures; the required regression gate and CI are green. No new isolated-schema failures were recorded in this full run (historical parallel flakiness remains documented).
+
+| UTC, 2026-12-28 | Production rollout observation |
+| --- | --- |
+| 16:21:39 | Old container stopped. |
+| 16:23:07 | First boot encountered the recurring transient 9Router sidecar startup issue (`Gateway initialization failed`). **FAILED** (first boot only). |
+| 16:23:29–43 | Altare auto-restarted the same digest; ready at 16:23:43. |
+| 16:24:04 | `/healthz`, `/readyz`, `/` all HTTP 200; stable thereafter in the observed window. |
+| 16:26:24 | `altr docker info zonallm` confirmed the new digest live. |
+| 16:31 and 17:41 | Fresh smoke health checks: `/healthz` 200, `/readyz` 200. |
+
+Served bundle changed from `index-Cl7mNt3y.js` to `index-CKQ_nT_3.js`. Unauthenticated `/settings` and `/admin/users` returned 307 to sign-in then 200, not 500. No `http.server_function_failed` or application ERROR lines in the reviewed post-recovery deployment logs. The recovered first-boot failure is distinct from healthy stable boot.
+
+### C. Fresh production verification on `949b846`
+
+Environment: Chrome DevTools MCP, real authenticated owner `alghifarighazy508@gmail.com` (existing Admin and permanent Pro). Only GPT 6 Luna and DeepSeek V4.1 Flash were selected. Mercury 3 and MiMo were not tested.
+
+#### Pro credit allocation and authorized reset
+
+**VERIFIED IN PRODUCTION THROUGH NORMAL UI INTERACTION**.
+
+| Check | Actual observation |
+| --- | --- |
+| Initial widget | "43/100 · Paket Pro · 43% tersisa · Reset 2000 Kredit". This is the observed follow-up starting balance, not the previous day's closing balance. |
+| Reset | Clicked "Reset 2000 Kredit" via the sidebar; applied immediately, without a dialog. Widget changed to "2000 · Paket Pro · 2000 kredit · Reset 2000 Kredit", no `/100` cap. |
+| Admin credit page | `/admin/credits` showed `2.000`; "Sesuaikan saldo" dialog available and works. The development reset row action is intentionally not rendered in production (`devResetEnabled={!import.meta.env.PROD}`): N/A, not a missing production entitlement. |
+| Admin grant copy | `/admin/users` grant dialog displayed "Hibah baru memastikan saldo minimal 2000 kredit" and "Paket efektif saat ini: pro · hibah Pro aktif"; owner already granted. No grant replay/top-up claim. |
+| Premium access | GPT 6 Luna enabled for Pro with the restored allocation. |
+
+This is verification of the revised product policy through authorized UI interaction. The deterministic grant/reset tests separately verify the ledger, audit, allocation and idempotency contracts. No historical balance/grant evidence is rewritten.
+
+#### GPT 6 Luna — fresh Single AI (previously BLOCKED)
+
+**VERIFIED IN PRODUCTION THROUGH ACTUAL INFERENCE** / **FIXED AND VERIFIED IN FRESH CONVERSATION**: `cx/gpt-6-luna`, conversation `56b766c0-b07c-420e-bf7e-db04d47c7100`.
+
+| Prompt | Actual result | Credits |
+| --- | --- | --- |
+| "Jelaskan perbedaan React, Vue, dan Svelte menggunakan tabel dan bullet point." | 1 Markdown table, 1 `ul`, 4 `li`, H2 headings, 1,313 chars; complete at 47 s. | 2,000 → 1,985 (−15) |
+| "Jelaskan rumus kuadrat dan berikan contoh perhitungannya." (second turn in same conversation) | 11 `.katex`, including 2 `.katex-display`; zero raw `$$`/`\(`/`\[`; 2,069 chars total; complete at 65 s. | 1,985 → 1,970 (−15) |
+
+No `generation-error` or idle timeout. Reload restored 11 KaTeX, 1 table, 4 list items and each prompt once; no duplicates. This closes the previously credit-blocked final Luna rich Markdown and mathematical rendering retest with actual new inference.
+
+#### Compare Mode — fresh GPT 6 Luna + DeepSeek V4.1 Flash (previously BLOCKED)
+
+**VERIFIED IN PRODUCTION THROUGH ACTUAL INFERENCE** / **FIXED AND VERIFIED IN FRESH CONVERSATION**. Conversation `0a803e3e-b534-4e4e-a6f9-65b95517a4ab`, prompt "Kenapa binary search lebih cepat daripada linear search?". Both independent columns streamed and completed:
+
+| Router model ID | Actual visible result |
+| --- | --- |
+| `cx/gpt-6-luna` | 418 chars, complete, correct Luna attribution. |
+| `zro-prod/zro/deepseek-v4.1-flash` | 920 chars, Reasoning toggle, 3 KaTeX, 5 SVG DOM nodes, complete, correct DeepSeek attribution. |
+
+For both generations, server `STREAM_METRICS_SERVER` recorded `hasFinalAnswer=true`, `finishReason=stop`, `settlement=completed`; `eventTypes` included `generation-start,text-delta,generation-finish`. No cross-contamination, `docW=1440`, zero React errors. Reload restored both columns. Balance **1,970 → 1,949 (−21 exactly)**, one composer send with two successful model generations. The historical partial Compare charge in §17 is unchanged; this new successful comparison did not require a failure refund.
+
+#### DeepSeek V4.1 Flash — fresh Single AI / transient-error retest
+
+**FIXED AND VERIFIED IN FRESH CONVERSATION**. Conversation `443b69d9-b4c2-4988-ae78-4c9fe4581b7b`, prompt "Jelaskan kompleksitas waktu binary search dan linear search menggunakan notasi matematika. Sertakan contoh perhitungannya.".
+
+- HTTP 200, `x-generation-id: 69dca2aa-2126-49c2-bc5b-e29b0352d5eb`, `x-router-model-id: zro-prod/zro/deepseek-v4.1-flash`.
+- A `MutationObserver` installed before typing recorded error-like text matching `/Model gagal merespons|tidak merespons|Coba lagi|gagal|generation-error|error/i`. `__errLog` remained `[]` at 12 s, 68 s and 113 s: no error UI appeared, including any transient/sub-frame blink. Reload showed no error elements.
+- Captured SSE: 2 × `: open`, 21 × `: ping` (≈3 s cadence, ≈63 s pending), 145 `text-delta` frames in the 10,038-byte capture window; zero `generation-error`. 9Router upstream waited ≈64 s then `DONE 64247 ms OUT 11451`. The final `generation-finish` frame was beyond the CDP 10 KB body cap, not directly captured; successful terminal behavior is corroborated by completed render, settlement, persistence and absence of error UI. The local native-tools regression test directly verifies the terminal frame.
+- At 113 s: complete 3,511 chars, 32 `.katex` (5 display), 1 table, 2 SVG nodes and interactive algorithm animation with "Sebelumnya", "Putar", "Berikutnya", "Reset" controls, "Perbesar" viewer and "Salin"; zero raw delimiters, zero fallback lines. Reload clean. The observed upstream wait was bridged by heartbeat rather than producing a spurious red terminal error.
+- Balance **1,949 → 1,943 (−6)** exactly. Server logged `inference.stream_started` / `inference.first_byte`; no `inference.idle_timeout` or `inference.single_failed`. This successful request does not exercise the 180 s timeout/refund path.
+
+The shared `d39120a` native-tools SSE fix is verified for the observed error blink. The upstream provider delay still exists; this successful sample is not a guarantee of all provider responses or untested models.
+
+#### Credit accounting, persistence and remaining smoke checks
+
+| Follow-up inference | Composer sends | Model generations | Credit path |
+| --- | ---: | ---: | --- |
+| Luna Markdown + math | 2 | 2 completed | 2,000 → 1,985 → 1,970 |
+| Luna + DeepSeek Compare | 1 | 2 completed | 1,970 → 1,949 |
+| DeepSeek Single AI | 1 | 1 completed | 1,949 → 1,943 |
+| **Total** | **4** | **5 completed** | **−57** |
+
+A final authorized sidebar reset was clicked once more at 1,943, restoring **2,000**. Full observed balance sequence: **43 → 2,000 → 1,985 → 1,970 → 1,949 → 1,943 → 2,000**. Final widget: "Kredit Tersedia 2000 · Paket Pro · 2000 kredit · Reset 2000 Kredit"; Settings: "Pro (2000 Kredit)", no trial countdown. The two resets are the normal ledgered admin operation, not inference requests. Existing V1 send count remains 14; follow-up count is four additional sends.
+
+| Other production check | Observed result |
+| --- | --- |
+| Settings / Admin Users | Zero React #418; Pro effective plan and admin UI preserved. |
+| Missing conversation | `/chat/00000000-0000-4000-8000-000000000000` → 404 page. |
+| Historical conversation restoration | `4bf3ad49-7227-4d1b-86a8-ac0bc9d38132` restored 1,417 chars, 5 KaTeX, 36 SVG nodes, no duplicates. It also contains an older later "hi" → DeepSeek exchange not created by this follow-up; not counted as fresh inference. |
+| Mobile 390 | `docW=390`, no composer overlap, model popover inside viewport. |
+| Console | Zero React #185/#418 across sampled pages; no transient DeepSeek error UI. |
+| Runtime logs (`--tail 400`) | Zero `http.server_function_failed`, zero `inference.idle_timeout`, zero `inference.single_failed`. |
+| Health | `/healthz` and `/readyz` HTTP 200 at 16:31Z and 17:41Z. |
+
+**VERIFIED IN PRODUCTION THROUGH NORMAL UI INTERACTION** for the non-inference checks, balance/reset observations and reloads. The five completed follow-up generations and exact inference deductions are **VERIFIED IN PRODUCTION THROUGH ACTUAL INFERENCE**.
+
+### D. Revised final decisions (supersede the 2026-12-27 table)
+
+| Decision area | Verdict | Basis and boundary |
+| --- | --- | --- |
+| Production deployment | **PASS** | `949b846` live at digest `sha256:8e6a0cf216491a751b776a8f8eb376147ddf15f479f73440f66352ba4d44285e`, CI success, health 200 after one recovered startup failure. |
+| AI response reliability | **PASS** | For tested models only: fresh Luna and DeepSeek responses with rich Markdown, math, visuals and no error UI. Upstream DeepSeek stalls of tens of seconds remain; 3 s heartbeat and 180 s deadline safeguards retained. |
+| Adaptive Generative UI | **PASS** | Fresh DeepSeek produced 2 SVG nodes, interactive algorithm animation and viewer control; Luna rendered table/math. No guarantee of the same visual choice by other models. |
+| Single AI experience | **PASS** | Fresh Luna and DeepSeek success and reload verification; Mercury 3 **NOT VERIFIED** per owner directive. |
+| Compare Mode | **PASS** | Fresh Luna + DeepSeek both completed independently, correct attribution/terminal metrics, −21 exactly and reload persistence. |
+| Responsive UI | **PASS** | Final mobile 390 composer/popup and desktop Compare evidence; earlier R1 and V1 sampled layouts remain applicable. Physical-device and exhaustive viewport matrix outstanding. |
+| Frontend stability | **PASS** | Zero React #185/#418 in sampled pages; transient native-tools red blink root-caused, fixed in `d39120a` and absent in observed fresh DeepSeek response. |
+| Backend stability | **PASS** | Stable readiness, no observed server-function/idle-timeout/single-failed log events; native SSE terminal and plan-aware transactional fixes validated. Upstream delays distinguished. |
+| Trial activation | **PASS** | T1 deterministic activation and locally verified premium use unchanged; actual new production registration previously blocked. |
+| Trial expiration enforcement | **PARTIAL** | Deterministic expiry remains verified; actual elapsed seven-day expiry **PENDING ELAPSED-TIME VERIFICATION**. |
+| Administrative Pro entitlement | **PASS** | New grant ensures at least 2,000 credits (deterministic transaction/ledger/audit coverage); existing owner verified by normal plan-aware reset, updated grant dialog copy and enabled premium model. |
+| Credit accounting | **PASS** | Exact −15/−15/−21/−6 successful inference charges, authorized ledgered reset contract covered; final balance 2,000. Initial V1 partial Compare remains historical, not retrospectively refunded. |
+| Security | **PASS** | Existing admin authorization preserved; atomic/idempotent grant and reset, effective-plan authorization and dev-only admin-page reset gate verified within this scope. |
+| Regression verification | **PASS** | Typecheck/lint/build and CI green; required 12 suites / 220 tests passed; full run has only the established seven failures. |
+
+### E. Outstanding limitations and rollback
+
+- **NOT VERIFIED**: Mercury 3 (excluded by owner directive); MiMo (not tested in this follow-up). No compatibility claim for untested models.
+- DeepSeek production `zro` upstream, including the account `cubegaming186`, still exhibits intermittent stalls. The ≈64 s fresh wait recovered with heartbeats; provider-account health remains an operational follow-up, not evidence of a model-ID mismatch. The internal cause of the provider delay is not claimed resolved.
+- **NOT VERIFIED**: actual production 180 s idle-deadline `ERR-004` terminal/refund path; all five follow-up generations succeeded. Earlier deterministic timeout/refund evidence still applies. No forced expiry or fake stalled result.
+- **PENDING ELAPSED-TIME VERIFICATION**: actual seven-day Pro trial expiry. Genuine new production trial registration remains separately unverified; no new trial-activation or expiry claim is made from this permanent Pro account.
+- `/admin/credits` development-only reset row menu intentionally hidden in production; authorized admin uses sidebar plan-aware reset or "Sesuaikan saldo". New-grant credit top-up is deterministically verified; existing owner grant replay remains a no-op.
+- First-boot gateway sidecar failure recovered automatically; no long-term uptime/resource certification. Physical-device, landscape/dark-mode and broader interaction matrices remain **NOT VERIFIED** for this follow-up; R2 archive restore still **NOT VERIFIED**. Previously documented CSP/form-field warnings and isolated-schema parallel flakiness are not claimed eliminated merely because the sampled gates passed.
+
+**Current live digest**: `sha256:8e6a0cf216491a751b776a8f8eb376147ddf15f479f73440f66352ba4d44285e`.
+
+**Immediate rollback candidate** (previously deployed `cafe95c`, replacing the first candidate in §37):
+
+```sh
+altr docker set zonallm --image ghcr.io/ghazyalghifari508/zona-ai@sha256:bb34ba0ca61b8ab2e99894d7c0628b59237a8252d8985675b4e1b5a171eca266
+```
+
+Preserve `/data` and the existing recovery strategy; recheck deployment, health, logs, entitlement, credit and inference behavior after any authorized rollback. The previous image lacks the new native SSE terminal fix and plan-aware credit behavior; rollback would not undo already-ledgered credit operations. No rollback was executed during this follow-up.
+
+**New atomic commits**: `d39120a` (native SSE terminal frame), `949b846` (Pro credit allocation and effective-plan reset), followed by this documentation-only addendum commit.
