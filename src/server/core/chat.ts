@@ -9,6 +9,11 @@ import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { z } from 'zod'
 import { nineRouter } from '../../lib/ai/9router'
 import {
+  type CompareTerminalEvent,
+  planCompareFailure,
+  planCompareTerminal,
+} from '../../lib/ai/compare-terminal'
+import {
   deductCompareCredits,
   deductCredits,
   refundCredits,
@@ -1204,6 +1209,25 @@ async function sendCompareWithinCapacity(
         const visualSpecIds = new Set<string>()
         const streamState: { errorMessage?: string } = {}
         const eventTypes = new Set<string>(['generation-start'])
+        let timedOut = false
+        let terminalSent = false
+        const sendTerminal = (event: CompareTerminalEvent) => {
+          if (terminalSent) return
+          terminalSent = true
+          controller.enqueue({
+            generationId: genId,
+            modelId,
+            ...event,
+          } as StreamEvent)
+        }
+        // A provider that stalls must never hold this column open forever.
+        const watchdog = setTimeout(() => {
+          timedOut = true
+          abortController.abort(
+            new DOMException('Compare generation timed out', 'TimeoutError'),
+          )
+        }, env.GENERATION_TIMEOUT_MS)
+        watchdog.unref?.()
 
         try {
           generationSignal.throwIfAborted()
@@ -1519,23 +1543,32 @@ async function sendCompareWithinCapacity(
             }
           }
 
-          const sdkFinish = await Promise.all([
-            result.content,
-            result.finishReason,
-          ]).then(
-            ([content, reason]) => {
-              const assembled = buildResponsePartsFromAiContent(
-                content,
-                accumulatedContent,
-              )
-              return {
-                finalText: assembled.text || accumulatedContent,
-                finishReason: reason,
-                hasRenderableParts: assembled.hasRenderableParts || hasUiEvents,
-              }
-            },
-            () => null,
+          const { promise: settleTimeout, resolve: onSettleTimeout } =
+            Promise.withResolvers<null>()
+          const settleTimer = setTimeout(
+            () => onSettleTimeout(null),
+            env.GENERATION_TIMEOUT_MS,
           )
+          settleTimer.unref?.()
+          const sdkFinish = await Promise.race([
+            Promise.all([result.content, result.finishReason]).then(
+              ([content, reason]) => {
+                const assembled = buildResponsePartsFromAiContent(
+                  content,
+                  accumulatedContent,
+                )
+                return {
+                  finalText: assembled.text || accumulatedContent,
+                  finishReason: reason,
+                  hasRenderableParts:
+                    assembled.hasRenderableParts || hasUiEvents,
+                }
+              },
+              () => null,
+            ),
+            settleTimeout,
+          ])
+          clearTimeout(settleTimer)
           generationSignal.throwIfAborted()
           const settlement = settleGeneration(sdkFinish)
 
@@ -1544,15 +1577,15 @@ async function sendCompareWithinCapacity(
           )
 
           if (settlement === 'failed') {
+            const failure = planCompareFailure({
+              timedOut,
+              finishReason,
+              errorMessage: streamState.errorMessage,
+            })
             const won = await finalizeTerminalRun({
               genId,
               status: 'failed',
-              error: {
-                message:
-                  streamState.errorMessage ??
-                  'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                code: 'ERR-001',
-              },
+              error: { message: failure.message, code: failure.code },
             })
             if (won) {
               await db
@@ -1568,26 +1601,20 @@ async function sendCompareWithinCapacity(
             }
           }
 
-          if (settlement !== 'completed') {
-            controller.enqueue({
-              generationId: genId,
-              modelId,
-              type: 'generation-error',
-              error: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-              code: 'ERR-001',
-            } as StreamEvent)
-          } else {
-            controller.enqueue({
-              generationId: genId,
-              modelId,
-              type: 'generation-finish',
-              finishReason: (finishReason as 'stop') || 'stop',
-            } as StreamEvent)
-          }
+          sendTerminal(
+            planCompareTerminal({
+              settlement,
+              timedOut,
+              finishReason,
+              errorMessage: streamState.errorMessage,
+            }),
+          )
           controller.close()
           controllers.delete(genId)
         } catch {
-          const msg = getZonaError('ERR-001').message
+          if (!timedOut) {
+            logServerFailure('inference.compare_failed')
+          }
           await failChatGeneration({
             genId,
             userId,
@@ -1595,18 +1622,18 @@ async function sendCompareWithinCapacity(
             amount: costs[i],
             signal: generationSignal,
           })
-          if (!generationSignal.aborted) {
-            logServerFailure('inference.compare_failed')
-            controller.enqueue({
-              generationId: genId,
-              modelId,
-              type: 'generation-error',
-              error: msg,
-              code: 'ERR-001',
-            } as StreamEvent)
-          }
+          sendTerminal(
+            planCompareTerminal({
+              settlement: 'failed',
+              timedOut,
+              finishReason,
+              errorMessage: streamState.errorMessage,
+            }),
+          )
           controller.close()
           controllers.delete(genId)
+        } finally {
+          clearTimeout(watchdog)
         }
       },
     })
