@@ -683,6 +683,38 @@ describe('generative UI SSE encoding', () => {
       .map((frame) => JSON.parse(frame.replace(/^data: /, '')) as unknown)
   }
 
+  it('completes a valid tool-only response without a text delta', async () => {
+    async function* stream() {
+      yield {
+        type: 'tool-call',
+        toolName: 'render_zona_ui',
+        input: { spec: toggleSpec },
+      }
+      yield { type: 'finish', finishReason: 'tool-calls' }
+    }
+    const output = await readStream(createGenerativeUiSseStream(stream()))
+    expect(eventsFrom(output)).toEqual([
+      { type: 'ui-spec', spec: toggleSpec },
+      { type: 'generation-finish', finishReason: 'tool-calls' },
+    ])
+  })
+
+  it('reports a failure when the only tool response is invalid', async () => {
+    async function* stream() {
+      yield {
+        type: 'tool-call',
+        toolName: 'render_zona_ui',
+        input: { spec: { version: 1, id: 'bad', root: {} } },
+      }
+      yield { type: 'finish', finishReason: 'tool-calls' }
+    }
+    const output = await readStream(createGenerativeUiSseStream(stream()))
+    expect(eventsFrom(output)).toEqual([
+      { type: 'ui-fallback' },
+      expect.objectContaining({ type: 'generation-error', code: 'ERR-001' }),
+    ])
+  })
+
   it('emits ordered text and UI events and rejects invalid or duplicate specs', async () => {
     async function* stream() {
       yield { type: 'text-delta', text: 'Sebelum.' }
@@ -702,6 +734,7 @@ describe('generative UI SSE encoding', () => {
         input: { spec: { version: 1, id: 'bad', root: {} } },
       }
       yield { type: 'text-delta', text: 'Sesudah.' }
+      yield { type: 'finish', finishReason: 'stop' }
     }
     const output = await readStream(createGenerativeUiSseStream(stream()))
     const events = eventsFrom(output)
@@ -711,6 +744,7 @@ describe('generative UI SSE encoding', () => {
       { type: 'ui-fallback' },
       { type: 'ui-fallback' },
       { type: 'text-delta', delta: 'Sesudah.' },
+      { type: 'generation-finish', finishReason: 'stop' },
     ])
   })
 })

@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import {
+  type CompareTerminalEvent,
+  planCompareTerminal,
+} from '../ai/compare-terminal'
+import {
   SSE_HEARTBEAT_INTERVAL_MS,
   startSseKeepalive,
 } from '../ai/sse-hardening'
@@ -23,6 +27,18 @@ const toolCallSchema = z.object({
   input: z.unknown(),
 })
 
+const terminalPartSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('finish'), finishReason: z.string() }),
+  z.object({ type: z.literal('error') }),
+  z.object({ type: z.literal('abort') }),
+])
+
+const generationErrorEvent = {
+  type: 'generation-error',
+  error: 'Model gagal merespons.',
+  code: 'ERR-001',
+} as const
+
 export function createGenerativeUiSseStream(
   fullStream: AsyncIterable<unknown>,
   options: { heartbeatMs?: number } = {},
@@ -37,6 +53,8 @@ export function createGenerativeUiSseStream(
       const usedVisualIds = new Set<string>()
       let specCount = 0
       let visualCount = 0
+      let hasText = false
+      let terminal: CompareTerminalEvent | null = null
       const write = (chunk: Uint8Array) => {
         if (closed) return
         try {
@@ -59,7 +77,28 @@ export function createGenerativeUiSseStream(
           const textDelta = textDeltaSchema.safeParse(value)
           if (textDelta.success) {
             const delta = textDelta.data.text ?? textDelta.data.textDelta ?? ''
-            if (delta) send({ type: 'text-delta', delta })
+            if (delta) {
+              hasText ||= delta.trim().length > 0
+              send({ type: 'text-delta', delta })
+            }
+            continue
+          }
+          const terminalPart = terminalPartSchema.safeParse(value)
+          if (terminalPart.success) {
+            const part = terminalPart.data
+            if (part.type !== 'finish' || part.finishReason === 'error') {
+              terminal = generationErrorEvent
+            } else {
+              terminal ??= planCompareTerminal({
+                settlement:
+                  hasText || specCount > 0 || visualCount > 0
+                    ? 'completed'
+                    : 'failed',
+                timedOut: false,
+                finishReason: part.finishReason,
+                errorMessage: generationErrorEvent.error,
+              })
+            }
             continue
           }
           const toolCall = toolCallSchema.safeParse(value)
@@ -93,13 +132,11 @@ export function createGenerativeUiSseStream(
           specCount += 1
           send({ type: 'ui-spec', spec: spec.spec })
         }
+        // The SDK's final callbacks can still fail after its finish part.
+        if (terminal) send(terminal)
       } catch {
         // The generation callbacks settle the run and refund on failure.
-        send({
-          type: 'generation-error',
-          error: 'Model gagal merespons.',
-          code: 'ERR-001',
-        })
+        send(generationErrorEvent)
       } finally {
         stopKeepalive?.()
         stopKeepalive = null

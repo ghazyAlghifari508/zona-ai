@@ -100,6 +100,7 @@ describe('createGenerativeUiSseStream mid-stream failure', () => {
     async function* stream() {
       await gate
       yield { type: 'text-delta', text: 'Halo' }
+      yield { type: 'finish', finishReason: 'stop' }
     }
     const reader = createGenerativeUiSseStream(stream(), {
       heartbeatMs: 1_000,
@@ -115,6 +116,9 @@ describe('createGenerativeUiSseStream mid-stream failure', () => {
     expect(decoder.decode((await reader.read()).value)).toBe(
       'data: {"type":"text-delta","delta":"Halo"}\n\n',
     )
+    expect(frames(decoder.decode((await reader.read()).value))).toEqual([
+      { type: 'generation-finish', finishReason: 'stop' },
+    ])
     expect((await reader.read()).done).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -132,6 +136,94 @@ describe('createGenerativeUiSseStream mid-stream failure', () => {
     await reader.cancel()
     expect(vi.getTimerCount()).toBe(0)
     expect(() => vi.advanceTimersByTime(10_000)).not.toThrow()
+  })
+})
+
+describe('hardened native-tools SSE terminal contract', () => {
+  function nativeResponse(fullStream: AsyncIterable<unknown>) {
+    return hardenSseBody({
+      upstream: createGenerativeUiSseStream(fullStream, { heartbeatMs: 0 }),
+      terminalEvent: {
+        type: 'generation-error',
+        error: 'Model gagal merespons.',
+        code: 'ERR-001',
+      },
+      heartbeatMs: 0,
+    })
+  }
+
+  it('forwards one successful terminal event after all SDK steps', async () => {
+    async function* stream() {
+      yield { type: 'start' }
+      yield { type: 'start-step' }
+      yield { type: 'text-delta', text: 'A' }
+      yield { type: 'finish-step', finishReason: 'tool-calls' }
+      yield { type: 'start-step' }
+      yield { type: 'text-delta', text: 'B' }
+      yield { type: 'finish-step', finishReason: 'stop' }
+      yield { type: 'finish', finishReason: 'stop' }
+    }
+
+    expect(frames(await readAll(nativeResponse(stream())))).toEqual([
+      { type: 'text-delta', delta: 'A' },
+      { type: 'text-delta', delta: 'B' },
+      { type: 'generation-finish', finishReason: 'stop' },
+    ])
+  })
+
+  it.each([
+    {
+      name: 'an SDK error finish',
+      tail: [{ type: 'finish', finishReason: 'error' }],
+    },
+    {
+      name: 'an SDK error followed by a normal finish',
+      tail: [
+        { type: 'error', error: new Error('provider failure') },
+        { type: 'finish', finishReason: 'stop' },
+      ],
+    },
+    {
+      name: 'an SDK abort',
+      tail: [{ type: 'abort' }],
+    },
+    {
+      name: 'EOF before the overall finish',
+      tail: [{ type: 'finish-step', finishReason: 'stop' }],
+    },
+  ])('still emits one error after $name', async ({ tail }) => {
+    async function* stream() {
+      yield { type: 'text-delta', text: 'A' }
+      yield* tail
+    }
+
+    expect(frames(await readAll(nativeResponse(stream())))).toEqual([
+      { type: 'text-delta', delta: 'A' },
+      expect.objectContaining({ type: 'generation-error', code: 'ERR-001' }),
+    ])
+  })
+
+  it('does not report success if the final SDK callback throws', async () => {
+    async function* stream() {
+      yield { type: 'text-delta', text: 'A' }
+      yield { type: 'finish', finishReason: 'stop' }
+      throw new Error('finalization failed')
+    }
+
+    expect(frames(await readAll(nativeResponse(stream())))).toEqual([
+      { type: 'text-delta', delta: 'A' },
+      expect.objectContaining({ type: 'generation-error', code: 'ERR-001' }),
+    ])
+  })
+
+  it('keeps a completed stream without renderable content an error', async () => {
+    async function* stream() {
+      yield { type: 'finish', finishReason: 'stop' }
+    }
+
+    expect(frames(await readAll(nativeResponse(stream())))).toEqual([
+      expect.objectContaining({ type: 'generation-error', code: 'ERR-001' }),
+    ])
   })
 })
 
@@ -153,6 +245,15 @@ describe('hardenSseBody', () => {
     const parsed = frames(output)
     expect(parsed[0]).toEqual({ type: 'text-delta', delta: 'Halo' })
     expect(parsed.at(-1)).toEqual(terminal)
+  })
+
+  it('keeps a successful terminal frame when the upstream closes normally', async () => {
+    const finish = { type: 'generation-finish', finishReason: 'stop' }
+    const upstream = failingUpstream([`data: ${JSON.stringify(finish)}\n\n`], 2)
+    const output = await readAll(
+      hardenSseBody({ upstream, terminalEvent: terminal }),
+    )
+    expect(frames(output)).toEqual([finish])
   })
 
   it('does not add a duplicate terminal frame when the upstream already finished', async () => {

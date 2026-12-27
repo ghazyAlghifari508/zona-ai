@@ -921,6 +921,7 @@ describe('visualization response parts', () => {
         input: { spec: { version: 1, id: 'bad' } },
       }
       yield { type: 'text-delta', text: 'Sesudah.' }
+      yield { type: 'finish', finishReason: 'stop' }
     }
     const response = createGenerativeUiSseStream(stream())
     const reader = response.getReader()
@@ -944,6 +945,7 @@ describe('visualization response parts', () => {
       'visual-fallback',
       'visual-fallback',
       'text-delta',
+      'generation-finish',
     ])
   })
 })

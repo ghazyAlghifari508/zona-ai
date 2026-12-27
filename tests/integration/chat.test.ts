@@ -5,7 +5,6 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../../src/lib/db/index'
-import { env } from '../../src/lib/env.server'
 import {
   conversations,
   creditTransactions,
@@ -16,6 +15,8 @@ import {
   usageRecords,
   users,
 } from '../../src/lib/db/schema'
+import { env } from '../../src/lib/env.server'
+import { sendMessageCore } from '../../src/server/core/chat'
 
 const mockState = vi.hoisted(() => ({
   titleFailure: false,
@@ -679,6 +680,94 @@ describe('sendMessage integration', () => {
       env.GENERATION_TIMEOUT_MS = originalTimeout
     }
   }, 15000)
+
+  it('streams a successful native-tools response with one terminal finish and no error', async () => {
+    mockState.streamOverrides.push((opts) => {
+      const onFinish = opts.onFinish as
+        | ((result: unknown) => Promise<void> | void)
+        | undefined
+      const onChunk = opts.onChunk as
+        | ((event: { chunk: { type: string; text?: string } }) => void)
+        | undefined
+      const fullText = 'Jawaban 15.'
+      async function* fullStream() {
+        yield { type: 'start' }
+        yield { type: 'start-step' }
+        onChunk?.({ chunk: { type: 'text-delta', text: 'Jawaban ' } })
+        yield { type: 'text-delta', id: 'text-0', text: 'Jawaban ' }
+        onChunk?.({ chunk: { type: 'text-delta', text: '15.' } })
+        yield { type: 'text-delta', id: 'text-0', text: '15.' }
+        yield { type: 'finish-step', finishReason: 'stop' }
+        yield { type: 'finish', finishReason: 'stop' }
+        await onFinish?.({
+          content: [{ type: 'text', text: fullText }],
+          text: fullText,
+          usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 },
+          finishReason: 'stop',
+          reasoningText: undefined,
+        })
+      }
+      return {
+        text: Promise.resolve(fullText),
+        fullStream: fullStream(),
+      }
+    })
+    const [conversation] = await db
+      .insert(conversations)
+      .values({
+        id: crypto.randomUUID(),
+        userId: mockUserId,
+        title: 'Native completion test',
+      } as never)
+      .returning()
+    const request = new Request('http://localhost:3000', {
+      headers: { 'x-test-user': mockUserId },
+    })
+    const response = await sendMessageCore({
+      data: {
+        conversationId: conversation.id,
+        modelId: 'zro-prod/zro/deepseek-v4.1-flash',
+        content: 'native completion generation',
+        skillId: 'none',
+      },
+      request,
+    })
+    const body = await response.text()
+    const streamFrames = body
+      .split('\n\n')
+      .map((frame) => frame.trim())
+      .filter((frame) => frame.startsWith('data:'))
+      .map(
+        (frame) =>
+          JSON.parse(frame.replace(/^data: /, '')) as {
+            type: string
+            finishReason?: string
+          },
+      )
+    expect(streamFrames).toEqual([
+      { type: 'text-delta', delta: 'Jawaban ' },
+      { type: 'text-delta', delta: '15.' },
+      { type: 'generation-finish', finishReason: 'stop' },
+    ])
+
+    const gens = await db
+      .select()
+      .from(generationRuns)
+      .where(eq(generationRuns.conversationId, conversation.id))
+    expect(gens).toHaveLength(1)
+    expect(gens[0]).toMatchObject({
+      status: 'completed',
+      content: 'Jawaban 15.',
+    })
+    const assistantMessages = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, conversation.id))
+    expect(
+      assistantMessages.find((message) => message.role === 'assistant')
+        ?.content,
+    ).toBe('Jawaban 15.')
+  }, 15_000)
 
   it('times out a stalled native-tools single-AI stream after first byte and refunds once', async () => {
     const originalTimeout = env.GENERATION_TIMEOUT_MS
