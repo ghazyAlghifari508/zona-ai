@@ -28,3 +28,10 @@ export function logServerFailure(
   }
   console.error(JSON.stringify({ level: 'error', event, ...detail }))
 }
+
+export function logServerEvent(
+  event: string,
+  detail?: Record<string, string>,
+): void {
+  console.info(JSON.stringify({ level: 'info', event, ...detail }))
+}

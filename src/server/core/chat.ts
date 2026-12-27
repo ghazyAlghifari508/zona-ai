@@ -25,7 +25,12 @@ import {
   withInferenceCapacity,
 } from '../../lib/ai/inference-capacity'
 import { createMultiplexStream, type StreamEvent } from '../../lib/ai/multiplex'
-import { hardenResponseBody, hardenSseBody } from '../../lib/ai/sse-hardening'
+import {
+  hardenSseBody,
+  hardenStreamingResponse,
+  startSseKeepalive,
+  streamingResponseHeaders,
+} from '../../lib/ai/sse-hardening'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
@@ -84,7 +89,7 @@ import {
   throwZonaError,
   type UsageLike,
 } from '../../lib/utils/errors'
-import { logServerFailure } from '../../lib/utils/server-log'
+import { logServerEvent, logServerFailure } from '../../lib/utils/server-log'
 import { generateTitle } from '../../lib/utils/title'
 import { type chatSchema, compareSchema } from '../../lib/utils/validation'
 import { resolveGenerativeUiStrategy } from '../generative-ui'
@@ -589,7 +594,13 @@ async function sendMessageWithinCapacity(
           assistantMessageId: assistantMsg.id,
         }),
       onChunk: (event) => {
-        if (firstTokenAt === null) firstTokenAt = Date.now()
+        if (firstTokenAt === null) {
+          firstTokenAt = Date.now()
+          logServerEvent('inference.first_byte', {
+            generationId: genId,
+            modelId: input.modelId,
+          })
+        }
         const chunk = event?.chunk
         if (chunk?.type === 'text-delta') partialText += chunk.text
       },
@@ -735,6 +746,10 @@ async function sendMessageWithinCapacity(
     })
 
     if (useNativeTools) {
+      logServerEvent('inference.stream_started', {
+        generationId: genId,
+        modelId: input.modelId,
+      })
       return new Response(
         hardenSseBody({
           upstream: createGenerativeUiSseStream(result.fullStream),
@@ -745,18 +760,19 @@ async function sendMessageWithinCapacity(
           },
         }),
         {
-          headers: {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache, no-transform',
-            Connection: 'keep-alive',
-            'X-Generation-Id': genId,
-            'X-Conversation-Id': convId,
-            'X-Router-Model-Id': routerModelId,
-            ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-            ...(webSearchFailed
-              ? { 'X-Web-Search-Status': 'unavailable' }
-              : {}),
-          },
+          headers: streamingResponseHeaders(
+            {
+              'Content-Type': 'text/event-stream',
+              'X-Generation-Id': genId,
+              'X-Conversation-Id': convId,
+              'X-Router-Model-Id': routerModelId,
+              ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+              ...(webSearchFailed
+                ? { 'X-Web-Search-Status': 'unavailable' }
+                : {}),
+            },
+            true,
+          ),
         },
       )
     }
@@ -794,16 +810,14 @@ async function sendMessageWithinCapacity(
       response.headers.set('X-Web-Search-Status', 'unavailable')
     }
 
-    const hardened = hardenResponseBody(response, {
+    logServerEvent('inference.stream_started', {
+      generationId: genId,
+      modelId: input.modelId,
+    })
+    return hardenStreamingResponse(response, {
       type: 'error',
       errorText: 'Model gagal merespons.',
     })
-    return hardened
-      ? new Response(hardened, {
-          status: response.status,
-          headers: response.headers,
-        })
-      : response
   } catch {
     logServerFailure('inference.single_failed', {
       stage: 'response_contract',
@@ -1222,6 +1236,10 @@ async function sendCompareWithinCapacity(
 
     const stream = new ReadableStream<StreamEvent>({
       async start(controller) {
+        logServerEvent('inference.stream_started', {
+          generationId: genId,
+          modelId,
+        })
         controller.enqueue({
           generationId: genId,
           modelId,
@@ -1280,8 +1298,13 @@ async function sendCompareWithinCapacity(
                 assistantMessageId: assistantMsg.id,
               }),
             onChunk: () => {
-              if (!firstTokenAts.has(genId))
+              if (!firstTokenAts.has(genId)) {
                 firstTokenAts.set(genId, Date.now())
+                logServerEvent('inference.first_byte', {
+                  generationId: genId,
+                  modelId,
+                })
+              }
             },
             onFinish: async ({
               content,
@@ -1680,34 +1703,31 @@ async function sendCompareWithinCapacity(
 
   void settleComparisonRunBarrier(compRun.id, genIds).catch(() => {})
 
+  const encoder = new TextEncoder()
+  const multiplexReader = multiplexed.getReader()
+  let sseClosed = false
+  let stopSseKeepalive: (() => void) | null = null
   const sseStream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const reader = multiplexed.getReader()
-      const encoder = new TextEncoder()
-      let closed = false
-      const send = (payload: unknown) => {
-        if (closed) return
+      const write = (chunk: Uint8Array) => {
+        if (sseClosed) return
         try {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-          )
+          controller.enqueue(chunk)
         } catch {
-          closed = true
+          sseClosed = true
         }
       }
+      const send = (payload: unknown) => {
+        write(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+      }
+      stopSseKeepalive = startSseKeepalive({ write })
       try {
         while (true) {
-          const { done, value } = await reader.read()
+          const { done, value } = await multiplexReader.read()
           if (done) break
-          if (closed) break
-          try {
-            controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify(value)}\n\n`),
-            )
-          } catch {
-            closed = true
-            break
-          }
+          if (sseClosed) break
+          write(encoder.encode(`data: ${JSON.stringify(value)}\n\n`))
+          if (sseClosed) break
         }
       } catch {
         for (let i = 0; i < data.modelIds.length; i++) {
@@ -1720,27 +1740,39 @@ async function sendCompareWithinCapacity(
           })
         }
       } finally {
-        if (!closed) {
-          closed = true
+        stopSseKeepalive?.()
+        stopSseKeepalive = null
+        if (!sseClosed) {
+          sseClosed = true
           try {
             controller.close()
           } catch {}
         }
+        try {
+          multiplexReader.releaseLock()
+        } catch {}
       }
+    },
+    cancel(reason) {
+      sseClosed = true
+      stopSseKeepalive?.()
+      stopSseKeepalive = null
+      return multiplexReader.cancel(reason).catch(() => {})
     },
   })
 
   return new Response(sseStream, {
-    headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Comparison-Id': compRun.id,
-      'X-Conversation-Id': convId,
-      ...(webSearchFailedCompare
-        ? { 'X-Web-Search-Status': 'unavailable' }
-        : {}),
-    },
+    headers: streamingResponseHeaders(
+      {
+        'Content-Type': 'text/event-stream',
+        'X-Comparison-Id': compRun.id,
+        'X-Conversation-Id': convId,
+        ...(webSearchFailedCompare
+          ? { 'X-Web-Search-Status': 'unavailable' }
+          : {}),
+      },
+      true,
+    ),
   })
 }
 
@@ -1933,7 +1965,13 @@ async function retryChatWithinCapacity(
         assistantMessageId: newMsg.id,
       }),
     onChunk: (event) => {
-      if (firstTokenAt === null) firstTokenAt = Date.now()
+      if (firstTokenAt === null) {
+        firstTokenAt = Date.now()
+        logServerEvent('inference.first_byte', {
+          generationId: newGenId,
+          modelId: gen.modelId,
+        })
+      }
       const chunk = event?.chunk
       if (chunk?.type === 'text-delta') partialText += chunk.text
     },
@@ -2030,6 +2068,10 @@ async function retryChatWithinCapacity(
     },
   })
   if (useNativeTools) {
+    logServerEvent('inference.stream_started', {
+      generationId: newGenId,
+      modelId: gen.modelId,
+    })
     return new Response(
       hardenSseBody({
         upstream: createGenerativeUiSseStream(result.fullStream),
@@ -2040,13 +2082,14 @@ async function retryChatWithinCapacity(
         },
       }),
       {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Generation-Id': newGenId,
-          'X-Conversation-Id': gen.conversationId,
-        },
+        headers: streamingResponseHeaders(
+          {
+            'Content-Type': 'text/event-stream',
+            'X-Generation-Id': newGenId,
+            'X-Conversation-Id': gen.conversationId,
+          },
+          true,
+        ),
       },
     )
   }
@@ -2076,16 +2119,14 @@ async function retryChatWithinCapacity(
       headers: { 'X-Generation-Id': newGenId },
     })
   }
-  const hardened = hardenResponseBody(response, {
+  logServerEvent('inference.stream_started', {
+    generationId: newGenId,
+    modelId: gen.modelId,
+  })
+  return hardenStreamingResponse(response, {
     type: 'error',
     errorText: 'Model gagal merespons.',
   })
-  return hardened
-    ? new Response(hardened, {
-        status: response.status,
-        headers: response.headers,
-      })
-    : response
 }
 
 export async function stopGenerationCore({

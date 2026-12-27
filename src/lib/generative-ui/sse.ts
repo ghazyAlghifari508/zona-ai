@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  SSE_HEARTBEAT_INTERVAL_MS,
+  startSseKeepalive,
+} from '../ai/sse-hardening'
 import { GENERATIVE_UI_LIMITS } from './schema'
 import { GENERATIVE_UI_TOOL_NAME, readGenerativeUiToolSpec } from './tool'
 import { VISUALIZATION_LIMITS } from './visual-schema'
@@ -21,25 +25,35 @@ const toolCallSchema = z.object({
 
 export function createGenerativeUiSseStream(
   fullStream: AsyncIterable<unknown>,
+  options: { heartbeatMs?: number } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
+  let closed = false
+  let stopKeepalive: (() => void) | null = null
+
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const usedSpecIds = new Set<string>()
       const usedVisualIds = new Set<string>()
       let specCount = 0
       let visualCount = 0
-      let closed = false
-      const send = (payload: unknown) => {
+      const write = (chunk: Uint8Array) => {
         if (closed) return
         try {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-          )
+          controller.enqueue(chunk)
         } catch {
           closed = true
         }
       }
+      const send = (payload: unknown) => {
+        write(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+      }
+
+      stopKeepalive = startSseKeepalive({
+        write,
+        heartbeatMs: options.heartbeatMs ?? SSE_HEARTBEAT_INTERVAL_MS,
+      })
+
       try {
         for await (const value of fullStream) {
           const textDelta = textDeltaSchema.safeParse(value)
@@ -87,6 +101,8 @@ export function createGenerativeUiSseStream(
           code: 'ERR-001',
         })
       } finally {
+        stopKeepalive?.()
+        stopKeepalive = null
         if (!closed) {
           closed = true
           try {
@@ -94,6 +110,11 @@ export function createGenerativeUiSseStream(
           } catch {}
         }
       }
+    },
+    cancel() {
+      closed = true
+      stopKeepalive?.()
+      stopKeepalive = null
     },
   })
 }

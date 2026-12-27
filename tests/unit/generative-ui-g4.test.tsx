@@ -933,7 +933,8 @@ describe('visualization response parts', () => {
     }
     const events = output
       .split('\n\n')
-      .filter(Boolean)
+      .map((frame) => frame.trim())
+      .filter((frame) => frame.startsWith('data:'))
       .map(
         (frame) => JSON.parse(frame.replace(/^data: /, '')) as { type: string },
       )

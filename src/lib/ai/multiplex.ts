@@ -119,7 +119,7 @@ export function createMultiplexStream(
 
 export function parseStreamEventLine(line: string): StreamEvent | null {
   const trimmed = line.trim()
-  if (!trimmed) return null
+  if (!trimmed || trimmed.startsWith(':')) return null
   const withoutPrefix = trimmed.startsWith('data:')
     ? trimmed.slice(5).trim()
     : trimmed

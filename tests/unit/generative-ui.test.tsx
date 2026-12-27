@@ -678,7 +678,8 @@ describe('generative UI SSE encoding', () => {
   function eventsFrom(output: string) {
     return output
       .split('\n\n')
-      .filter(Boolean)
+      .map((frame) => frame.trim())
+      .filter((frame) => frame.startsWith('data:'))
       .map((frame) => JSON.parse(frame.replace(/^data: /, '')) as unknown)
   }
 

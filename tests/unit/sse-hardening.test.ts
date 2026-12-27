@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest'
-import { hardenSseBody, hardenTextBody } from '../../src/lib/ai/sse-hardening'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createArtifactSseParser } from '../../src/lib/ai/artifact-stream'
+import { parseStreamEventLine } from '../../src/lib/ai/multiplex'
+import {
+  hardenSseBody,
+  hardenTextBody,
+  parseSseDataLine,
+} from '../../src/lib/ai/sse-hardening'
 import { createGenerativeUiSseStream } from '../../src/lib/generative-ui/sse'
 
 const encoder = new TextEncoder()
+const decoder = new TextDecoder()
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader()
-  const decoder = new TextDecoder()
   let out = ''
   while (true) {
     const { done, value } = await reader.read()
@@ -38,9 +44,14 @@ function failingUpstream(parts: string[], failAfter: number) {
 function frames(output: string): unknown[] {
   return output
     .split('\n\n')
-    .filter((frame) => frame.trim().length > 0)
+    .map((frame) => frame.trim())
+    .filter((frame) => frame.startsWith('data:'))
     .map((frame) => JSON.parse(frame.replace(/^data: /, '')) as unknown)
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('createGenerativeUiSseStream mid-stream failure', () => {
   it('emits the text delta, then a terminal error event, and closes cleanly', async () => {
@@ -81,6 +92,46 @@ describe('createGenerativeUiSseStream mid-stream failure', () => {
         code: 'ERR-001',
       },
     ])
+  })
+
+  it('flushes an open comment immediately and pings while the model is pending', async () => {
+    vi.useFakeTimers()
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+    async function* stream() {
+      await gate
+      yield { type: 'text-delta', text: 'Halo' }
+    }
+    const reader = createGenerativeUiSseStream(stream(), {
+      heartbeatMs: 1_000,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+
+    const pendingPing = reader.read()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(decoder.decode((await pendingPing).value)).toBe(': ping\n\n')
+
+    release()
+    expect(decoder.decode((await reader.read()).value)).toBe(
+      'data: {"type":"text-delta","delta":"Halo"}\n\n',
+    )
+    expect((await reader.read()).done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops pinging after the client cancels the stream', async () => {
+    vi.useFakeTimers()
+    async function* stream() {
+      await Promise.withResolvers<never>().promise
+      yield { type: 'text-delta', text: 'never' }
+    }
+    const reader = createGenerativeUiSseStream(stream(), {
+      heartbeatMs: 1_000,
+    }).getReader()
+    await reader.read()
+    await reader.cancel()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(() => vi.advanceTimersByTime(10_000)).not.toThrow()
   })
 })
 
@@ -127,6 +178,89 @@ describe('hardenSseBody', () => {
     )
     expect(frames(output)).toEqual([terminal])
   })
+
+  it('starts the terminal frame on a new boundary when upstream fails mid-frame', async () => {
+    const upstream = failingUpstream(
+      ['data: {"type":"text-delta","delta":"Hal'],
+      1,
+    )
+    const output = await readAll(
+      hardenSseBody({ upstream, terminalEvent: terminal }),
+    )
+    const lastFrame = output.trimEnd().split('\n\n').at(-1) ?? ''
+    expect(JSON.parse(lastFrame.replace(/^data: /, '')) as unknown).toEqual(
+      terminal,
+    )
+  })
+
+  it('feeds the first chunk as an open comment and pings before upstream produces', async () => {
+    vi.useFakeTimers()
+    const upstream = new ReadableStream<Uint8Array>({ start() {} })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      heartbeatMs: 1_000,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+
+    const pendingPing = reader.read()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(decoder.decode((await pendingPing).value)).toBe(': ping\n\n')
+
+    await reader.cancel()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('clears the heartbeat after the stream closes', async () => {
+    vi.useFakeTimers()
+    const upstream = failingUpstream(
+      ['data: {"type":"text-delta","delta":"Halo"}\n\n'],
+      1,
+    )
+    const output = await readAll(
+      hardenSseBody({
+        upstream,
+        terminalEvent: terminal,
+        heartbeatMs: 1_000,
+      }),
+    )
+    expect(output.startsWith(': open\n\n')).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(() => vi.advanceTimersByTime(10_000)).not.toThrow()
+  })
+
+  it('defers a ping rather than splitting an incomplete upstream frame', async () => {
+    vi.useFakeTimers()
+    let upstreamController!: ReadableStreamDefaultController<Uint8Array>
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        upstreamController = controller
+      },
+    })
+    const reader = hardenSseBody({
+      upstream,
+      terminalEvent: terminal,
+      heartbeatMs: 1_000,
+    }).getReader()
+
+    expect(decoder.decode((await reader.read()).value)).toBe(': open\n\n')
+
+    upstreamController.enqueue(
+      encoder.encode('data: {"type":"text-delta","delta":"'),
+    )
+    expect(decoder.decode((await reader.read()).value)).toBe(
+      'data: {"type":"text-delta","delta":"',
+    )
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    upstreamController.enqueue(encoder.encode('Halo"}\n\n'))
+
+    expect(decoder.decode((await reader.read()).value)).toBe('Halo"}\n\n')
+    expect(decoder.decode((await reader.read()).value)).toBe(': ping\n\n')
+
+    await reader.cancel()
+  })
 })
 
 describe('hardenTextBody', () => {
@@ -134,5 +268,66 @@ describe('hardenTextBody', () => {
     const upstream = failingUpstream(['hello '], 1)
     const output = await readAll(hardenTextBody(upstream))
     expect(output).toBe('hello ')
+  })
+})
+
+describe('client SSE comment handling', () => {
+  it('skips comment lines and still parses subsequent data frames', () => {
+    expect(parseSseDataLine(': open')).toBeNull()
+    expect(parseSseDataLine(': ping')).toBeNull()
+    expect(parseSseDataLine('event: message')).toBeNull()
+    expect(parseSseDataLine('data: {"type":"text-delta","delta":"Halo"}')).toBe(
+      '{"type":"text-delta","delta":"Halo"}',
+    )
+
+    const chunk =
+      ': open\n\n: ping\n\ndata: {"type":"text-delta","delta":"Halo"}\n\n'
+    const payloads = chunk
+      .split('\n')
+      .map(parseSseDataLine)
+      .filter((payload): payload is string => payload !== null)
+    expect(payloads).toEqual(['{"type":"text-delta","delta":"Halo"}'])
+  })
+
+  it('ignores comments in the compare stream event line parser', () => {
+    expect(parseStreamEventLine(': open')).toBeNull()
+    expect(parseStreamEventLine(': ping')).toBeNull()
+    expect(
+      parseStreamEventLine(
+        'data: {"generationId":"g1","modelId":"model-a","type":"text-delta","text":"Halo"}',
+      ),
+    ).toMatchObject({ type: 'text-delta', text: 'Halo' })
+  })
+
+  it('ignores comment frames in the artifact SSE parser', () => {
+    const events: unknown[] = []
+    const errors: Error[] = []
+    const parser = createArtifactSseParser({
+      onEvent: (event) => {
+        events.push(event)
+      },
+      onError: (error) => {
+        errors.push(error)
+      },
+    })
+    parser.push(': open\n\n')
+    parser.push(
+      `data: ${JSON.stringify({
+        type: 'artifact-status',
+        generationId: '10000000-0000-4000-8000-000000000001',
+        modelId: 'model-a',
+        kind: 'prd',
+        operation: 'create',
+        phase: 'generating',
+      })}\n\n`,
+    )
+    parser.push(': ping\n\n')
+    parser.flush()
+    expect(errors).toEqual([])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      type: 'artifact-status',
+      phase: 'generating',
+    })
   })
 })

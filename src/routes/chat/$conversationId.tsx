@@ -23,6 +23,7 @@ import {
   createArtifactSseParser,
 } from '@/lib/ai/artifact-stream'
 import { parseStreamEvent } from '@/lib/ai/multiplex'
+import { parseSseDataLine } from '@/lib/ai/sse-hardening'
 import {
   consumeArtifactEventResponse,
   stopConfirmedCompareGenerations,
@@ -1215,9 +1216,8 @@ function ChatThread() {
       let sseBuffer = ''
       let streamError: { message: string; code: string } | null = null
       const processSingleLine = (line: string) => {
-        if (!line.startsWith('data:')) return
-        const data = line.slice(5).trim()
-        if (!data || data === '[DONE]') return
+        const data = parseSseDataLine(line)
+        if (data === null) return
         let delta = data
         try {
           const parsed = JSON.parse(data)
@@ -1661,9 +1661,8 @@ function ChatThread() {
       const processComparePart = (part: string) => {
         const lines = part.split('\n')
         for (const line of lines) {
-          if (!line.startsWith('data:')) continue
-          const jsonStr = line.slice(5).trim()
-          if (!jsonStr || jsonStr === '[DONE]') continue
+          const jsonStr = parseSseDataLine(line)
+          if (jsonStr === null) continue
           try {
             const raw = JSON.parse(jsonStr)
             const event = parseStreamEvent(raw)
@@ -2216,9 +2215,8 @@ function ChatThread() {
       let retryParts: ResponsePart[] = []
       let retryBuffer = ''
       function applyRetryLine(line: string) {
-        if (!line.startsWith('data:')) return
-        const data = line.slice(5).trim()
-        if (!data) return
+        const data = parseSseDataLine(line)
+        if (data === null) return
         let parsed: Record<string, unknown> | null = null
         try {
           const value: unknown = JSON.parse(data)

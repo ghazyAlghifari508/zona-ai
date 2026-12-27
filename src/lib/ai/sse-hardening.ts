@@ -8,6 +8,26 @@ const TERMINAL_TYPES: Record<string, true> = {
   abort: true,
 }
 
+export const SSE_HEARTBEAT_INTERVAL_MS = 10_000
+
+const SSE_OPEN_FRAME = ': open\n\n'
+const SSE_PING_FRAME = ': ping\n\n'
+const sseEncoder = new TextEncoder()
+
+/**
+ * Returns the payload of an SSE `data:` line. Comments (`:`-prefixed) and any
+ * other field lines yield null so clients can skip them without emitting
+ * events.
+ */
+export function parseSseDataLine(line: string): string | null {
+  const trimmed = line.trim()
+  if (!trimmed || trimmed.startsWith(':')) return null
+  if (!trimmed.startsWith('data:')) return null
+  const payload = trimmed.slice(5).trim()
+  if (!payload || payload === '[DONE]') return null
+  return payload
+}
+
 function isTerminalFrame(event: unknown): boolean {
   if (typeof event !== 'object' || event === null || !('type' in event)) {
     return false
@@ -17,10 +37,8 @@ function isTerminalFrame(event: unknown): boolean {
 }
 
 function parseFrame(line: string): unknown {
-  const trimmed = line.trim()
-  if (!trimmed.startsWith('data:')) return null
-  const payload = trimmed.slice(5).trim()
-  if (!payload || payload === '[DONE]') return null
+  const payload = parseSseDataLine(line)
+  if (payload === null) return null
   try {
     return JSON.parse(payload)
   } catch {
@@ -29,43 +47,130 @@ function parseFrame(line: string): unknown {
 }
 
 /**
+ * Writes the opening SSE comment immediately so headers and the first bytes
+ * reach the edge without waiting for the model, then emits `: ping` comments
+ * while the generation is pending. Callers own the `closed` guard inside
+ * `write` so a heartbeat firing after close is a no-op. The returned function
+ * stops the heartbeat.
+ */
+export function startSseKeepalive({
+  write,
+  writeHeartbeat,
+  heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
+}: {
+  write: (chunk: Uint8Array) => void
+  writeHeartbeat?: (chunk: Uint8Array) => void
+  heartbeatMs?: number
+}): () => void {
+  write(sseEncoder.encode(SSE_OPEN_FRAME))
+  if (!(heartbeatMs > 0)) return () => {}
+  const ping = sseEncoder.encode(SSE_PING_FRAME)
+  const timer = setInterval(() => {
+    if (writeHeartbeat) {
+      writeHeartbeat(ping)
+      return
+    }
+    write(ping)
+  }, heartbeatMs)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
+
+/**
+ * Applies the anti-buffering headers required for chunked streaming responses
+ * and makes sure the response is not sent with a fixed Content-Length.
+ */
+export function streamingResponseHeaders(
+  headers: HeadersInit | undefined,
+  isEventStream: boolean,
+): Headers {
+  const next = new Headers(headers)
+  if (isEventStream) {
+    next.set('Content-Type', 'text/event-stream; charset=utf-8')
+  }
+  next.set('Cache-Control', 'no-cache, no-transform')
+  next.set('Connection', 'keep-alive')
+  next.set('X-Accel-Buffering', 'no')
+  next.delete('Content-Length')
+  return next
+}
+
+/**
  * Wraps an event-stream body so a mid-stream producer failure can never abort
  * the HTTP response.
  *
- * The upstream is forwarded chunk by chunk. If it throws before a terminal
- * frame was forwarded, one terminal frame is appended and the stream closes
- * normally; the error is never rethrown out of `start()`. Callers keep
- * ownership of run settlement and refunds, so the failure still reaches the
- * user as a terminal event.
+ * The stream opens with an SSE comment synchronously and emits `: ping`
+ * comments while the generation is pending. The upstream is forwarded chunk
+ * by chunk; comments are only injected at frame boundaries so an incomplete
+ * upstream line is never split. If it throws before a terminal frame was
+ * forwarded, one terminal frame is appended and the stream closes normally;
+ * the error is never rethrown out of `start()`. Callers keep ownership of run
+ * settlement and refunds, so the failure still reaches the user as a terminal
+ * event.
  */
 export function hardenSseBody({
   upstream,
   terminalEvent,
   isTerminal = isTerminalFrame,
+  heartbeatMs = SSE_HEARTBEAT_INTERVAL_MS,
 }: {
   upstream: ReadableStream<Uint8Array>
   terminalEvent: unknown
   isTerminal?: TerminalPredicate
+  heartbeatMs?: number
 }): ReadableStream<Uint8Array> {
-  const encoder = new TextEncoder()
   const reader = upstream.getReader()
   const decoder = new TextDecoder()
   let closed = false
   let sawTerminal = false
   let tail = ''
+  // The opening comment ends on a frame boundary.
+  let trailingNewlines = 2
+  let pendingPing = false
+  let stopKeepalive: (() => void) | null = null
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (payload: unknown) => {
+      const write = (chunk: Uint8Array) => {
         if (closed) return
         try {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-          )
+          controller.enqueue(chunk)
         } catch {
           closed = true
         }
       }
+
+      const send = (payload: unknown, ensureBoundary = false) => {
+        let prefix = ''
+        if (ensureBoundary && trailingNewlines < 2) {
+          prefix = trailingNewlines === 1 ? '\n' : '\n\n'
+        }
+        write(
+          sseEncoder.encode(`${prefix}data: ${JSON.stringify(payload)}\n\n`),
+        )
+      }
+
+      const trackBoundary = (chunk: Uint8Array) => {
+        for (const byte of chunk) {
+          if (byte === 0x0a) trailingNewlines += 1
+          else if (byte !== 0x0d) trailingNewlines = 0
+        }
+      }
+
+      const queuePing = (ping: Uint8Array) => {
+        if (closed) return
+        if (trailingNewlines >= 2) {
+          write(ping)
+          return
+        }
+        pendingPing = true
+      }
+
+      stopKeepalive = startSseKeepalive({
+        write,
+        writeHeartbeat: queuePing,
+        heartbeatMs,
+      })
 
       const trackTerminal = (chunk: Uint8Array) => {
         tail += decoder.decode(chunk, { stream: true })
@@ -84,18 +189,23 @@ export function hardenSseBody({
           if (done) break
           trackTerminal(value)
           if (!closed) {
-            try {
-              controller.enqueue(value)
-            } catch {
-              closed = true
-              break
+            write(value)
+            if (!closed) {
+              trackBoundary(value)
+              if (pendingPing && trailingNewlines >= 2) {
+                pendingPing = false
+                write(sseEncoder.encode(SSE_PING_FRAME))
+              }
             }
           }
+          if (closed) break
         }
-        if (!sawTerminal && !closed) send(terminalEvent)
+        if (!sawTerminal && !closed) send(terminalEvent, true)
       } catch {
-        if (!sawTerminal && !closed) send(terminalEvent)
+        if (!sawTerminal && !closed) send(terminalEvent, true)
       } finally {
+        stopKeepalive?.()
+        stopKeepalive = null
         if (!closed) {
           closed = true
           try {
@@ -109,6 +219,8 @@ export function hardenSseBody({
     },
     cancel(reason) {
       closed = true
+      stopKeepalive?.()
+      stopKeepalive = null
       return reader.cancel(reason).catch(() => {})
     },
   })
@@ -121,13 +233,35 @@ export function hardenSseBody({
 export function hardenResponseBody(
   response: Response,
   terminalEvent: unknown,
+  options: { heartbeatMs?: number } = {},
 ): ReadableStream<Uint8Array> | null {
   const body = response.body
   if (!body) return null
   const contentType = response.headers.get('content-type') ?? ''
   return contentType.includes('text/event-stream')
-    ? hardenSseBody({ upstream: body, terminalEvent })
+    ? hardenSseBody({ upstream: body, terminalEvent, ...options })
     : hardenTextBody(body)
+}
+
+/**
+ * Rebuilds a streaming Response with a hardened body and anti-buffering
+ * headers. Event streams also receive the immediate-flush opening comment and
+ * keepalive pings.
+ */
+export function hardenStreamingResponse(
+  response: Response,
+  terminalEvent: unknown,
+  options: { heartbeatMs?: number } = {},
+): Response {
+  const contentType = response.headers.get('content-type') ?? ''
+  const isEventStream = contentType.includes('text/event-stream')
+  const body = hardenResponseBody(response, terminalEvent, options)
+  if (!body) return response
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: streamingResponseHeaders(response.headers, isEventStream),
+  })
 }
 
 /**
