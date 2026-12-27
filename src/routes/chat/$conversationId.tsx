@@ -1213,6 +1213,7 @@ function ChatThread() {
       let fullText = ''
       let streamParts: ResponsePart[] = []
       let sseBuffer = ''
+      let streamError: { message: string; code: string } | null = null
       const processSingleLine = (line: string) => {
         if (!line.startsWith('data:')) return
         const data = line.slice(5).trim()
@@ -1220,6 +1221,16 @@ function ChatThread() {
         let delta = data
         try {
           const parsed = JSON.parse(data)
+          if (parsed.type === 'generation-error') {
+            streamError = {
+              message:
+                typeof parsed.error === 'string'
+                  ? parsed.error
+                  : 'Model gagal merespons.',
+              code: typeof parsed.code === 'string' ? parsed.code : 'ERR-001',
+            }
+            return
+          }
           if (parsed.type === 'ui-spec') {
             const validated = validateGenerativeUiSpec(parsed.spec)
             streamParts = validated.ok
@@ -1299,6 +1310,10 @@ function ChatThread() {
       const hasFinalText =
         Boolean(fullText && fullText.trim().length > 0) ||
         streamParts.some((part) => part.kind !== 'text')
+      const terminalError = streamError as {
+        message: string
+        code: string
+      } | null
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -1308,14 +1323,21 @@ function ChatThread() {
                   content: fullText,
                   contentParts: streamParts,
                   streaming: false,
+                  ...(terminalError
+                    ? {
+                        errorCode: terminalError.code,
+                        errorMessage: terminalError.message,
+                      }
+                    : {}),
                 }
               : {
                   ...m,
                   content: '',
                   contentParts: undefined,
                   streaming: false,
-                  errorCode: 'ERR-001',
+                  errorCode: terminalError?.code ?? 'ERR-001',
                   errorMessage:
+                    terminalError?.message ??
                     'Model tidak menghasilkan jawaban akhir. Coba lagi.',
                   onRetry: () =>
                     void handleSend(

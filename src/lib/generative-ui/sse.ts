@@ -29,10 +29,16 @@ export function createGenerativeUiSseStream(
       const usedVisualIds = new Set<string>()
       let specCount = 0
       let visualCount = 0
+      let closed = false
       const send = (payload: unknown) => {
-        controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
-        )
+        if (closed) return
+        try {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
+          )
+        } catch {
+          closed = true
+        }
       }
       try {
         for await (const value of fullStream) {
@@ -75,8 +81,18 @@ export function createGenerativeUiSseStream(
         }
       } catch {
         // The generation callbacks settle the run and refund on failure.
+        send({
+          type: 'generation-error',
+          error: 'Model gagal merespons.',
+          code: 'ERR-001',
+        })
       } finally {
-        controller.close()
+        if (!closed) {
+          closed = true
+          try {
+            controller.close()
+          } catch {}
+        }
       }
     },
   })

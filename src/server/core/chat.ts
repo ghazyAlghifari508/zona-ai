@@ -25,6 +25,7 @@ import {
   withInferenceCapacity,
 } from '../../lib/ai/inference-capacity'
 import { createMultiplexStream, type StreamEvent } from '../../lib/ai/multiplex'
+import { hardenResponseBody, hardenSseBody } from '../../lib/ai/sse-hardening'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
@@ -734,18 +735,30 @@ async function sendMessageWithinCapacity(
     })
 
     if (useNativeTools) {
-      return new Response(createGenerativeUiSseStream(result.fullStream), {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Generation-Id': genId,
-          'X-Conversation-Id': convId,
-          'X-Router-Model-Id': routerModelId,
-          ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-          ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
+      return new Response(
+        hardenSseBody({
+          upstream: createGenerativeUiSseStream(result.fullStream),
+          terminalEvent: {
+            type: 'generation-error',
+            error: 'Model gagal merespons.',
+            code: 'ERR-001',
+          },
+        }),
+        {
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Generation-Id': genId,
+            'X-Conversation-Id': convId,
+            'X-Router-Model-Id': routerModelId,
+            ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+            ...(webSearchFailed
+              ? { 'X-Web-Search-Status': 'unavailable' }
+              : {}),
+          },
         },
-      })
+      )
     }
 
     // cast boundary: AI SDK StreamTextResult version variance
@@ -781,7 +794,16 @@ async function sendMessageWithinCapacity(
       response.headers.set('X-Web-Search-Status', 'unavailable')
     }
 
-    return response
+    const hardened = hardenResponseBody(response, {
+      type: 'error',
+      errorText: 'Model gagal merespons.',
+    })
+    return hardened
+      ? new Response(hardened, {
+          status: response.status,
+          headers: response.headers,
+        })
+      : response
   } catch {
     logServerFailure('inference.single_failed', {
       stage: 'response_contract',
@@ -1658,19 +1680,52 @@ async function sendCompareWithinCapacity(
 
   void settleComparisonRunBarrier(compRun.id, genIds).catch(() => {})
 
-  const sseStream = new ReadableStream({
+  const sseStream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const reader = multiplexed.getReader()
       const encoder = new TextEncoder()
+      let closed = false
+      const send = (payload: unknown) => {
+        if (closed) return
+        try {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(payload)}\n\n`),
+          )
+        } catch {
+          closed = true
+        }
+      }
       try {
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
-          const line = `data: ${JSON.stringify(value)}\n\n`
-          controller.enqueue(encoder.encode(line))
+          if (closed) break
+          try {
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify(value)}\n\n`),
+            )
+          } catch {
+            closed = true
+            break
+          }
+        }
+      } catch {
+        for (let i = 0; i < data.modelIds.length; i++) {
+          send({
+            generationId: genIds[i],
+            modelId: data.modelIds[i],
+            type: 'generation-error',
+            error: 'Model gagal merespons.',
+            code: 'ERR-001',
+          })
         }
       } finally {
-        controller.close()
+        if (!closed) {
+          closed = true
+          try {
+            controller.close()
+          } catch {}
+        }
       }
     },
   })
@@ -1975,15 +2030,25 @@ async function retryChatWithinCapacity(
     },
   })
   if (useNativeTools) {
-    return new Response(createGenerativeUiSseStream(result.fullStream), {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Generation-Id': newGenId,
-        'X-Conversation-Id': gen.conversationId,
+    return new Response(
+      hardenSseBody({
+        upstream: createGenerativeUiSseStream(result.fullStream),
+        terminalEvent: {
+          type: 'generation-error',
+          error: 'Model gagal merespons.',
+          code: 'ERR-001',
+        },
+      }),
+      {
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive',
+          'X-Generation-Id': newGenId,
+          'X-Conversation-Id': gen.conversationId,
+        },
       },
-    })
+    )
   }
 
   // cast boundary: AI SDK StreamTextResult version variance
@@ -2011,7 +2076,16 @@ async function retryChatWithinCapacity(
       headers: { 'X-Generation-Id': newGenId },
     })
   }
-  return response
+  const hardened = hardenResponseBody(response, {
+    type: 'error',
+    errorText: 'Model gagal merespons.',
+  })
+  return hardened
+    ? new Response(hardened, {
+        status: response.status,
+        headers: response.headers,
+      })
+    : response
 }
 
 export async function stopGenerationCore({
