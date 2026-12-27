@@ -29,8 +29,6 @@ const PROBE_TOOL_MODELS = new Set([
   'gh/gpt-4.1',
   'gh/gpt-4o',
   'zro-prod/zro/deepseek-v4.1-flash',
-  'ic-prod/mercury-3',
-  'nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 ])
 
 const PROBE_MARKDOWN_ONLY_MODELS = new Set([
