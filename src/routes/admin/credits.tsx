@@ -51,6 +51,7 @@ import {
 } from '../../lib/admin/credit-adjustment'
 import { formatAdminDateTime, formatAdminNumber } from '../../lib/admin/format'
 import { formatUserRole } from '../../lib/admin/presentation'
+import { getPlanById, type PlanId } from '../../lib/pricing/plans'
 import { getAdminDashboardMetricsFn } from '../../server/functions/admin-dashboard'
 import {
   adjustUserCreditsFn,
@@ -82,6 +83,7 @@ export interface AdminCreditUserItem {
   email: string
   image: string | null
   credits: number | null
+  planId: PlanId
   role: string
   banned?: boolean | null
   createdAt: Date | string | null
@@ -107,7 +109,6 @@ export interface AdminCreditsViewProps {
 type Notice = { tone: 'success' | 'error'; text: string } | null
 
 const COLUMN_COUNT = 5
-const DEV_RESET_BALANCE = 100
 
 function CreditUserSummary({ user }: { user: AdminCreditUserItem }) {
   return (
@@ -164,6 +165,9 @@ export function AdminCreditsView({
   const [resetTargetUser, setResetTargetUser] =
     useState<AdminCreditUserItem | null>(null)
   const [isResetting, setIsResetting] = useState(false)
+  const resetAllocation = resetTargetUser
+    ? getPlanById(resetTargetUser.planId).credits
+    : null
 
   const fetchUsers = async (targetPage: number, targetSearch: string) => {
     setIsLoading(true)
@@ -360,7 +364,7 @@ export function AdminCreditsView({
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  Reset ke {DEV_RESET_BALANCE} (dev)
+                  Reset ke {getPlanById(user.planId).credits} (dev)
                 </AdminRowMenuItem>
               </AdminRowMenu>
             ) : null}
@@ -619,11 +623,12 @@ export function AdminCreditsView({
         <AdminDialogContent className="max-w-md">
           <DialogHeader>
             <AdminDialogTitle>
-              Reset saldo ke {DEV_RESET_BALANCE} kredit
+              Reset saldo ke {resetAllocation} kredit
             </AdminDialogTitle>
             <AdminDialogDescription>
-              Saldo akun ini akan diatur ulang ke {DEV_RESET_BALANCE} kredit.
-              Fitur ini hanya tersedia di lingkungan pengembangan.
+              Saldo akun ini akan diatur ulang ke alokasi kredit paket
+              efektifnya saat reset. Fitur ini hanya tersedia di lingkungan
+              pengembangan.
             </AdminDialogDescription>
           </DialogHeader>
 

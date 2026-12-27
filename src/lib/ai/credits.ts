@@ -2,6 +2,7 @@ import { inArray, sql } from 'drizzle-orm'
 import { type DatabaseTransaction, db } from '../db/index'
 import { creditTransactions } from '../db/schema'
 import { authoritativeNow } from '../pricing/clock'
+import type { PricingPlan } from '../pricing/plans'
 import { AppError } from '../utils/errors'
 
 if (typeof window !== 'undefined') {
@@ -283,30 +284,28 @@ export async function getCreditBalance(userId: string): Promise<number> {
 }
 
 export async function resetDevCredits(
-  userId: string,
-  tx?: DatabaseTransaction,
+  tx: DatabaseTransaction,
+  {
+    userId,
+    plan,
+    lockedBalance,
+  }: { userId: string; plan: PricingPlan; lockedBalance: number },
 ): Promise<number> {
-  const executor = tx ?? db
-  const prevRes = await executor.execute(
-    sql`SELECT credits FROM users WHERE id=${userId} FOR UPDATE`,
+  const allocation = plan.credits
+  const res = await tx.execute(
+    sql`UPDATE users SET credits=${allocation}, trial_credits=LEAST(trial_credits, ${allocation}) WHERE id=${userId} RETURNING credits`,
   )
-  const prevRows = getRows<{ credits: number }>(prevRes)
-  const oldBalance = prevRows[0]?.credits ?? 0
-  const diff = 100 - oldBalance
+  const [row] = getRows<{ credits: number }>(res)
+  const balance = row.credits
+  const delta = balance - lockedBalance
 
-  const res = await executor.execute(
-    sql`UPDATE users SET credits=100, trial_credits=LEAST(trial_credits, 100) WHERE id=${userId} RETURNING credits`,
-  )
-  const rows = getRows<{ credits: number }>(res)
-  const balance = rows[0]?.credits ?? 100
-
-  if (diff !== 0) {
-    await executor.insert(creditTransactions).values({
+  if (delta !== 0) {
+    await tx.insert(creditTransactions).values({
       userId,
-      amount: diff,
-      type: diff > 0 ? 'refill' : 'adjustment',
+      amount: delta,
+      type: delta > 0 ? 'refill' : 'adjustment',
       balanceAfter: balance,
-      description: `Dev reset to 100 (${diff > 0 ? '+' : ''}${diff})`,
+      description: `Admin reset ke alokasi ${plan.name} (${allocation})`,
     })
   }
   return balance

@@ -30,9 +30,15 @@ const harness = vi.hoisted(() => {
     const handle = {
       select: () => ({
         from: () => ({
+          leftJoin() {
+            return this
+          },
           where: () => {
             const promise = Promise.resolve(selectRows)
-            return Object.assign(promise, { for: () => promise })
+            return Object.assign(promise, {
+              for: () => promise,
+              limit: () => promise,
+            })
           },
           orderBy: () => Promise.resolve(selectRows),
         }),
@@ -273,12 +279,13 @@ describe('P6 audit producer snapshots and atomicity', () => {
         name: 'Pengguna Empat',
         email: 'empat@example.test',
         credits: 40,
+        storedPlanId: 'free',
+        adminPlanId: 'pro',
+        trialPlanId: null,
+        trialExpiresAt: null,
       },
     ])
-    harness.setExecuteResults([
-      { rows: [{ credits: 40 }] },
-      { rows: [{ credits: 100 }] },
-    ])
+    harness.setExecuteResults([{ rows: [{ credits: 2000 }] }])
 
     await resetDevCreditsCore({ request, targetUserId: 'user-4' })
 
@@ -290,8 +297,10 @@ describe('P6 audit producer snapshots and atomicity', () => {
     ).toHaveLength(1)
     expect(lastAuditMetadata()).toMatchObject({
       oldBalance: 40,
-      newBalance: 100,
-      delta: 60,
+      newBalance: 2000,
+      delta: 1960,
+      planId: 'pro',
+      allocation: 2000,
       targetSnapshot: { id: 'user-4', displayName: 'Pengguna Empat' },
     })
   })

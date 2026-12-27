@@ -48,6 +48,7 @@ import { formatAdminDate, formatAdminNumber } from '../../lib/admin/format'
 import { formatUserBlocked, formatUserRole } from '../../lib/admin/presentation'
 import { resolveUserListState } from '../../lib/admin/user-list-state'
 import { isProtectedAdminAccount } from '../../lib/admin/user-protection'
+import { getPlanById } from '../../lib/pricing/plans'
 import { verifyAdminAccessFn } from '../../server/functions/admin-auth'
 import {
   grantAdminProFn,
@@ -329,7 +330,7 @@ export function AdminUsersView({
         })
         setGrantNotice(
           result.changed
-            ? `Pro permanen diberikan ke ${result.email}. Kredit tidak diubah.`
+            ? `Pro permanen diberikan ke ${result.email} dengan saldo minimal ${getPlanById('pro').credits} kredit.`
             : `Hibah Pro permanen sudah aktif untuk ${result.email}; tidak ada perubahan.`,
         )
       } else {
@@ -797,7 +798,7 @@ export function AdminUsersView({
             </AdminDialogTitle>
             <AdminDialogDescription>
               {grantMode === 'grant'
-                ? 'Memberikan akses Pro permanen sampai dicabut. Kredit, peran, dan paket berbayar tidak diubah.'
+                ? `Memberikan akses Pro permanen sampai dicabut. Hibah baru memastikan saldo minimal ${getPlanById('pro').credits} kredit. Peran dan paket berbayar tidak diubah.`
                 : 'Mencabut hibah Pro. Paket efektif kembali ke paket berbayar atau Free.'}
             </AdminDialogDescription>
           </DialogHeader>

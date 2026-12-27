@@ -3,6 +3,7 @@
  */
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as auditMetadata from '../../src/lib/admin/audit-metadata'
 import { deductCredits, refundCredits } from '../../src/lib/ai/credits'
 import { auth } from '../../src/lib/auth/auth'
 import { db } from '../../src/lib/db/index'
@@ -25,6 +26,10 @@ import {
   grantAdminProCore,
   revokeAdminProCore,
 } from '../../src/server/core/admin-entitlement'
+import {
+  listUserCreditsCore,
+  resetDevCreditsCore,
+} from '../../src/server/core/credits'
 import {
   getAccountPlanAndCredits,
   resolveAccountEntitlement,
@@ -94,6 +99,21 @@ async function trialRows() {
     .where(eq(trialEntitlements.userId, USER_ID))
 }
 
+async function creditRows() {
+  return db
+    .select()
+    .from(creditTransactions)
+    .where(eq(creditTransactions.userId, USER_ID))
+    .orderBy(creditTransactions.id)
+}
+
+async function accountAuditRows() {
+  return db
+    .select()
+    .from(auditLogs)
+    .where(eq(auditLogs.targetId, USER_ID))
+}
+
 async function adminRequest() {
   vi.spyOn(auth.api, 'getSession').mockResolvedValueOnce({
     session: {
@@ -115,12 +135,12 @@ async function adminRequest() {
       banned: false,
       image: null,
     },
-  } as never)
+  })
   return new Request('http://localhost:3000/admin')
 }
 
 beforeEach(async () => {
-  await db.delete(auditLogs).where(eq(auditLogs.targetId, USER_ID))
+  await db.delete(auditLogs).where(eq(auditLogs.adminId, ADMIN_ID))
   await db.delete(users).where(eq(users.id, USER_ID))
   await db.delete(users).where(eq(users.id, ADMIN_ID))
   await db.insert(users).values({
@@ -138,7 +158,7 @@ beforeEach(async () => {
 afterEach(async () => {
   setEntitlementClock(null)
   vi.restoreAllMocks()
-  await db.delete(auditLogs).where(eq(auditLogs.targetId, USER_ID))
+  await db.delete(auditLogs).where(eq(auditLogs.adminId, ADMIN_ID))
   await db.delete(users).where(eq(users.id, USER_ID))
   await db.delete(users).where(eq(users.id, ADMIN_ID))
 })
@@ -339,7 +359,7 @@ describe('trial access and expiry', () => {
 })
 
 describe('administrative Pro grant', () => {
-  it('grants Pro by exact unique email, idempotently, without touching credits or role', async () => {
+  it('grants Pro by exact unique email and tops up only once without changing the role or paid plan', async () => {
     const request = await adminRequest()
     const first = await grantAdminProCore({
       request,
@@ -354,11 +374,27 @@ describe('administrative Pro grant', () => {
       planId: 'pro',
       effectivePlanId: 'pro',
     })
-    const user = await readUser()
-    expect(user?.credits).toBe(100)
-    expect(user?.role).toBe('user')
-    expect(user?.planId).toBe('free')
+    expect(await readUser()).toEqual({
+      credits: 2000,
+      trialCredits: 0,
+      role: 'user',
+      planId: 'free',
+    })
+    expect(await resolveAccountEntitlement(USER_ID)).toMatchObject({
+      planId: 'pro',
+      source: 'admin',
+      credits: 2000,
+    })
+    const ledger = await creditRows()
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0]).toMatchObject({
+      userId: USER_ID,
+      amount: 1900,
+      type: 'refill',
+      balanceAfter: 2000,
+    })
 
+    await db.update(users).set({ credits: 1200 }).where(eq(users.id, USER_ID))
     const replay = await grantAdminProCore({
       request: await adminRequest(),
       targetEmail: EMAIL,
@@ -371,15 +407,92 @@ describe('administrative Pro grant', () => {
       .where(eq(adminEntitlementGrants.userId, USER_ID))
     expect(live).toHaveLength(1)
     expect(live[0]?.planId).toBe('pro')
-    expect((await readUser())?.credits).toBe(100)
+    expect((await readUser())?.credits).toBe(1200)
+    expect(await creditRows()).toEqual(ledger)
 
-    const audits = await db
-      .select()
-      .from(auditLogs)
-      .where(eq(auditLogs.targetId, USER_ID))
-    expect(audits.filter((a) => a.action === 'entitlement.grant')).toHaveLength(
-      1,
+    const grants = (await accountAuditRows()).filter(
+      (a) => a.action === 'entitlement.grant',
     )
+    expect(grants).toHaveLength(1)
+    expect(grants[0]?.metadata).toMatchObject({
+      planId: 'pro',
+      permanent: true,
+      reason: 'Owner decision',
+      creditsBefore: 100,
+      creditsAfter: 2000,
+      creditsGranted: 1900,
+    })
+  })
+
+  it('serializes concurrent grants so only one creates credits', async () => {
+    const requests = [await adminRequest(), await adminRequest()]
+    const grants = await Promise.all(
+      requests.map((request) => grantAdminProCore({ request, targetEmail: EMAIL })),
+    )
+
+    expect(grants.map((grant) => grant.changed).sort()).toEqual([false, true])
+    expect((await readUser())?.credits).toBe(2000)
+    expect(await creditRows()).toHaveLength(1)
+    expect((await accountAuditRows()).map((entry) => entry.action)).toEqual([
+      'entitlement.grant',
+    ])
+  })
+
+  it('tops up an admin account without changing its role or paid plan', async () => {
+    const result = await grantAdminProCore({
+      request: await adminRequest(),
+      targetUserId: ADMIN_ID,
+    })
+    expect(result.effectivePlanId).toBe('pro')
+    const [admin] = await db
+      .select({ credits: users.credits, role: users.role, planId: users.planId })
+      .from(users)
+      .where(eq(users.id, ADMIN_ID))
+    expect(admin).toEqual({ credits: 2000, role: 'admin', planId: 'free' })
+  })
+
+  it('preserves a higher credit balance and leaves trial credits untouched', async () => {
+    at('2026-01-01T00:00:00.000Z')
+    await initializeTrialForNewAccount(USER_ID)
+    await db.update(users).set({ credits: 5000 }).where(eq(users.id, USER_ID))
+    const ledger = await creditRows()
+
+    await grantAdminProCore({
+      request: await adminRequest(),
+      targetEmail: EMAIL,
+    })
+
+    expect(await readUser()).toEqual({
+      credits: 5000,
+      trialCredits: TRIAL_CREDITS,
+      role: 'user',
+      planId: 'free',
+    })
+    expect(await creditRows()).toEqual(ledger)
+    const grants = (await accountAuditRows()).filter(
+      (a) => a.action === 'entitlement.grant',
+    )
+    expect(grants).toHaveLength(1)
+    expect(grants[0]?.metadata).toMatchObject({
+      creditsBefore: 5000,
+      creditsAfter: 5000,
+      creditsGranted: 0,
+    })
+  })
+
+  it('rolls back the grant and credit allocation together if audit metadata fails', async () => {
+    vi.spyOn(auditMetadata, 'createAuditMetadata').mockImplementationOnce(() => {
+      throw new Error('audit metadata failure')
+    })
+
+    await expect(
+      grantAdminProCore({ request: await adminRequest(), targetEmail: EMAIL }),
+    ).rejects.toThrow('audit metadata failure')
+
+    expect((await readUser())?.credits).toBe(100)
+    expect(await creditRows()).toHaveLength(0)
+    expect(await accountAuditRows()).toHaveLength(0)
+    expect((await resolveAccountEntitlement(USER_ID)).planId).toBe('free')
   })
 
   it('survives trial expiry and keeps premium access permanently', async () => {
@@ -389,6 +502,7 @@ describe('administrative Pro grant', () => {
       request: await adminRequest(),
       targetEmail: EMAIL,
     })
+    expect((await readUser())?.trialCredits).toBe(TRIAL_CREDITS)
     at('2027-06-01T00:00:00.000Z')
     const account = await resolveAccountEntitlement(USER_ID)
     expect(account.planId).toBe('pro')
@@ -443,7 +557,7 @@ describe('administrative Pro grant', () => {
         banned: false,
         image: null,
       },
-    } as never)
+    })
     const request = new Request('http://localhost:3000/admin')
     await expect(
       grantAdminProCore({ request, targetEmail: EMAIL }),
@@ -468,12 +582,98 @@ describe('administrative Pro grant', () => {
     const account = await resolveAccountEntitlement(USER_ID)
     expect(account.planId).toBe('free')
     expect(account.adminGranted).toBe(false)
+    expect(account.credits).toBe(2000)
+    expect(await creditRows()).toHaveLength(1)
 
     const replay = await revokeAdminProCore({
       request: await adminRequest(),
       targetUserId: USER_ID,
     })
     expect(replay.revoked).toBe(false)
+  })
+})
+
+describe('plan-aware administrative credit reset', () => {
+  it.each([
+    { planId: 'free', storedPlanId: 'free', credits: 250, allocation: 100 },
+    { planId: 'pro', storedPlanId: 'free', credits: 1, allocation: 2000 },
+    { planId: 'ultra', storedPlanId: 'ultra', credits: 100, allocation: 10000 },
+  ] as const)(
+    'resets the effective $planId plan to $allocation without duplicating ledger entries',
+    async ({ planId, storedPlanId, credits, allocation }) => {
+      await db
+        .update(users)
+        .set({ credits, planId: storedPlanId })
+        .where(eq(users.id, USER_ID))
+      if (planId === 'pro') {
+        await db.insert(adminEntitlementGrants).values({
+          userId: USER_ID,
+          planId: 'pro',
+          grantedByUserId: ADMIN_ID,
+          grantedByEmail: 'admin-trial@test.com',
+        })
+      }
+      expect((await resolveAccountEntitlement(USER_ID)).planId).toBe(planId)
+      const result = await resetDevCreditsCore({
+        request: await adminRequest(),
+        targetUserId: USER_ID,
+      })
+      expect(result).toEqual({ success: true, newBalance: allocation })
+      expect(await readUser()).toEqual({
+        planId: storedPlanId,
+        role: 'user',
+        credits: allocation,
+        trialCredits: 0,
+      })
+      const ledger = await creditRows()
+      expect(ledger).toHaveLength(1)
+      expect(ledger[0]).toMatchObject({
+        userId: USER_ID,
+        amount: allocation - credits,
+        balanceAfter: allocation,
+        type: allocation > credits ? 'refill' : 'adjustment',
+      })
+      const resets = (await accountAuditRows()).filter(
+        (a) => a.action === 'credit.reset',
+      )
+      expect(resets).toHaveLength(1)
+      expect(resets[0]?.metadata).toMatchObject({
+        oldBalance: credits,
+        newBalance: allocation,
+        delta: allocation - credits,
+        planId,
+        allocation,
+      })
+
+      expect(
+        await resetDevCreditsCore({
+          request: await adminRequest(),
+          targetUserId: USER_ID,
+        }),
+      ).toEqual(result)
+      expect(await creditRows()).toEqual(ledger)
+
+      const listed = await listUserCreditsCore({
+        request: await adminRequest(),
+        search: EMAIL,
+      })
+      expect(listed.users).toHaveLength(1)
+      expect(listed.users[0]).toMatchObject({ id: USER_ID, planId })
+    },
+  )
+
+  it('caps trial credits at the reset allocation when the trial has expired', async () => {
+    at('2026-01-01T00:00:00.000Z')
+    await initializeTrialForNewAccount(USER_ID)
+    at('2026-01-20T00:00:00.000Z')
+
+    expect(
+      await resetDevCreditsCore({
+        request: await adminRequest(),
+        targetUserId: USER_ID,
+      }),
+    ).toEqual({ success: true, newBalance: 100 })
+    expect((await readUser())?.trialCredits).toBe(100)
   })
 })
 

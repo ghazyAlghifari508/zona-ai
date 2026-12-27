@@ -230,7 +230,7 @@ describe('AdminUsersView', () => {
     ).not.toBe('true')
   })
 
-  it('lets the admin open the audited Pro grant dialog for their own row', async () => {
+  it('shows and confirms the Pro credit allocation for the admin’s own row', async () => {
     resolveGrantTarget.mockResolvedValue({
       userId: 'admin-1',
       email: 'admin@zona.test',
@@ -238,6 +238,17 @@ describe('AdminUsersView', () => {
       storedPlanId: 'free',
       effectivePlanId: 'free',
       trialActive: false,
+    })
+    grantAdminPro.mockResolvedValue({
+      changed: true,
+      email: adminUser.email,
+      effectivePlanId: 'pro',
+    })
+    listUsers.mockResolvedValue({
+      users: [{ ...adminUser, credits: 2000 }],
+      total: 1,
+      page: 1,
+      limit: 20,
     })
     renderUsers([adminUser])
 
@@ -249,7 +260,20 @@ describe('AdminUsersView', () => {
         data: { targetEmail: 'admin@zona.test' },
       }),
     )
-    expect(await screen.findByTestId('admin-grant-pro-modal')).toBeTruthy()
+    const dialog = await screen.findByTestId('admin-grant-pro-modal')
+    expect(dialog.textContent).toContain('2000')
+    fireEvent.change(screen.getByTestId('admin-grant-confirm-email'), {
+      target: { value: adminUser.email },
+    })
+    fireEvent.click(screen.getByTestId('admin-grant-confirm-btn'))
+
+    await waitFor(() =>
+      expect(grantAdminPro).toHaveBeenCalledWith({
+        data: { targetEmail: adminUser.email },
+      }),
+    )
+    expect((await screen.findByTestId('admin-grant-notice')).textContent).toContain('2000')
+    expect(listUsers).toHaveBeenCalledTimes(1)
   })
 
   it('permits unblocking a protected admin while keeping deletion disabled', async () => {

@@ -31,6 +31,7 @@ const member: AdminCreditUserItem = {
   email: 'budi@zona.test',
   image: null,
   credits: 100,
+  planId: 'free',
   role: 'user',
   banned: false,
   createdAt: '2026-02-03T00:00:00Z',
@@ -39,10 +40,10 @@ const member: AdminCreditUserItem = {
 
 const summary = { totalCredits: 12480, totalTransactions: 310 }
 
-function renderCredits(devResetEnabled: boolean) {
+function renderCredits(devResetEnabled: boolean, user = member) {
   return render(
     <AdminCreditsView
-      initialData={{ users: [member], total: 1, page: 1, limit: 20 }}
+      initialData={{ users: [user], total: 1, page: 1, limit: 20 }}
       summary={summary}
       devResetEnabled={devResetEnabled}
     />,
@@ -81,25 +82,33 @@ describe('AdminCreditsView', () => {
     expect(screen.queryByTestId(`reset-credits-btn-${member.id}`)).toBeNull()
   })
 
-  it('asks for confirmation before resetting a balance in development', async () => {
-    renderCredits(true)
+  it.each([
+    ['free', 100],
+    ['pro', 2000],
+    ['ultra', 10000],
+  ] as const)(
+    'confirms the %s plan allocation before resetting the balance',
+    async (planId, allocation) => {
+      resetCredits.mockResolvedValue({ success: true, newBalance: allocation })
+      renderCredits(true, { ...member, planId })
 
-    openRowMenu(member.name ?? '')
-    fireEvent.click(
-      screen.getByRole('menuitem', { name: 'Reset ke 100 (dev)' }),
-    )
+      openRowMenu(member.name ?? '')
+      fireEvent.click(
+        screen.getByRole('menuitem', { name: `Reset ke ${allocation} (dev)` }),
+      )
 
-    expect(screen.getByText('Reset saldo ke 100 kredit')).toBeTruthy()
-    expect(resetCredits).not.toHaveBeenCalled()
+      expect(screen.getByText(`Reset saldo ke ${allocation} kredit`)).toBeTruthy()
+      expect(resetCredits).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByTestId('confirm-reset-credits-btn'))
+      fireEvent.click(screen.getByTestId('confirm-reset-credits-btn'))
 
-    await waitFor(() =>
-      expect(resetCredits).toHaveBeenCalledWith({
-        data: { targetUserId: member.id },
-      }),
-    )
-  })
+      await waitFor(() =>
+        expect(resetCredits).toHaveBeenCalledWith({
+          data: { targetUserId: member.id },
+        }),
+      )
+    },
+  )
 
   it('shows the resulting balance from the same whole amount the server receives', () => {
     renderCredits(false)

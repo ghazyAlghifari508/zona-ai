@@ -141,7 +141,10 @@ describe('Admin Credit Management & Guards', () => {
       }
     })
 
-    it('should allow admin request and reset caller credits to 100', async () => {
+    it.each([
+      { targetUserId: undefined, adminPlanId: null, planId: 'free', allocation: 100 },
+      { targetUserId: 'target-user-456', adminPlanId: 'pro', planId: 'pro', allocation: 2000 },
+    ])('allows an admin to reset $planId credits for the caller or target', async ({ targetUserId, adminPlanId, planId, allocation }) => {
       vi.spyOn(auth.api, 'getSession').mockResolvedValueOnce({
         session: {
           id: 's-admin',
@@ -163,29 +166,24 @@ describe('Admin Credit Management & Guards', () => {
         },
       })
 
-      vi.spyOn(db, 'execute').mockResolvedValueOnce({
-        rows: [{ credits: 100 }],
-      } as unknown as ReturnType<typeof db.execute>)
-
       let insertedTx: unknown
       let insertedAudit: unknown
       vi.spyOn(db, 'transaction').mockImplementation(
         async (cb: (tx: unknown) => Promise<unknown>) => {
           const mockTx = {
-            execute: vi
-              .fn()
-              .mockResolvedValueOnce({ rows: [{ credits: 0 }] })
-              .mockResolvedValueOnce({ rows: [{ credits: 100 }] }),
+            execute: vi.fn().mockResolvedValueOnce({ rows: [{ credits: allocation }] }),
             select: vi.fn().mockReturnValue({
               from: vi.fn().mockReturnValue({
-                where: vi
-                  .fn()
-                  .mockReturnValue(mockSelectQuery([{ credits: 0 }])),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              set: vi.fn().mockReturnValue({
-                where: vi.fn().mockResolvedValue([]),
+                leftJoin() { return this },
+                where: vi.fn().mockReturnValue({
+                  for: vi.fn().mockResolvedValue([{ credits: 0 }]),
+                  limit: vi.fn().mockResolvedValue([{
+                    storedPlanId: 'free',
+                    adminPlanId,
+                    trialPlanId: null,
+                    trialExpiresAt: null,
+                  }]),
+                }),
               }),
             }),
             insert: vi.fn().mockImplementation((table) => {
@@ -204,124 +202,27 @@ describe('Admin Credit Management & Guards', () => {
           return cb(mockTx)
         },
       )
-      vi.spyOn(db, 'insert').mockImplementation((table) => {
-        return {
-          values: vi.fn().mockImplementation((val) => {
-            if (table === creditTransactions) {
-              insertedTx = val
-            } else if (table === auditLogs) {
-              insertedAudit = val
-            }
-            return Promise.resolve()
-          }),
-        } as unknown as ReturnType<typeof db.insert>
-      })
 
       const request = new Request('http://localhost:3000/api/credits/reset', {
         method: 'POST',
       })
-
-      const result = await resetDevCreditsCore({ request })
+      const targetId = targetUserId ?? 'admin-1'
+      const result = await resetDevCreditsCore({ request, targetUserId })
       expect(result.success).toBe(true)
-      expect(result.newBalance).toBe(100)
-
+      expect(result.newBalance).toBe(allocation)
+      expect(insertedTx).toMatchObject({
+        userId: targetId,
+        amount: allocation,
+        balanceAfter: allocation,
+        type: 'refill',
+      })
       expect(insertedAudit).toMatchObject({
         adminId: 'admin-1',
         adminEmail: 'admin@zona.ai',
         action: 'credit.reset',
-        targetId: 'admin-1',
+        targetId,
         targetType: 'user',
-      })
-    })
-
-    it('should allow admin to reset target user credits', async () => {
-      vi.spyOn(auth.api, 'getSession').mockResolvedValueOnce({
-        session: {
-          id: 's-admin',
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          userId: 'admin-1',
-          expiresAt: new Date(Date.now() + 86400000),
-          token: 'tok-admin',
-        },
-        user: {
-          id: 'admin-1',
-          email: 'admin@zona.ai',
-          name: 'Admin User',
-          emailVerified: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          role: 'admin',
-          banned: false,
-        },
-      })
-
-      vi.spyOn(db, 'execute').mockResolvedValueOnce({
-        rows: [{ credits: 100 }],
-      } as unknown as ReturnType<typeof db.execute>)
-
-      let insertedAudit: unknown
-      vi.spyOn(db, 'transaction').mockImplementation(
-        async (cb: (tx: unknown) => Promise<unknown>) => {
-          const mockTx = {
-            execute: vi
-              .fn()
-              .mockResolvedValueOnce({ rows: [{ credits: 0 }] })
-              .mockResolvedValueOnce({ rows: [{ credits: 100 }] }),
-            select: vi.fn().mockReturnValue({
-              from: vi.fn().mockReturnValue({
-                where: vi
-                  .fn()
-                  .mockReturnValue(mockSelectQuery([{ credits: 0 }])),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              set: vi.fn().mockReturnValue({
-                where: vi.fn().mockResolvedValue([]),
-              }),
-            }),
-            insert: vi.fn().mockImplementation((table) => {
-              return {
-                values: vi.fn().mockImplementation((val) => {
-                  if (table === auditLogs) {
-                    insertedAudit = val
-                  }
-                  return Promise.resolve()
-                }),
-              }
-            }),
-          }
-          return cb(mockTx)
-        },
-      )
-      vi.spyOn(db, 'insert').mockImplementation((table) => {
-        return {
-          values: vi.fn().mockImplementation((val) => {
-            if (table === auditLogs) {
-              insertedAudit = val
-            }
-            return Promise.resolve()
-          }),
-        } as unknown as ReturnType<typeof db.insert>
-      })
-
-      const request = new Request('http://localhost:3000/api/credits/reset', {
-        method: 'POST',
-      })
-
-      const result = await resetDevCreditsCore({
-        request,
-        targetUserId: 'target-user-456',
-      })
-      expect(result.success).toBe(true)
-      expect(result.newBalance).toBe(100)
-
-      expect(insertedAudit).toMatchObject({
-        adminId: 'admin-1',
-        adminEmail: 'admin@zona.ai',
-        action: 'credit.reset',
-        targetId: 'target-user-456',
-        targetType: 'user',
+        metadata: { oldBalance: 0, newBalance: allocation, delta: allocation, planId, allocation },
       })
     })
   })
@@ -775,10 +676,17 @@ describe('Admin Credit Management & Guards', () => {
         }
         return {
           from: vi.fn().mockReturnValue({
+            leftJoin() { return this },
             where: vi.fn().mockReturnValue({
               orderBy: vi.fn().mockReturnValue({
                 limit: vi.fn().mockReturnValue({
-                  offset: vi.fn().mockResolvedValue(mockUsers),
+                  offset: vi.fn().mockResolvedValue(mockUsers.map((user) => ({
+                    user,
+                    storedPlanId: 'free',
+                    adminPlanId: 'pro',
+                    trialPlanId: null,
+                    trialExpiresAt: null,
+                  }))),
                 }),
               }),
             }),
@@ -797,7 +705,7 @@ describe('Admin Credit Management & Guards', () => {
       expect(result.total).toBe(1)
       expect(result.page).toBe(1)
       expect(result.limit).toBe(10)
-      expect(result.users).toEqual(mockUsers)
+      expect(result.users).toEqual(mockUsers.map((user) => ({ ...user, planId: 'pro' })))
     })
   })
 
@@ -832,14 +740,20 @@ describe('Admin Credit Management & Guards', () => {
       expect(htmlUndefined).not.toContain('reset-credits-btn')
     })
 
-    it('should render Reset 100 Kredit button when user has admin role', () => {
+    it.each([
+      ['free', 100],
+      ['pro', 2000],
+      ['ultra', 10000],
+    ] as const)('renders the %s allocation on the admin reset button', (planId, allocation) => {
       const html = renderToStaticMarkup(
         React.createElement(CreditWidget, {
           credits: 100,
+          planId,
           user: { role: 'admin' },
         }),
       )
-      expect(html).toContain('Reset 100 Kredit')
+      expect(html).toContain(`Reset ${allocation} Kredit`)
+      expect(html).toContain(`Reset ke ${allocation} kredit`)
       expect(html).toContain('reset-credits-btn')
     })
   })

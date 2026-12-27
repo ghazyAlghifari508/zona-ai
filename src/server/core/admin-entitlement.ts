@@ -2,8 +2,8 @@
  * Administrative Pro grant. Server-only.
  *
  * A grant is a separate entitlement source: it never rewrites `users.plan_id`
- * (the paid package), never changes credits, and never assigns a role. It is
- * permanent until revoked, and a trial expiry can never remove it.
+ * (the paid package) or assigns a role. A new grant tops up the credit balance
+ * to the Pro allocation when needed and is permanent until revoked.
  */
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import {
@@ -11,9 +11,14 @@ import {
   sanitizeAuditText,
 } from '../../lib/admin/audit-metadata'
 import { requireAdminSession } from '../../lib/auth/admin-guard'
-import { db } from '../../lib/db/index'
-import { adminEntitlementGrants, auditLogs, users } from '../../lib/db/schema'
-import { isPlanId, type PlanId } from '../../lib/pricing/plans'
+import { type DatabaseTransaction, db } from '../../lib/db/index'
+import {
+  adminEntitlementGrants,
+  auditLogs,
+  creditTransactions,
+  users,
+} from '../../lib/db/schema'
+import { getPlanById, isPlanId, type PlanId } from '../../lib/pricing/plans'
 import { AppError } from '../../lib/utils/errors'
 import { resolveAccountEntitlement } from './entitlement'
 
@@ -97,8 +102,8 @@ async function resolveUserById(userId: string): Promise<AdminGrantTarget> {
   return { userId: row.id, email: row.email }
 }
 
-async function liveGrantFor(userId: string) {
-  const [row] = await db
+async function liveGrantFor(userId: string, tx?: DatabaseTransaction) {
+  const [row] = await (tx ?? db)
     .select({
       id: adminEntitlementGrants.id,
       planId: adminEntitlementGrants.planId,
@@ -163,23 +168,27 @@ export async function grantAdminProCore(params: {
       ? await resolveUserById(params.targetUserId)
       : await resolveUniqueUserByEmail(params.targetEmail ?? '')
 
-  const existing = await liveGrantFor(target.userId)
-  if (existing !== null) {
-    const effective = await resolveAccountEntitlement(target.userId)
-    return {
-      granted: true,
-      changed: false,
-      userId: target.userId,
-      email: target.email,
-      planId: isPlanId(existing.planId) ? existing.planId : GRANTABLE_PLAN_ID,
-      effectivePlanId: effective.planId,
-      grantedAt: existing.grantedAt,
-    }
-  }
-
   const now = new Date()
   const reason = sanitizeAuditText(params.reason)
-  const grantedAt = await db.transaction(async (tx) => {
+  const grant = await db.transaction(async (tx) => {
+    const [account] = await tx
+      .select({ credits: users.credits })
+      .from(users)
+      .where(eq(users.id, target.userId))
+      .for('no key update')
+    if (!account) {
+      throw new AppError('Pengguna tidak ditemukan.', 404, 'ERR-003')
+    }
+
+    const existing = await liveGrantFor(target.userId, tx)
+    if (existing !== null) {
+      return {
+        changed: false,
+        planId: isPlanId(existing.planId) ? existing.planId : GRANTABLE_PLAN_ID,
+        grantedAt: existing.grantedAt,
+      }
+    }
+
     const [inserted] = await tx
       .insert(adminEntitlementGrants)
       .values({
@@ -199,6 +208,26 @@ export async function grantAdminProCore(params: {
         'ERR-004',
       )
     }
+
+    const allocation = getPlanById(GRANTABLE_PLAN_ID).credits
+    const creditsBefore = account.credits
+    const creditsAfter = Math.max(creditsBefore, allocation)
+    const creditsGranted = creditsAfter - creditsBefore
+    if (creditsGranted > 0) {
+      await tx
+        .update(users)
+        .set({ credits: sql`GREATEST(${users.credits}, ${allocation})` })
+        .where(eq(users.id, target.userId))
+      await tx.insert(creditTransactions).values({
+        userId: target.userId,
+        amount: creditsGranted,
+        type: 'refill',
+        balanceAfter: creditsAfter,
+        description: `Hibah Pro admin: alokasi kredit Pro (${allocation})`,
+        createdAt: now,
+      })
+    }
+
     await tx.insert(auditLogs).values({
       adminId: session.user.id,
       adminEmail: session.user.email,
@@ -220,22 +249,27 @@ export async function grantAdminProCore(params: {
           status: 'pro',
           reason,
           permanent: true,
+          creditsBefore,
+          creditsAfter,
+          creditsGranted,
         },
       }),
       createdAt: now,
     })
-    return inserted.grantedAt
+    return {
+      changed: true,
+      planId: GRANTABLE_PLAN_ID,
+      grantedAt: inserted.grantedAt,
+    }
   })
 
   const effective = await resolveAccountEntitlement(target.userId)
   return {
     granted: true,
-    changed: true,
     userId: target.userId,
     email: target.email,
-    planId: GRANTABLE_PLAN_ID,
     effectivePlanId: effective.planId,
-    grantedAt,
+    ...grant,
   }
 }
 

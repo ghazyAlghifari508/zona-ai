@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { db } from '../../lib/db/index'
+import { type DatabaseTransaction, db } from '../../lib/db/index'
 import {
   adminEntitlementGrants,
   trialEntitlements,
@@ -40,12 +40,9 @@ export interface AccountPlanCredits {
   credits: number
 }
 
-interface AccountEntitlementRow {
+interface AccountPlanRow {
   storedPlanId: string | null
-  storedCredits: number | null
-  storedTrialCredits: number | null
   trialPlanId: string | null
-  trialStartedAt: Date | null
   trialExpiresAt: Date | null
   adminPlanId: string | null
 }
@@ -56,6 +53,23 @@ function toPlanId(value: string | null | undefined): PlanId {
     : DEFAULT_PLAN_ID
 }
 
+export function resolveAccountPlanFromRow(
+  row: AccountPlanRow | undefined,
+  now: Date,
+) {
+  const trialExpiresAt = row?.trialExpiresAt ?? null
+  const adminPlanId = row?.adminPlanId ?? null
+  return resolveEffectivePlan({
+    storedPlanId: toPlanId(row?.storedPlanId),
+    trial:
+      trialExpiresAt === null
+        ? null
+        : { planId: toPlanId(row?.trialPlanId), expiresAt: trialExpiresAt },
+    adminGrant: adminPlanId === null ? null : { planId: toPlanId(adminPlanId) },
+    now,
+  })
+}
+
 /**
  * Canonical account entitlement read. Every authorization path (model
  * selection, inference, credits, pricing, admin views) resolves the plan here,
@@ -63,9 +77,9 @@ function toPlanId(value: string | null | undefined): PlanId {
  */
 export async function resolveAccountEntitlement(
   userId: string,
-  options: { now?: Date } = {},
+  options: { now?: Date; tx?: DatabaseTransaction } = {},
 ): Promise<AccountEntitlement> {
-  const [row] = await db
+  const [row] = await (options.tx ?? db)
     .select({
       storedPlanId: users.planId,
       storedCredits: users.credits,
@@ -87,38 +101,12 @@ export async function resolveAccountEntitlement(
     .where(eq(users.id, userId))
     .limit(1)
 
-  const now = options.now ?? authoritativeNow()
-  const entitlementRow: AccountEntitlementRow = {
-    storedPlanId: row?.storedPlanId ?? null,
-    storedCredits: row?.storedCredits ?? null,
-    storedTrialCredits: row?.storedTrialCredits ?? null,
-    trialPlanId: row?.trialPlanId ?? null,
-    trialStartedAt: row?.trialStartedAt ?? null,
-    trialExpiresAt: row?.trialExpiresAt ?? null,
-    adminPlanId: row?.adminPlanId ?? null,
-  }
-
-  const trial =
-    entitlementRow.trialExpiresAt === null
-      ? null
-      : {
-          planId: toPlanId(entitlementRow.trialPlanId),
-          expiresAt: entitlementRow.trialExpiresAt,
-        }
-  const admin =
-    entitlementRow.adminPlanId === null
-      ? null
-      : { planId: toPlanId(entitlementRow.adminPlanId) }
-
-  const effective = resolveEffectivePlan({
-    storedPlanId: toPlanId(entitlementRow.storedPlanId),
-    trial,
-    adminGrant: admin,
-    now,
-  })
-
-  const storedCredits = entitlementRow.storedCredits ?? 0
-  const storedTrialCredits = Math.max(0, entitlementRow.storedTrialCredits ?? 0)
+  const effective = resolveAccountPlanFromRow(
+    row,
+    options.now ?? authoritativeNow(),
+  )
+  const storedCredits = row?.storedCredits ?? 0
+  const storedTrialCredits = Math.max(0, row?.storedTrialCredits ?? 0)
   const spendableTrialCredits = effective.trialActive
     ? Math.min(storedTrialCredits, storedCredits)
     : 0
@@ -129,7 +117,7 @@ export async function resolveAccountEntitlement(
     credits,
     source: effective.source,
     trialActive: effective.trialActive,
-    trialStartedAt: entitlementRow.trialStartedAt,
+    trialStartedAt: row?.trialStartedAt ?? null,
     trialExpiresAt: effective.trialExpiresAt,
     trialExpired: effective.trialExpired,
     trialCredits: spendableTrialCredits,

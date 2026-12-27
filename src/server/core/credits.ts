@@ -2,7 +2,7 @@
  * Server-only credit helpers.
  * NEVER import from client code.
  */
-import { and, count, desc, eq, ilike, or } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, isNull, or } from 'drizzle-orm'
 import {
   createAuditMetadata,
   sanitizeAuditText,
@@ -11,11 +11,21 @@ import { resetDevCredits } from '../../lib/ai/credits'
 import { requireAdminSession } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
-import { auditLogs, creditTransactions, users } from '../../lib/db/schema'
+import {
+  adminEntitlementGrants,
+  auditLogs,
+  creditTransactions,
+  trialEntitlements,
+  users,
+} from '../../lib/db/schema'
 import { authoritativeNow } from '../../lib/pricing/clock'
 import { trialDaysRemaining } from '../../lib/pricing/effective-plan'
+import { getPlanById } from '../../lib/pricing/plans'
 import { AppError } from '../../lib/utils/errors'
-import { resolveAccountEntitlement } from './entitlement'
+import {
+  resolveAccountEntitlement,
+  resolveAccountPlanFromRow,
+} from './entitlement'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/credits.ts is server-only')
@@ -62,12 +72,18 @@ export async function resetDevCreditsCore({
       })
       .from(users)
       .where(eq(users.id, targetId))
-      .for('update')
+      .for('no key update')
     if (!target) {
       throw new AppError('Pengguna tidak ditemukan.', 404, 'ERR-003')
     }
-    const oldBalance = target.credits ?? 0
-    const balance = await resetDevCredits(targetId, tx)
+    const { planId } = await resolveAccountEntitlement(targetId, { tx })
+    const plan = getPlanById(planId)
+    const oldBalance = target.credits
+    const balance = await resetDevCredits(tx, {
+      userId: targetId,
+      plan,
+      lockedBalance: oldBalance,
+    })
     const now = new Date()
     await tx.insert(auditLogs).values({
       adminId: session.user.id,
@@ -88,6 +104,8 @@ export async function resetDevCreditsCore({
           oldBalance,
           newBalance: balance,
           delta: balance - oldBalance,
+          planId,
+          allocation: plan.credits,
         },
       }),
       createdAt: now,
@@ -233,24 +251,42 @@ export async function listUserCreditsCore(params: ListUserCreditsParams) {
 
   const userRows = await db
     .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      image: users.image,
-      credits: users.credits,
-      role: users.role,
-      banned: users.banned,
-      createdAt: users.createdAt,
-      updatedAt: users.updatedAt,
+      user: {
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        image: users.image,
+        credits: users.credits,
+        role: users.role,
+        banned: users.banned,
+        createdAt: users.createdAt,
+        updatedAt: users.updatedAt,
+      },
+      storedPlanId: users.planId,
+      trialPlanId: trialEntitlements.planId,
+      trialExpiresAt: trialEntitlements.expiresAt,
+      adminPlanId: adminEntitlementGrants.planId,
     })
     .from(users)
+    .leftJoin(trialEntitlements, eq(trialEntitlements.userId, users.id))
+    .leftJoin(
+      adminEntitlementGrants,
+      and(
+        eq(adminEntitlementGrants.userId, users.id),
+        isNull(adminEntitlementGrants.revokedAt),
+      ),
+    )
     .where(whereClause)
     .orderBy(desc(users.createdAt))
     .limit(limit)
     .offset(offset)
 
+  const now = authoritativeNow()
   return {
-    users: userRows,
+    users: userRows.map((row) => ({
+      ...row.user,
+      planId: resolveAccountPlanFromRow(row, now).planId,
+    })),
     total,
     page,
     limit,

@@ -5,7 +5,7 @@ import {
   type EntitlementSummary,
   presentEntitlement,
 } from '../../lib/pricing/entitlement-summary'
-import type { PlanId } from '../../lib/pricing/plans'
+import { getPlanById, type PlanId } from '../../lib/pricing/plans'
 import { resetDevCreditsFn } from '../../server/functions/credits'
 
 type Props = {
@@ -49,7 +49,9 @@ export function CreditWidget({
   const maxCredits = Math.max(100, balance)
   const percentage = Math.min(100, Math.max(0, (balance / maxCredits) * 100))
   const isLow = balance < 20
-  const plan = presentEntitlement(planId ?? 'free', entitlement)
+  const effectivePlanId = planId ?? 'free'
+  const plan = presentEntitlement(effectivePlanId, entitlement)
+  const resetAllocation = getPlanById(effectivePlanId).credits
 
   return (
     <div data-testid="credit-widget" className="p-3">
@@ -113,7 +115,7 @@ export function CreditWidget({
             onClick={handleReset}
             disabled={resetting}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-pure-white px-2.5 py-1.5 text-[12px] font-medium text-ink transition-all hover:border-hairline-strong hover:bg-stone/5 active:scale-95 disabled:opacity-50"
-            title="Reset ke 100 kredit (Admin mode)"
+            title={`Reset ke ${resetAllocation} kredit (Admin mode)`}
           >
             <HugeiconsIcon
               icon={ZapIcon}
@@ -121,7 +123,9 @@ export function CreditWidget({
               strokeWidth={1.75}
               className="text-amber-500 shrink-0"
             />
-            <span>{resetting ? 'Mereset...' : 'Reset 100 Kredit'}</span>
+            <span>
+              {resetting ? 'Mereset...' : `Reset ${resetAllocation} Kredit`}
+            </span>
           </button>
         )}
       </div>
