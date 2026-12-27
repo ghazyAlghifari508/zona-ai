@@ -77,23 +77,41 @@ export async function runCapacityStream(
     if (signal.aborted) abort()
     else signal.addEventListener('abort', abort, { once: true })
 
+    let closed = false
     const body = new ReadableStream<Uint8Array>(
       {
-        async pull(controller) {
+        // Eagerly pump the generation stream so capacity is released when the
+        // upstream generation ends, independent of downstream consumption.
+        // Output is bounded by the model response; abort/timeout and cancel
+        // stop the pump via `reader.cancel` in `abort`.
+        async start(controller) {
           try {
-            const chunk = await reader.read()
-            if (chunk.done) controller.close()
-            else {
+            while (!closed) {
+              const chunk = await reader.read()
+              if (closed) return
+              if (chunk.done) {
+                closed = true
+                try {
+                  controller.close()
+                } catch {}
+                return
+              }
               controller.enqueue(chunk.value)
-              return
             }
           } catch (error) {
-            controller.error(error)
+            if (!closed) {
+              closed = true
+              try {
+                controller.error(error)
+              } catch {}
+            }
+          } finally {
+            signal.removeEventListener('abort', abort)
+            finish()
           }
-          signal.removeEventListener('abort', abort)
-          finish()
         },
         cancel(reason) {
+          closed = true
           client.abort(reason)
         },
       },

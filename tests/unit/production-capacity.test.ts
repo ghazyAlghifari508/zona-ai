@@ -36,6 +36,136 @@ describe('production resource limits', () => {
     expect(cancel).toHaveBeenCalledTimes(2)
   })
 
+  it('releases capacity when the generation stream ends even if the body is never read', async () => {
+    const capacity = new Capacity(2)
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const slot = capacity.acquire()
+      expect(slot).toBeTypeOf('function')
+      const release = vi.fn(() => slot?.())
+      const response = await runCapacityStream(
+        release,
+        new AbortController().signal,
+        1000,
+        async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new Uint8Array([1]))
+                controller.enqueue(new Uint8Array([2]))
+                controller.enqueue(new Uint8Array([3]))
+                controller.close()
+              },
+            }),
+          ),
+      )
+      expect(response.body).not.toBeNull()
+      await vi.waitFor(() => {
+        expect(release).toHaveBeenCalledTimes(1)
+      })
+      slot?.()
+    }
+    const next = capacity.acquire(2)
+    expect(next).toBeTypeOf('function')
+    next?.()
+  })
+
+  it('releases exactly once when the consumer cancels before draining', async () => {
+    const release = vi.fn()
+    const innerCancel = vi.fn()
+    const inner = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]))
+        controller.enqueue(new Uint8Array([2]))
+        controller.enqueue(new Uint8Array([3]))
+      },
+      cancel: innerCancel,
+    })
+    const response = await runCapacityStream(
+      release,
+      new AbortController().signal,
+      1000,
+      async () => new Response(inner),
+    )
+    await response.body?.cancel('client gone')
+    await vi.waitFor(() => {
+      expect(innerCancel).toHaveBeenCalledTimes(1)
+    })
+    expect(release).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases exactly once on timeout even when the body is never read', async () => {
+    const release = vi.fn()
+    const innerCancel = vi.fn()
+    const inner = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]))
+        controller.enqueue(new Uint8Array([2]))
+        controller.enqueue(new Uint8Array([3]))
+      },
+      cancel: innerCancel,
+    })
+    const response = await runCapacityStream(
+      release,
+      new AbortController().signal,
+      10,
+      async () => new Response(inner),
+    )
+    expect(response.body).not.toBeNull()
+    await vi.waitFor(() => {
+      expect(release).toHaveBeenCalledTimes(1)
+    })
+    expect(innerCancel).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases exactly once when a multi-chunk stream drains normally', async () => {
+    const release = vi.fn()
+    const encoder = new TextEncoder()
+    const response = await runCapacityStream(
+      release,
+      new AbortController().signal,
+      1000,
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode('a'))
+              controller.enqueue(encoder.encode('b'))
+              controller.enqueue(encoder.encode('c'))
+              controller.close()
+            },
+          }),
+        ),
+    )
+    expect(await response.text()).toBe('abc')
+    expect(release).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('releases once and propagates an upstream stream error', async () => {
+    const release = vi.fn()
+    const response = await runCapacityStream(
+      release,
+      new AbortController().signal,
+      1000,
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]))
+              controller.error(new Error('upstream failed'))
+            },
+          }),
+        ),
+    )
+    await expect(response.text()).rejects.toThrow('upstream failed')
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects oversized streamed bodies before parsing', async () => {
     const body = new ReadableStream<Uint8Array>({ start(controller) {
       controller.enqueue(new Uint8Array(12))
