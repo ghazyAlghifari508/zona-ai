@@ -180,16 +180,18 @@ export const ModelColumn = memo(function ModelColumn({
               />
             </button>
           )}
-          {hasHiddenContent === true && (
-            <CompareReadingToggle
-              pressed={isReading}
-              onPressedChange={(pressed) => {
-                if (pressed) startReading()
-                else stopReading()
-              }}
-              testId={`reading-toggle-${generation.id}`}
-            />
-          )}
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center">
+            {hasHiddenContent === true && (
+              <CompareReadingToggle
+                pressed={isReading}
+                onPressedChange={(pressed) => {
+                  if (pressed) startReading()
+                  else stopReading()
+                }}
+                testId={`reading-toggle-${generation.id}`}
+              />
+            )}
+          </div>
           {generation.status === 'completed' && generation.content && (
             <CopyButton
               content={getCopyText()}
