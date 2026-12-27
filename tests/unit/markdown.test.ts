@@ -179,6 +179,29 @@ describe('markdown math', () => {
     expect(container.textContent ?? '').toContain('const p = $x$ + \\(y\\)')
   })
 
+  it('renders multi-line bracket display math emitted by models', () => {
+    const { container } = render(
+      React.createElement(MarkdownContent, {
+        text: [
+          'Akar-akarnya adalah',
+          '',
+          '\\[',
+          'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.',
+          '\\]',
+          '',
+          'Selesai.',
+        ].join('\n'),
+      }),
+    )
+
+    const text = container.textContent ?? ''
+    expect(text).not.toContain('\\[')
+    expect(text).not.toContain('\\]')
+    expect(text).toContain('Selesai.')
+    expect(container.querySelectorAll('.katex').length).toBe(1)
+    expect(container.querySelector('.katex-display')).toBeTruthy()
+  })
+
   it('does not turn untrusted math commands into links', () => {
     const { container } = render(
       React.createElement(MarkdownContent, {

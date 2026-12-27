@@ -136,11 +136,18 @@ function displayMathLines(line: string): string[] | null {
   return [`${indent}$$`, `${indent}${sanitizeMathInner(inner)}`, `${indent}$$`]
 }
 
+// Models also emit display math as a multi-line block: an opening `\[` line, one or
+// more content lines, then a closing `\]` line. remark-math only understands `$$`,
+// so those blocks are rewritten line by line (inner delimiters sanitized per line).
+const DISPLAY_OPEN_LINE = /^\s*\\\[\s*$/
+const DISPLAY_CLOSE_LINE = /^\s*\\\]\s*$/
+
 export function normalizeInlineMath(text: string): string {
   if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
     return text
   }
   let fenceMarker: string | null = null
+  let inDisplayBlock = false
   const output: string[] = []
   for (const line of text.split('\n')) {
     if (fenceMarker) {
@@ -151,7 +158,25 @@ export function normalizeInlineMath(text: string): string {
     const opening = FENCE.exec(line)
     if (opening) {
       fenceMarker = opening[1]
+      inDisplayBlock = false
       output.push(line)
+      continue
+    }
+    if (inDisplayBlock) {
+      // A blank line means the block never closed (truncated stream): close it and
+      // let the remaining prose render normally instead of swallowing it as math.
+      if (DISPLAY_CLOSE_LINE.test(line) || line.trim() === '') {
+        output.push(`${line.slice(0, line.length - line.trimStart().length)}$$`)
+        inDisplayBlock = false
+        if (line.trim() === '') output.push(line)
+        continue
+      }
+      output.push(sanitizeMathInner(line))
+      continue
+    }
+    if (DISPLAY_OPEN_LINE.test(line)) {
+      output.push(`${line.slice(0, line.length - line.trimStart().length)}$$`)
+      inDisplayBlock = true
       continue
     }
     const display = displayMathLines(line)
