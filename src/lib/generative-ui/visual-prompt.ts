@@ -21,7 +21,7 @@ const ANIMATION_CONTRACT = [
 ].join('\n')
 
 const CONTRACT = [
-  'The spec argument is always the full envelope with version, id, kind, title?, and the matching svg/diagram/animation payload. Never pass a bare payload or raw SVG markup.',
+  'The spec argument is always the full envelope with version, id, kind, title?, and the matching svg/diagram/animation payload. Never pass a bare payload or raw SVG markup. Unknown envelope keys (such as reason) reject the entire spec.',
   SVG_CONTRACT,
   DIAGRAM_CONTRACT,
   ANIMATION_CONTRACT,
