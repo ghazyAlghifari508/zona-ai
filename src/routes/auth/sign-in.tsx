@@ -49,7 +49,7 @@ function SignIn() {
           className="inline-flex items-center justify-center gap-2.5 transition-opacity hover:opacity-85"
           title="Kembali ke Beranda"
         >
-          <BrandLogo alt="ZonaLLM" size={36} className="h-9 w-9" />
+          <BrandLogo alt="" size={36} className="h-9 w-9" />
           <span className="text-[20px] font-bold tracking-tight text-ink">
             ZonaLLM
           </span>

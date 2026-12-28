@@ -38,7 +38,8 @@ describe('Auth Pages Brand Logo Navigation', () => {
     const SignInComponent = SignInRoute.component as React.ComponentType
     render(<SignInComponent />)
 
-    const homeLink = screen.getByRole('link', { name: /zona\.ai/i })
+    // Exact name: the logo beside the wordmark must not repeat the brand.
+    const homeLink = screen.getByRole('link', { name: 'ZonaLLM' })
     expect(homeLink).toBeDefined()
     expect(homeLink.getAttribute('href')).toBe('/')
   })
@@ -47,7 +48,7 @@ describe('Auth Pages Brand Logo Navigation', () => {
     const SignUpComponent = SignUpRoute.component as React.ComponentType
     render(<SignUpComponent />)
 
-    const homeLink = screen.getByRole('link', { name: /zona\.ai/i })
+    const homeLink = screen.getByRole('link', { name: 'ZonaLLM' })
     expect(homeLink).toBeDefined()
     expect(homeLink.getAttribute('href')).toBe('/')
   })
