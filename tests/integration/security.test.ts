@@ -42,6 +42,7 @@ const NO_REQUEST_BOUNDARY = new Set([
   'artifact-profiles.ts',
   'artifact-repository.ts',
   'artifact-workspace.ts',
+  'conversation-limits.ts',
   'entitlement.ts',
   'history.ts',
   'inference-model.ts',
@@ -1141,8 +1142,8 @@ describe('security audit — static checks (SECURITY.md 20 sections)', () => {
       const delegatesToCore = content.includes("from '../core/")
       return (
         hasExport &&
-        (!content.includes('getAuthSession') &&
-          !content.includes('requireAdminSession')) &&
+        !content.includes('getAuthSession') &&
+        !content.includes('requireAdminSession') &&
         !delegatesToCore &&
         !NO_REQUEST_BOUNDARY.has(baseName(f))
       )
@@ -1158,8 +1159,8 @@ describe('security audit — static checks (SECURITY.md 20 sections)', () => {
     expect(coreFiles.length).toBeGreaterThan(0)
     const offenders = coreFiles.filter((f) => {
       return (
-        (!readFileSync(f, 'utf8').includes('getAuthSession') &&
-          !readFileSync(f, 'utf8').includes('requireAdminSession')) &&
+        !readFileSync(f, 'utf8').includes('getAuthSession') &&
+        !readFileSync(f, 'utf8').includes('requireAdminSession') &&
         !NO_REQUEST_BOUNDARY.has(baseName(f))
       )
     })
@@ -1171,6 +1172,22 @@ describe('security audit — static checks (SECURITY.md 20 sections)', () => {
     for (const name of NO_REQUEST_BOUNDARY) {
       expect(coreFiles.filter((f) => baseName(f) === name).length).toBe(1)
     }
+  })
+
+  it('conversation limit exemption is reachable only from authenticated cores', () => {
+    const core = join(SRC, 'server', 'core')
+    const importers = walk(SRC).filter((f) => {
+      const content = readFileSync(f, 'utf8')
+      return (
+        /from '[^']*core\/conversation-limits'/.test(content) ||
+        (f.startsWith(core) && content.includes("from './conversation-limits'"))
+      )
+    })
+    // Both are held to getAuthSession by the server core audit above.
+    expect(importers.map(baseName).sort()).toEqual([
+      'artifact-generation.ts',
+      'chat.ts',
+    ])
   })
 
   it('artifact planner exemption is secured by its authenticated direct caller', () => {

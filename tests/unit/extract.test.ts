@@ -37,6 +37,7 @@ vi.mock('mammoth', () => ({
 
 import { getObject } from '../../src/lib/r2/client'
 import { extractText } from '../../src/lib/rag/extract'
+import { MAX_FILE_SIZE_BYTES } from '../../src/lib/utils/constants'
 
 describe('extract', () => {
   beforeEach(() => {
@@ -57,6 +58,8 @@ describe('extract', () => {
     expect(getObject).toHaveBeenCalledWith({
       bucket: 'persisted-bucket',
       key: 'k',
+      maxBytes: MAX_FILE_SIZE_BYTES,
+      signal: expect.any(AbortSignal),
     })
   })
 

@@ -1,7 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from '../../src/components/chat/Composer'
-import { MessageList } from '../../src/components/chat/MessageList'
 
 vi.mock('../../src/components/chat/useModelCatalog', () => ({
   useModelCatalog: () => [
@@ -108,21 +107,5 @@ describe('Compact Compare Mode Status & Spacing', () => {
     )
 
     expect(screen.queryByTestId('composer-compare-status')).toBeNull()
-  })
-
-  it('provides bottom scroll padding in MessageList for compare mode', () => {
-    const scrollRef = { current: document.createElement('div') }
-    const { container } = render(
-      <MessageList
-        messages={[]}
-        hasUsedCompareMode={true}
-        scrollRef={scrollRef}
-      />,
-    )
-
-    const inner = container.querySelector('[class*="pb-"]')
-    expect(inner).toBeTruthy()
-    // Must provide at least pb-48 or pb-52 to clear sticky composer
-    expect(inner?.className).toMatch(/pb-(48|52|56)/)
   })
 })

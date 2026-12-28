@@ -105,8 +105,10 @@ describe('conversation view state', () => {
       { id: 'server-assistant', role: 'assistant' as const, content: 'Answer' },
     ]
 
+    // The persisted prompt keeps the optimistic key, so its row never remounts.
     expect(reconcileConversationMessages(persisted, current)).toEqual([
-      ...persisted,
+      { ...persisted[0], clientKey: 'local-user' },
+      persisted[1],
       current[1],
     ])
     expect(reconcileConversationMessages(persisted, current)).toHaveLength(3)
@@ -133,7 +135,9 @@ describe('conversation view state', () => {
       },
     ]
 
-    expect(reconcileConversationMessages(persisted, current)).toEqual(persisted)
+    expect(reconcileConversationMessages(persisted, current)).toEqual([
+      { ...persisted[0], clientKey: 'temporary-message' },
+    ])
   })
 
   it('keeps a single loading bubble while an optimistic generation awaits its server id', () => {
@@ -162,7 +166,10 @@ describe('conversation view state', () => {
     expect(
       result.filter((message) => message.role === 'assistant'),
     ).toHaveLength(1)
-    expect(result).toEqual([persisted[0], current[1]])
+    expect(result).toEqual([
+      { ...persisted[0], clientKey: 'local-user' },
+      current[1],
+    ])
   })
 
   it('keeps streamed content over an empty persisted placeholder of the same generation', () => {

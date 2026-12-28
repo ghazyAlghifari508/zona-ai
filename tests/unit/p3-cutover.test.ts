@@ -21,6 +21,7 @@ it('retires only the approved set when exact verified candidates remain', () => 
           ...r,
           evaluationStatus: 'verified' as const,
           routingProfile: 'general' as const,
+          creditTier: 'balanced' as const,
           creditCostMax: 3,
         }
       : r,
@@ -28,6 +29,16 @@ it('retires only the approved set when exact verified candidates remain', () => 
   expect(planP3Cutover(ready).retire.map((r) => r.routerModelId)).toEqual(
     p3Manifest.retire.map((r) => r.routerModelId),
   )
+  // Auto fails closed on premium routes, so one alone cannot replace the set.
+  expect(() =>
+    planP3Cutover(
+      ready.map((r) =>
+        r.id === candidates[0].id
+          ? { ...r, creditTier: 'premium' as const }
+          : r,
+      ),
+    ),
+  ).toThrow('without a verified candidate')
   expect(() =>
     planP3Cutover([
       ...ready,

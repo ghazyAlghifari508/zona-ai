@@ -228,6 +228,19 @@ describe('Midtrans notification', () => {
 })
 
 describe('createPaymentCore', () => {
+  // Checkout is off by default; these cases cover the enabled Midtrans path.
+  const configured = {
+    PAYMENTS_ENABLED: env.PAYMENTS_ENABLED,
+    MAYAR_ENABLED: env.MAYAR_ENABLED,
+  }
+  beforeEach(() => {
+    env.PAYMENTS_ENABLED = 'true'
+    env.MAYAR_ENABLED = 'false'
+  })
+  afterEach(() => {
+    Object.assign(env, configured)
+  })
+
   it('creates a creating row, gets a token, transitions to pending', async () => {
     mocks.createSnapTransaction.mockResolvedValue({ token: 'snap-tok-1' })
     const result = await createPaymentCore({
