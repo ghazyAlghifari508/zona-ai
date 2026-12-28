@@ -4,7 +4,8 @@
 
 import { readFile } from 'node:fs/promises'
 import { and, count, eq, inArray, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import postgres from 'postgres'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { db } from '../../src/lib/db'
 import {
   artifacts,
@@ -15,6 +16,18 @@ import {
   messages,
   users,
 } from '../../src/lib/db/schema'
+import { migrateIsolatedSchema } from './isolated-schema'
+
+// The backfill under test rewrites every eligible row it can see, so this file
+// gets its own schema. Set before `db` is imported.
+const { rootUrl, schemaName } = vi.hoisted(() => {
+  const rootUrl = process.env.DATABASE_URL ?? ''
+  const schemaName = 'zona_artifact_schema_test'
+  const scoped = new URL(rootUrl)
+  scoped.searchParams.set('options', `-csearch_path=${schemaName},public`)
+  process.env.DATABASE_URL = scoped.toString()
+  return { rootUrl, schemaName }
+})
 
 const USER_ID = 'artifact-schema-owner'
 const USER_EMAIL = 'artifact-schema-owner@example.com'
@@ -203,9 +216,29 @@ async function runBackfill() {
   }
 }
 
-beforeAll(resetFixture)
+async function withRootClient(run: (client: postgres.Sql) => Promise<void>) {
+  const client = postgres(rootUrl, { max: 1 })
+  try {
+    await run(client)
+  } finally {
+    await client.end()
+  }
+}
+
+beforeAll(async () => {
+  await withRootClient(async (client) => {
+    await client.unsafe(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`)
+    await client.unsafe(`CREATE SCHEMA ${schemaName}`)
+    await client.unsafe(`SET search_path TO ${schemaName}, public`)
+    await migrateIsolatedSchema(client, schemaName)
+  })
+  await resetFixture()
+}, 60_000)
+
 afterAll(async () => {
-  await db.delete(users).where(eq(users.id, USER_ID))
+  await withRootClient(async (client) => {
+    await client.unsafe(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`)
+  })
 })
 
 describe.sequential('artifact persistence schema', () => {

@@ -1,11 +1,9 @@
 /**
  * @vitest-environment node
  */
-import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
-import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres, { type Sql } from 'postgres'
 import {
   afterAll,
@@ -23,6 +21,7 @@ import type { retireAdminModelCore as RetireAdminModelCore } from '../../src/ser
 import type { deleteUserCore as DeleteUserCore } from '../../src/server/core/admin-users'
 import type { resetDevCreditsCore as ResetDevCreditsCore } from '../../src/server/core/credits'
 import type { updateFeedbackStatusCore as UpdateFeedbackStatusCore } from '../../src/server/core/feedback'
+import { migrateIsolatedSchema } from './isolated-schema'
 
 const connectionString = process.env.ZONA_P6_TEST_DATABASE_URL ?? ''
 const describeDb = connectionString ? describe : describe.skip
@@ -66,7 +65,7 @@ describeDb('Audit mutation rollback on isolated PostgreSQL', () => {
   let deleteUserCore: typeof DeleteUserCore
   let resetDevCreditsCore: typeof ResetDevCreditsCore
   let updateFeedbackStatusCore: typeof UpdateFeedbackStatusCore
-  let fixtureUserId: string
+  const fixtureUserId = 'audit-fixture-user'
   beforeAll(async () => {
     const root = postgres(connectionString, { max: 1 })
     try {
@@ -79,19 +78,7 @@ describeDb('Audit mutation rollback on isolated PostgreSQL', () => {
     sql = postgres(process.env.DATABASE_URL, { max: 1 })
     await sql`SET search_path TO zona_p6_audit_tx_test, public`
     database = drizzle(sql, { schema })
-    await migrate(database, {
-      migrationsFolder: path.resolve(process.cwd(), 'src/lib/db/migrations'),
-      migrationsSchema: schemaName,
-    })
-    const publicUsers =
-      await sql`SELECT id FROM public.users WHERE email NOT LIKE '%@example.com' ORDER BY created_at ASC LIMIT 1`
-    const publicUser = publicUsers[0]
-    if (!publicUser) {
-      throw new Error(
-        'No durable public user available for isolated FK fixture',
-      )
-    }
-    fixtureUserId = String(publicUser.id)
+    await migrateIsolatedSchema(sql, schemaName)
     auth = await import('../../src/lib/auth/auth')
     ;({ retireAdminModelCore } = await import(
       '../../src/server/core/admin-models'

@@ -2,10 +2,8 @@
  * @vitest-environment node
  */
 import { randomUUID } from 'node:crypto'
-import path from 'node:path'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
-import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres, { type Sql } from 'postgres'
 import {
   afterAll,
@@ -19,6 +17,8 @@ import {
 import { listAdminModelsSchema } from '../../src/lib/admin/model-list-contract'
 import * as schema from '../../src/lib/db/schema'
 import { AppError } from '../../src/lib/utils/errors'
+import { migrateIsolatedSchema } from './isolated-schema'
+
 const connectionString =
   process.env.ZONA_P7_TEST_DATABASE_URL ?? process.env.DATABASE_URL ?? ''
 const describeDb = connectionString ? describe : describe.skip
@@ -29,8 +29,6 @@ function scopedConnectionString(): string {
   url.searchParams.set('options', `-csearch_path=${schemaName},public`)
   return url.toString().replace(/^postgres:\/\//, 'postgresql://')
 }
-
-
 
 function session(role: 'user' | 'admin') {
   return {
@@ -77,10 +75,7 @@ describeDb('P7 pagination on isolated PostgreSQL', () => {
     sql = postgres(process.env.DATABASE_URL, { max: 1 })
     await sql`SET search_path TO zona_p7_pagination_test, public`
     database = drizzle(sql, { schema })
-    await migrate(database, {
-      migrationsFolder: path.resolve(process.cwd(), 'src/lib/db/migrations'),
-      migrationsSchema: schemaName,
-    })
+    await migrateIsolatedSchema(sql, schemaName)
 
     auth = await import('../../src/lib/auth/auth')
     adminModels = await import('../../src/server/core/admin-models')
@@ -335,7 +330,11 @@ describeDb('P7 pagination on isolated PostgreSQL', () => {
       page: 2,
       pageSize: 10,
     })
-    expect(before.pagination).toMatchObject({ page: 2, total: 11, totalPages: 2 })
+    expect(before.pagination).toMatchObject({
+      page: 2,
+      total: 11,
+      totalPages: 2,
+    })
     expect(before.items).toHaveLength(1)
     const id = before.items[0]?.id
     expect(id).toBeDefined()
@@ -352,7 +351,11 @@ describeDb('P7 pagination on isolated PostgreSQL', () => {
       page: 2,
       pageSize: 10,
     })
-    expect(after.pagination).toMatchObject({ page: 1, total: 10, totalPages: 1 })
+    expect(after.pagination).toMatchObject({
+      page: 1,
+      total: 10,
+      totalPages: 1,
+    })
     expect(after.items).toHaveLength(10)
   })
 

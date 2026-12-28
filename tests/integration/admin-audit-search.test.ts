@@ -1,18 +1,23 @@
 /**
  * @vitest-environment node
  */
-import path from 'node:path'
 import { and, desc, eq, inArray } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/postgres-js'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
-import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres, { type Sql } from 'postgres'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import type { auth as AuthModule } from '../../src/lib/auth/auth'
 import * as schema from '../../src/lib/db/schema'
-import type {
-  listAuditLogsCore as ListAuditLogsCore,
-} from '../../src/server/core/admin-audit'
+import type { listAuditLogsCore as ListAuditLogsCore } from '../../src/server/core/admin-audit'
+import { migrateIsolatedSchema } from './isolated-schema'
 
 const connectionString = process.env.ZONA_P6_TEST_DATABASE_URL ?? ''
 const describeDb = connectionString ? describe : describe.skip
@@ -66,10 +71,7 @@ describeDb('Audit log search on isolated PostgreSQL', () => {
     sql = postgres(process.env.DATABASE_URL, { max: 1 })
     await sql`SET search_path TO zona_p6_audit_test, public`
     database = drizzle(sql, { schema })
-    await migrate(database, {
-      migrationsFolder: path.resolve(process.cwd(), 'src/lib/db/migrations'),
-      migrationsSchema: schemaName,
-    })
+    await migrateIsolatedSchema(sql, schemaName)
     auth = await import('../../src/lib/auth/auth')
     ;({ listAuditLogsCore } = await import('../../src/server/core/admin-audit'))
   }, 60_000)
@@ -208,12 +210,15 @@ describeDb('Audit log search on isolated PostgreSQL', () => {
   it('finds target snapshots, deleted names and target IDs', async () => {
     await seedLogs()
 
-    expect((await listAuditLogsCore({ request, search: 'Tersimpan' })).items)
-      .toHaveLength(1)
-    expect((await listAuditLogsCore({ request, search: 'Nama Lama' })).items)
-      .toHaveLength(1)
-    expect((await listAuditLogsCore({ request, search: 'model-x' })).items)
-      .toHaveLength(1)
+    expect(
+      (await listAuditLogsCore({ request, search: 'Tersimpan' })).items,
+    ).toHaveLength(1)
+    expect(
+      (await listAuditLogsCore({ request, search: 'Nama Lama' })).items,
+    ).toHaveLength(1)
+    expect(
+      (await listAuditLogsCore({ request, search: 'model-x' })).items,
+    ).toHaveLength(1)
   })
 
   it('resolves and searches current target names', async () => {
@@ -221,9 +226,13 @@ describeDb('Audit log search on isolated PostgreSQL', () => {
     await seedCurrentTargets()
 
     const result = await listAuditLogsCore({ request, limit: 10 })
-    const byTargetId = new Map(result.items.map((item) => [item.targetId, item]))
+    const byTargetId = new Map(
+      result.items.map((item) => [item.targetId, item]),
+    )
 
-    expect(byTargetId.get('user-target')?.currentTargetName).toBe('Nama Saat Ini')
+    expect(byTargetId.get('user-target')?.currentTargetName).toBe(
+      'Nama Saat Ini',
+    )
     expect(byTargetId.get('model-x')?.currentTargetName).toBe('Model Saat Ini')
     expect(byTargetId.get('user-removed')?.currentTargetName).toBeNull()
 
@@ -233,9 +242,9 @@ describeDb('Audit log search on isolated PostgreSQL', () => {
       limit: 10,
     })
     expect(byUser.items.length).toBeGreaterThan(0)
-    expect(
-      byUser.items.every((item) => item.targetId === 'user-target'),
-    ).toBe(true)
+    expect(byUser.items.every((item) => item.targetId === 'user-target')).toBe(
+      true,
+    )
 
     const byModel = await listAuditLogsCore({
       request,
@@ -280,7 +289,9 @@ describeDb('Audit log search on isolated PostgreSQL', () => {
 
     const result = await listAuditLogsCore({ request, limit: 10 })
     const sameTime = result.items
-      .filter((item) => item.createdAt?.toISOString() === '2026-11-20T10:00:00.000Z')
+      .filter(
+        (item) => item.createdAt?.toISOString() === '2026-11-20T10:00:00.000Z',
+      )
       .map((item) => item.id)
 
     expect(sameTime).toHaveLength(2)
