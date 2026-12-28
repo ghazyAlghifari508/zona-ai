@@ -633,24 +633,63 @@ textarea::-webkit-scrollbar-button {
   }
 }
 
-/* Reasoning activity indicator — subtle opacity/scale pulse while active. */
-.reasoning-activity-dot {
-  animation: reasoning-pulse 1.8s ease-in-out infinite;
+/* Response activity — orbit for waiting, sequential nodes for reasoning, and
+   a highlight sweeping the label. Text never drops below the stone tone. */
+.activity-orbit {
+  animation: activity-orbit 1.4s linear infinite;
 }
-@keyframes reasoning-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: scale(0.88);
+@keyframes activity-orbit {
+  to {
+    transform: rotate(360deg);
   }
-  50% {
+}
+.activity-node {
+  animation: activity-node 1.5s ease-in-out infinite;
+}
+.activity-node:nth-of-type(2) {
+  animation-delay: 250ms;
+}
+.activity-node:nth-of-type(3) {
+  animation-delay: 500ms;
+}
+@keyframes activity-node {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
     opacity: 1;
-    transform: scale(1.08);
+  }
+}
+.activity-shimmer {
+  background:
+    linear-gradient(100deg, var(--stone) 40%, var(--ink) 50%, var(--stone) 60%)
+    100% 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: activity-shimmer 2.2s linear infinite;
+}
+@keyframes activity-shimmer {
+  to {
+    background-position: 0 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reasoning-activity-dot {
+  .activity-orbit,
+  .activity-node {
     animation: none;
-    opacity: 0.85;
+  }
+  .activity-shimmer {
+    background: none;
+    color: var(--stone);
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .activity-shimmer {
+    background: none;
+    color: CanvasText;
   }
 }

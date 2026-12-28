@@ -643,6 +643,7 @@ const MessageItem = memo(function MessageItem({
               isActive={Boolean(message.streaming)}
               hasVisibleContent={hasVisibleContent}
               searchPhase={message.searchState?.phase}
+              model={entry}
             />
           )}
           {message.artifactStatus && message.artifactStatus !== 'completed' && (

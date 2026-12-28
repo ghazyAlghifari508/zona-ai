@@ -313,6 +313,7 @@ export const ModelColumn = memo(function ModelColumn({
                 hasVisibleContent={hasVisibleContent}
                 searchPhase={effectiveSearchPhase}
                 compact={true}
+                model={entry}
               />
               <InlineCitationSourcesProvider value={citationMap}>
                 <AssistantContent

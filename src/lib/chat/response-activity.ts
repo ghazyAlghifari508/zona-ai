@@ -8,12 +8,11 @@ export const RESPONSE_ACTIVITY_THRESHOLDS = {
 } as const
 
 export const RESPONSE_ACTIVITY_COPY = {
-  waiting: 'Menunggu respons model...',
   extendedDelayNote: 'Respons model membutuhkan waktu lebih lama.',
-  reasoningActive: 'Sedang berpikir...',
+  reasoningActive: 'Sedang berpikir',
   reasoningSummaryFallback: 'Selesai berpikir',
   reasoningSubSecond: 'Berpikir kurang dari 1 detik',
-  toolActive: 'Memproses data...',
+  toolActive: 'Memproses data',
 } as const
 
 const MAX_REASONING_DURATION_MS = 3_600_000
@@ -304,27 +303,6 @@ export function finalizeResponseActivity(
     reasoningStartedAt: null,
     toolActive: false,
   }
-}
-
-export function formatWaitingLabel(elapsedMs: number): string | null {
-  if (elapsedMs < RESPONSE_ACTIVITY_THRESHOLDS.waitingLabelMs) {
-    return null
-  }
-  if (elapsedMs < RESPONSE_ACTIVITY_THRESHOLDS.waitingElapsedMs) {
-    return RESPONSE_ACTIVITY_COPY.waiting
-  }
-  const seconds = Math.max(0, Math.floor(elapsedMs / 1000))
-  return `Menunggu respons model · ${seconds} dtk`
-}
-
-export function shouldShowExtendedDelayNote(elapsedMs: number): boolean {
-  return elapsedMs >= RESPONSE_ACTIVITY_THRESHOLDS.extendedDelayNoteMs
-}
-
-export function formatReasoningActiveLabel(elapsedMs: number): string {
-  if (elapsedMs < 1_000) return RESPONSE_ACTIVITY_COPY.reasoningActive
-  const seconds = Math.max(1, Math.floor(elapsedMs / 1000))
-  return `Sedang berpikir · ${seconds} dtk`
 }
 
 export function formatReasoningSummary(
