@@ -47,6 +47,7 @@ export type StreamEvent =
       finishReason: 'stop' | 'length' | 'tool-calls' | 'error' | 'other'
     })
   | (BaseEvent & { type: 'generation-error'; error: string; code: string })
+  | (BaseEvent & { type: 'abort' })
 
 const validTypes = new Set([
   'generation-start',
@@ -66,6 +67,7 @@ const validTypes = new Set([
   'usage',
   'generation-finish',
   'generation-error',
+  'abort',
 ])
 
 export function parseStreamEvent(raw: unknown): StreamEvent {

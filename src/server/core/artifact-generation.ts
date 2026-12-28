@@ -28,6 +28,7 @@ import {
   messages,
 } from '../../lib/db/schema'
 import { env } from '../../lib/env.server'
+import type { PartialResponseSnapshot } from '../../lib/generative-ui/partial-response'
 import { retrieveContext } from '../../lib/rag/retrieve'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import { RATE_LIMIT_WINDOW_MS } from '../../lib/utils/constants'
@@ -131,14 +132,27 @@ export async function finalizeTerminalRun({
   genId,
   status,
   error,
+  partial,
 }: {
   genId: string
   status: 'completed' | 'failed' | 'cancelled'
   error?: { message: string; code?: string } | null
+  /** Output streamed before the run ended, written with the status change. */
+  partial?: PartialResponseSnapshot | null
 }): Promise<boolean> {
   const rows = await db
     .update(generationRuns)
-    .set({ status, error, completedAt: new Date() })
+    .set({
+      status,
+      error,
+      completedAt: new Date(),
+      ...(partial
+        ? {
+            content: partial.text,
+            contentParts: partial.parts.length > 0 ? partial.parts : null,
+          }
+        : {}),
+    })
     .where(
       and(eq(generationRuns.id, genId), eq(generationRuns.status, 'streaming')),
     )

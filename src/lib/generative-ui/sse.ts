@@ -63,6 +63,8 @@ const generationErrorEvent = {
   code: 'ERR-001',
 } as const
 
+const ACTIVITY_FRAME_INTERVAL_MS = 1_000
+
 export function createGenerativeUiSseStream(
   fullStream: AsyncIterable<unknown>,
   options: { heartbeatMs?: number } = {},
@@ -80,8 +82,10 @@ export function createGenerativeUiSseStream(
       let visualCount = 0
       let hasText = false
       let terminal: CompareTerminalEvent | null = null
+      let lastWriteAt = Date.now()
       const write = (chunk: Uint8Array) => {
         if (closed) return
+        lastWriteAt = Date.now()
         try {
           controller.enqueue(chunk)
         } catch {
@@ -99,6 +103,11 @@ export function createGenerativeUiSseStream(
 
       try {
         for await (const value of fullStream) {
+          // Reasoning and tool-input deltas produce no event, so without this
+          // comment the idle deadline would treat a busy provider as stalled.
+          if (Date.now() - lastWriteAt >= ACTIVITY_FRAME_INTERVAL_MS) {
+            write(encoder.encode(': activity\n\n'))
+          }
           if (reasoningStartSchema.safeParse(value).success) {
             for (const event of activityTracker.onReasoningStart()) send(event)
             continue

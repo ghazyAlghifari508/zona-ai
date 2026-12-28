@@ -16,6 +16,8 @@ export type FailureDetail = {
   schemaVersion?: number
   correlationId?: string
   category?: FailureCategory
+  errorName?: string
+  statusCode?: number
 }
 
 export function logServerFailure(

@@ -57,6 +57,10 @@ import {
 import { env } from '../../lib/env.server'
 import { buildResponsePartsFromAiContent } from '../../lib/generative-ui/ai-content'
 import {
+  createPartialResponse,
+  type PartialResponse,
+} from '../../lib/generative-ui/partial-response'
+import {
   GENERATIVE_UI_LIMITS,
   GENERATIVE_UI_VERSION,
 } from '../../lib/generative-ui/schema'
@@ -144,6 +148,11 @@ const GENERATION_TIMEOUT_EVENT = {
   code: 'ERR-004',
 } as const
 
+const EMPTY_ANSWER_ERROR = planCompareFailure({
+  timedOut: false,
+  finishReason: 'stop',
+})
+
 export async function autoTitleConversation(
   convId: string,
   prompt: string,
@@ -179,6 +188,107 @@ if (typeof window !== 'undefined') {
 
 export const controllers = new Map<string, AbortController>()
 const cancelledGenerations = new Set<string>()
+const activeResponses = new Map<
+  string,
+  { messageId: string; response: PartialResponse }
+>()
+
+function trackResponse(genId: string, messageId: string): PartialResponse {
+  const response = createPartialResponse()
+  activeResponses.set(genId, { messageId, response })
+  return response
+}
+
+function releaseRun(genId: string) {
+  controllers.delete(genId)
+  cancelledGenerations.delete(genId)
+  activeResponses.delete(genId)
+}
+
+/** Error class and HTTP status only: provider messages can echo request data. */
+function providerDiagnostics(error: unknown): {
+  errorName: string
+  statusCode?: number
+} {
+  if (!(error instanceof Error)) return { errorName: typeof error }
+  return {
+    errorName: error.name,
+    ...('statusCode' in error && typeof error.statusCode === 'number'
+      ? { statusCode: error.statusCode }
+      : {}),
+  }
+}
+
+/**
+ * Moves a run to failed or cancelled and stores the output it had already
+ * streamed in the same statement, so no reader sees one without the other.
+ */
+async function settleInterruptedRun({
+  genId,
+  status,
+  error,
+}: {
+  genId: string
+  status: 'failed' | 'cancelled'
+  error: { message: string; code: string } | null
+}): Promise<boolean> {
+  const tracked = activeResponses.get(genId)
+  const partial = tracked?.response.snapshot() ?? null
+  let won: boolean
+  try {
+    won = await finalizeTerminalRun({ genId, status, error, partial })
+  } catch (failure) {
+    if (!partial) throw failure
+    // The run must still leave 'streaming' when its output cannot be stored.
+    logServerFailure('inference.partial_persist_failed', {
+      generationId: genId,
+    })
+    return finalizeTerminalRun({ genId, status, error })
+  }
+  if (won && partial && tracked) {
+    try {
+      await db
+        .update(messages)
+        .set({ content: partial.text })
+        .where(eq(messages.id, tracked.messageId))
+    } catch {
+      // History reads fall back to the run content written above.
+      logServerFailure('inference.partial_persist_failed', {
+        generationId: genId,
+      })
+    }
+  }
+  return won
+}
+
+/** Fails and refunds a run whose provider stream ended without a final answer. */
+async function settleUnansweredRun({
+  genId,
+  userId,
+  modelId,
+  amount,
+  error,
+  reasoningContent,
+  latencyMs,
+  timeToFirstTokenMs,
+}: {
+  genId: string
+  userId: string
+  modelId: string
+  amount: number
+  error: { message: string; code: string }
+  reasoningContent: string | null
+  latencyMs: number
+  timeToFirstTokenMs: number | null
+}) {
+  const won = await settleInterruptedRun({ genId, status: 'failed', error })
+  if (!won) return
+  await db
+    .update(generationRuns)
+    .set({ reasoningContent, latencyMs, timeToFirstTokenMs })
+    .where(eq(generationRuns.id, genId))
+  await refundCredits({ userId, generationRunId: genId, modelId, amount })
+}
 
 function buildWebContextPrompt(sources: NormalizedWebSource[]): string {
   if (sources.length === 0) return ''
@@ -300,16 +410,12 @@ async function failChatGeneration({
   modelId,
   amount,
   signal,
-  partialText,
-  assistantMessageId,
 }: {
   genId: string
   userId: string
   modelId: string
   amount: number
   signal: AbortSignal
-  partialText?: string
-  assistantMessageId?: string
 }) {
   const timedOut =
     signal.reason instanceof DOMException &&
@@ -317,31 +423,19 @@ async function failChatGeneration({
   const cancelled =
     !timedOut && (signal.aborted || cancelledGenerations.has(genId))
   const code = timedOut ? 'ERR-004' : 'ERR-001'
-  const keptText = cancelled ? (partialText ?? '') : ''
   try {
-    const won = await finalizeTerminalRun({
+    const won = await settleInterruptedRun({
       genId,
       status: cancelled ? 'cancelled' : 'failed',
       error: cancelled ? null : { code, message: getZonaError(code).message },
     })
     if (won) {
-      if (keptText.trim().length > 0 && assistantMessageId) {
-        await db
-          .update(generationRuns)
-          .set({ content: keptText })
-          .where(eq(generationRuns.id, genId))
-        await db
-          .update(messages)
-          .set({ content: keptText })
-          .where(eq(messages.id, assistantMessageId))
-      }
       await refundCredits({ userId, generationRunId: genId, modelId, amount })
     }
   } catch {
     logServerFailure('inference.settlement_failed')
   } finally {
-    controllers.delete(genId)
-    cancelledGenerations.delete(genId)
+    releaseRun(genId)
   }
 }
 
@@ -350,17 +444,13 @@ function createIdleGenerationTimeoutHandler({
   userId,
   modelId,
   amount,
-  assistantMessageId,
   abortController,
-  getPartialText,
 }: {
   genId: string
   userId: string
   modelId: string
   amount: number
-  assistantMessageId: string
   abortController: AbortController
-  getPartialText: () => string
 }): () => Promise<void> {
   let triggered = false
   return async () => {
@@ -382,8 +472,6 @@ function createIdleGenerationTimeoutHandler({
       modelId,
       amount,
       signal: AbortSignal.abort(timeoutReason),
-      partialText: getPartialText(),
-      assistantMessageId,
     })
     abortController.abort(timeoutReason)
   }
@@ -581,7 +669,6 @@ async function sendMessageWithinCapacity(
   const genId = crypto.randomUUID()
   const startedAt = new Date()
   let firstTokenAt: number | null = null
-  let partialText = ''
   const startTime = Date.now()
 
   const accepted = await db.transaction(async (tx) => {
@@ -745,6 +832,7 @@ async function sendMessageWithinCapacity(
   })
   const abortController = new AbortController()
   controllers.set(genId, abortController)
+  const partialResponse = trackResponse(genId, assistantMsg.id)
   const generationSignal = AbortSignal.any([signal, abortController.signal])
   const idleDeadlineOptions = {
     idleTimeoutMs: env.GENERATION_TIMEOUT_MS,
@@ -754,9 +842,7 @@ async function sendMessageWithinCapacity(
       userId,
       modelId: input.modelId,
       amount: cost,
-      assistantMessageId: assistantMsg.id,
       abortController,
-      getPartialText: () => partialText,
     }),
   }
 
@@ -802,8 +888,6 @@ async function sendMessageWithinCapacity(
           modelId: input.modelId,
           amount: cost,
           signal: generationSignal,
-          partialText,
-          assistantMessageId: assistantMsg.id,
         }),
       onChunk: (event) => {
         if (firstTokenAt === null) {
@@ -813,8 +897,7 @@ async function sendMessageWithinCapacity(
             modelId: input.modelId,
           })
         }
-        const chunk = event?.chunk
-        if (chunk?.type === 'text-delta') partialText += chunk.text
+        partialResponse.add(event?.chunk)
       },
       onFinish: async ({
         content,
@@ -890,40 +973,21 @@ async function sendMessageWithinCapacity(
               })
             }
           } else {
-            const failedRows = await db
-              .update(generationRuns)
-              .set({
-                content: '',
-                reasoningContent: reasoningText ?? null,
-                status: 'failed',
-                error: {
-                  message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                  code: 'ERR-001',
-                },
-                latencyMs,
-                timeToFirstTokenMs: ttft,
-                completedAt: new Date(),
-              })
-              .where(
-                and(
-                  eq(generationRuns.id, genId),
-                  eq(generationRuns.status, 'streaming'),
-                ),
-              )
-              .returning({ id: generationRuns.id })
-            if (failedRows.length > 0) {
-              await refundCredits({
-                userId,
-                generationRunId: genId,
-                modelId: input.modelId,
-                amount: cost,
-              })
-            }
+            await settleUnansweredRun({
+              genId,
+              userId,
+              modelId: input.modelId,
+              amount: cost,
+              error: EMPTY_ANSWER_ERROR,
+              reasoningContent: reasoningText ?? null,
+              latencyMs,
+              timeToFirstTokenMs: ttft,
+            })
           }
         } catch {
           logServerFailure('inference.settlement_failed')
         } finally {
-          controllers.delete(genId)
+          releaseRun(genId)
         }
       },
       onError: async ({ error }) => {
@@ -933,9 +997,10 @@ async function sendMessageWithinCapacity(
           modelId: input.modelId,
           generationId: genId,
           category: 'provider_failure',
+          ...providerDiagnostics(error),
         })
         try {
-          const won = await finalizeTerminalRun({
+          const won = await settleInterruptedRun({
             genId,
             status: 'failed',
             error: {
@@ -954,9 +1019,8 @@ async function sendMessageWithinCapacity(
         } catch {
           logServerFailure('inference.settlement_failed')
         } finally {
-          controllers.delete(genId)
+          releaseRun(genId)
         }
-        void error
       },
     })
     return { result, useNativeTools }
@@ -1024,8 +1088,6 @@ async function sendMessageWithinCapacity(
               modelId: input.modelId,
               amount: cost,
               signal: generationSignal,
-              partialText,
-              assistantMessageId: assistantMsg.id,
             })
             return
           }
@@ -1235,8 +1297,6 @@ async function sendMessageWithinCapacity(
             modelId: input.modelId,
             amount: cost,
             signal: generationSignal,
-            partialText,
-            assistantMessageId: assistantMsg.id,
           })
           if (!sseClosed) {
             send({
@@ -1753,6 +1813,9 @@ async function sendCompareWithinCapacity(
     controllers.set(genIds[idx], ac)
     return ac
   })
+  const columnResponses = genIds.map((genId, idx) =>
+    trackResponse(genId, assistantMessages[idx].id),
+  )
 
   const buildCompareStreams = (
     sharedSources: NormalizedWebSource[],
@@ -1763,6 +1826,7 @@ async function sendCompareWithinCapacity(
       const modelId = data.modelIds[i]
       const routerId = routerModelIds[i]
       const assistantMsg = assistantMessages[i]
+      const partialResponse = columnResponses[i]
       const strategy = generativeUiStrategies[i] ?? 'plain-markdown'
       const useNativeTools = strategy === 'native-tools'
       const systemPrompt = makeSystemPromptFor(i, sharedSources)
@@ -1795,7 +1859,9 @@ async function sendCompareWithinCapacity(
           const eventTypes = new Set<string>(['generation-start'])
           let timedOut = false
           let terminalSent = false
-          const sendTerminal = (event: CompareTerminalEvent) => {
+          const sendTerminal = (
+            event: CompareTerminalEvent | { type: 'abort' },
+          ) => {
             if (terminalSent) return
             terminalSent = true
             try {
@@ -1854,10 +1920,8 @@ async function sendCompareWithinCapacity(
                   modelId,
                   amount: costs[i],
                   signal: generationSignal,
-                  partialText: accumulatedContent,
-                  assistantMessageId: assistantMsg.id,
                 }),
-              onChunk: () => {
+              onChunk: (event) => {
                 if (!firstTokenAts.has(genId)) {
                   firstTokenAts.set(genId, Date.now())
                   logServerEvent('inference.first_byte', {
@@ -1865,6 +1929,7 @@ async function sendCompareWithinCapacity(
                     modelId,
                   })
                 }
+                partialResponse.add(event?.chunk)
               },
               onFinish: async ({
                 content,
@@ -1887,12 +1952,15 @@ async function sendCompareWithinCapacity(
                 const finalText = assembled.text || accumulatedContent
                 const finalReasoning =
                   reasoningText || accumulatedReasoning || null
-                const settlement = settleGeneration({
-                  finalText,
-                  finishReason: fr,
-                  hasRenderableParts:
-                    assembled.hasRenderableParts || hasUiEvents,
-                })
+                // A later tool-loop step can fail after earlier steps answered.
+                const settlement = streamState.errorMessage
+                  ? 'failed'
+                  : settleGeneration({
+                      finalText,
+                      finishReason: fr,
+                      hasRenderableParts:
+                        assembled.hasRenderableParts || hasUiEvents,
+                    })
                 const hasFinalAnswer = settlement === 'completed'
 
                 console.info(
@@ -1947,47 +2015,36 @@ async function sendCompareWithinCapacity(
                       })
                     }
                   } else {
-                    // Guard: no final answer text, or the provider ended the stream with an error
-                    const failedRows = await db
-                      .update(generationRuns)
-                      .set({
-                        content: '',
-                        reasoningContent: finalReasoning,
-                        status: 'failed',
-                        error: {
-                          message:
-                            'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                          code: 'ERR-001',
-                        },
-                        latencyMs,
-                        timeToFirstTokenMs: ttft,
-                        completedAt: new Date(),
-                      })
-                      .where(
-                        and(
-                          eq(generationRuns.id, genId),
-                          eq(generationRuns.status, 'streaming'),
-                        ),
-                      )
-                      .returning({ id: generationRuns.id })
-                    if (failedRows.length > 0) {
-                      await refundCredits({
-                        userId,
-                        generationRunId: genId,
-                        modelId,
-                        amount: costs[i],
-                      })
-                    }
+                    await settleUnansweredRun({
+                      genId,
+                      userId,
+                      modelId,
+                      amount: costs[i],
+                      error: planCompareFailure({
+                        timedOut,
+                        finishReason,
+                        errorMessage: streamState.errorMessage,
+                      }),
+                      reasoningContent: finalReasoning,
+                      latencyMs,
+                      timeToFirstTokenMs: ttft,
+                    })
                   }
                 } catch {
                   logServerFailure('inference.settlement_failed')
                 } finally {
-                  controllers.delete(genId)
+                  releaseRun(genId)
                 }
               },
-              onError: () => {
+              onError: ({ error }) => {
                 recordModelFailure(routerId)
-                logServerFailure('inference.compare_failed')
+                logServerFailure('inference.compare_failed', {
+                  stage: 'provider',
+                  modelId,
+                  generationId: genId,
+                  category: 'provider_failure',
+                  ...providerDiagnostics(error),
+                })
                 streamState.errorMessage = getZonaError('ERR-001').message
               },
             })
@@ -2235,7 +2292,9 @@ async function sendCompareWithinCapacity(
               deadline.then(() => null),
             ])
             generationSignal.throwIfAborted()
-            const settlement = settleGeneration(sdkFinish)
+            const settlement = streamState.errorMessage
+              ? 'failed'
+              : settleGeneration(sdkFinish)
 
             console.info(
               `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} settlement=${settlement} contentLength=${accumulatedContent.length}`,
@@ -2247,7 +2306,7 @@ async function sendCompareWithinCapacity(
                 finishReason,
                 errorMessage: streamState.errorMessage,
               })
-              const won = await finalizeTerminalRun({
+              const won = await settleInterruptedRun({
                 genId,
                 status: 'failed',
                 error: { message: failure.message, code: failure.code },
@@ -2277,9 +2336,11 @@ async function sendCompareWithinCapacity(
             try {
               controller.close()
             } catch {}
-            controllers.delete(genId)
+            releaseRun(genId)
           } catch {
-            if (!timedOut) {
+            // A user stop is not a provider failure and gets its own frame.
+            const stopped = !timedOut && generationSignal.aborted
+            if (!timedOut && !stopped) {
               logServerFailure('inference.compare_failed')
             }
             await failChatGeneration({
@@ -2290,17 +2351,19 @@ async function sendCompareWithinCapacity(
               signal: generationSignal,
             })
             sendTerminal(
-              planCompareTerminal({
-                settlement: 'failed',
-                timedOut,
-                finishReason,
-                errorMessage: streamState.errorMessage,
-              }),
+              stopped
+                ? { type: 'abort' }
+                : planCompareTerminal({
+                    settlement: 'failed',
+                    timedOut,
+                    finishReason,
+                    errorMessage: streamState.errorMessage,
+                  }),
             )
             try {
               controller.close()
             } catch {}
-            controllers.delete(genId)
+            releaseRun(genId)
           } finally {
             clearTimeout(watchdog)
           }
@@ -2616,10 +2679,10 @@ async function retryChatWithinCapacity(
   }
   const abortController = new AbortController()
   controllers.set(newGenId, abortController)
+  const partialResponse = trackResponse(newGenId, newMsg.id)
   const generationSignal = AbortSignal.any([signal, abortController.signal])
   const startTime = Date.now()
   let firstTokenAt: number | null = null
-  let partialText = ''
   const idleDeadlineOptions = {
     idleTimeoutMs: env.GENERATION_TIMEOUT_MS,
     timeoutEvent: GENERATION_TIMEOUT_EVENT,
@@ -2628,9 +2691,7 @@ async function retryChatWithinCapacity(
       userId,
       modelId: gen.modelId,
       amount: cost,
-      assistantMessageId: newMsg.id,
       abortController,
-      getPartialText: () => partialText,
     }),
   }
   const generativeUiStrategy = await resolveGenerativeUiStrategy({
@@ -2656,8 +2717,6 @@ async function retryChatWithinCapacity(
         modelId: gen.modelId,
         amount: cost,
         signal: generationSignal,
-        partialText,
-        assistantMessageId: newMsg.id,
       }),
     onChunk: (event) => {
       if (firstTokenAt === null) {
@@ -2667,8 +2726,7 @@ async function retryChatWithinCapacity(
           modelId: gen.modelId,
         })
       }
-      const chunk = event?.chunk
-      if (chunk?.type === 'text-delta') partialText += chunk.text
+      partialResponse.add(event?.chunk)
     },
     onFinish: async ({ content, text, usage, reasoningText, finishReason }) => {
       const latencyMs = Date.now() - startTime
@@ -2702,7 +2760,7 @@ async function retryChatWithinCapacity(
           )
           .returning({ id: generationRuns.id })
         if (completedRows.length === 0) {
-          controllers.delete(newGenId)
+          releaseRun(newGenId)
           return
         }
         await db
@@ -2720,42 +2778,31 @@ async function retryChatWithinCapacity(
           })
         }
       } else {
-        const failedRows = await db
-          .update(generationRuns)
-          .set({
-            content: '',
+        try {
+          await settleUnansweredRun({
+            genId: newGenId,
+            userId,
+            modelId: gen.modelId,
+            amount: cost,
+            error: EMPTY_ANSWER_ERROR,
             reasoningContent: reasoningText ?? null,
-            status: 'failed',
-            error: {
-              message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-              code: 'ERR-001',
-            },
             latencyMs,
             timeToFirstTokenMs: ttft,
-            completedAt: new Date(),
           })
-          .where(
-            and(
-              eq(generationRuns.id, newGenId),
-              eq(generationRuns.status, 'streaming'),
-            ),
-          )
-          .returning({ id: generationRuns.id })
-        if (failedRows.length > 0) {
-          try {
-            await refundCredits({
-              userId,
-              generationRunId: newGenId,
-              modelId: gen.modelId,
-              amount: cost,
-            })
-          } catch {}
+        } catch {
+          logServerFailure('inference.settlement_failed')
         }
       }
-      controllers.delete(newGenId)
+      releaseRun(newGenId)
     },
-    onError: async () => {
-      logServerFailure('inference.retry_failed')
+    onError: async ({ error }) => {
+      logServerFailure('inference.retry_failed', {
+        stage: 'provider',
+        modelId: gen.modelId,
+        generationId: newGenId,
+        category: 'provider_failure',
+        ...providerDiagnostics(error),
+      })
       await failChatGeneration({
         genId: newGenId,
         userId,
@@ -2873,15 +2920,16 @@ export async function stopGenerationCore({
     .where(eq(creditTransactions.generationRunId, generationId))
   const alreadyRefunded = usageRows.some((row) => row.type === 'refund')
   if (alreadyRefunded) {
-    controllers.delete(generationId)
+    releaseRun(generationId)
     return { ok: true as const }
   }
   const totalUsage = usageRows
     .filter((row) => row.type === 'usage')
     .reduce((sum, row) => sum + Math.abs(row.amount), 0)
-  const won = await finalizeTerminalRun({
+  const won = await settleInterruptedRun({
     genId: generationId,
     status: 'cancelled',
+    error: null,
   })
   if (won && totalUsage > 0) {
     await refundCredits({
@@ -2891,6 +2939,6 @@ export async function stopGenerationCore({
       amount: totalUsage,
     })
   }
-  controllers.delete(generationId)
+  releaseRun(generationId)
   return { ok: true as const }
 }
