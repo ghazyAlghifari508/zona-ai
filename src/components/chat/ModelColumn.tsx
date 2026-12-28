@@ -7,6 +7,7 @@ import {
   getChecklistCopyText,
   resolveChecklistDisplay,
 } from '@/lib/chat/checklist'
+import type { ResponseActivityState } from '@/lib/chat/response-activity'
 import {
   NEUTRAL_RESPONSE_RATING,
   type ResponseRatingState,
@@ -17,7 +18,10 @@ import {
   type ResponsePart,
 } from '@/lib/generative-ui/parts'
 import { getModelProviderName } from '@/lib/models/filter'
-import { createCompletedSearchStateFromSources } from '@/lib/search/lifecycle'
+import {
+  createCompletedSearchStateFromSources,
+  type WebSearchPhase,
+} from '@/lib/search/lifecycle'
 import {
   buildSourceCitationMap,
   normalizeWebSources,
@@ -33,10 +37,10 @@ import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
 import { ReasoningSection } from './ReasoningSection'
+import { ResponseActivityIndicator } from './ResponseActivityIndicator'
 import { ResponseRatingControls } from './ResponseRatingControls'
 import { SearchActivity } from './SearchActivity'
 import { type CitationSource, SourcePreviews } from './SourcePreviews'
-import { TypingDots } from './TypingDots'
 import { useCompareCardOverflow } from './useCompareCardOverflow'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
@@ -56,12 +60,14 @@ type Generation = {
   timeToFirstTokenMs?: number | null
   error?: unknown
   artifact?: ArtifactDescriptor
+  activity?: ResponseActivityState
   webSources?: CitationSource[]
 }
 
 type Props = {
   generation: Generation
   suppressWaitingDots?: boolean
+  sharedSearchPhase?: WebSearchPhase
   hasSharedSearch?: boolean
   onRetry?: (generationId: string) => void
   onStop?: (generationId: string) => void
@@ -73,6 +79,7 @@ type Props = {
 export const ModelColumn = memo(function ModelColumn({
   generation,
   suppressWaitingDots = false,
+  sharedSearchPhase,
   hasSharedSearch = false,
   onRetry,
   onStop,
@@ -142,10 +149,10 @@ export const ModelColumn = memo(function ModelColumn({
       generation.content ?? '',
       generation.status === 'streaming',
     )
-  const isWaiting =
-    !suppressWaitingDots &&
-    (generation.status === 'streaming' || generation.status === 'queued') &&
-    !hasVisibleContent
+  const isStreamingOrQueued =
+    generation.status === 'streaming' || generation.status === 'queued'
+  const isWaiting = !suppressWaitingDots && isStreamingOrQueued
+  const effectiveSearchPhase = sharedSearchPhase ?? columnSearchState?.phase
 
   const isFailedOrEmptyCompleted =
     generation.status === 'failed' ||
@@ -304,6 +311,13 @@ export const ModelColumn = memo(function ModelColumn({
               {columnSearchState && (
                 <SearchActivity state={columnSearchState} compact={true} />
               )}
+              <ResponseActivityIndicator
+                activity={generation.activity}
+                isActive={isWaiting}
+                hasVisibleContent={hasVisibleContent}
+                searchPhase={effectiveSearchPhase}
+                compact={true}
+              />
               <InlineCitationSourcesProvider value={citationMap}>
                 <AssistantContent
                   content={generation.content ?? ''}
@@ -323,7 +337,6 @@ export const ModelColumn = memo(function ModelColumn({
                           className="chat-prose max-w-none min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink"
                         />
                       ) : null}
-                      {isWaiting && <TypingDots />}
                     </div>
                   )}
                 />

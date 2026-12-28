@@ -6,6 +6,7 @@ import {
   COMPARE_SCROLL_CLASS,
   getCompareGridClasses,
 } from '@/lib/chat/compare-card-width'
+import type { ResponseActivityState } from '@/lib/chat/response-activity'
 import type { ResponseRatingState } from '@/lib/chat/response-rating'
 import {
   createCompletedSearchStateFromSources,
@@ -32,6 +33,7 @@ type Generation = {
   timeToFirstTokenMs?: number | null
   error?: unknown
   artifact?: ArtifactDescriptor
+  activity?: ResponseActivityState
   webSources?: CitationSource[]
 }
 
@@ -167,6 +169,7 @@ export function CompareGrid({
                 <ModelColumn
                   generation={g}
                   suppressWaitingDots={suppressWaitingDots}
+                  sharedSearchPhase={sharedSearchState?.phase}
                   hasSharedSearch={Boolean(persistedSharedSearch)}
                   onRetry={isDisabled ? undefined : onRetry}
                   onStop={onStop}

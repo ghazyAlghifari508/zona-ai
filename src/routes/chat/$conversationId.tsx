@@ -80,6 +80,18 @@ import {
 } from '@/lib/chat/guest-draft'
 import { getAcceptedPromptHistory } from '@/lib/chat/prompt-history'
 import {
+  applyReasoningStatusEvent,
+  applyToolStatusEvent,
+  createInitialResponseActivity,
+  finalizeResponseActivity,
+  parseReasoningStatusEvent,
+  parseToolStatusEvent,
+  pauseResponseWaitingClock,
+  type ResponseActivityState,
+  resetResponseWaitingClock,
+  transitionResponseActivityOnContent,
+} from '@/lib/chat/response-activity'
+import {
   isSameResponseRating,
   type ResponseRatingState,
 } from '@/lib/chat/response-rating'
@@ -1273,12 +1285,16 @@ function ChatThread() {
       })),
     }
     const assistantId = crypto.randomUUID()
+    let activityState: ResponseActivityState = createInitialResponseActivity(
+      Date.now(),
+    )
     const assistantMsg: ChatMessage = {
       id: assistantId,
       role: 'assistant',
       content: '',
       modelId,
       streaming: true,
+      activity: activityState,
     }
     setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
@@ -1326,10 +1342,19 @@ function ChatThread() {
       const reader = response.body?.getReader()
       if (!reader) {
         const text = await response.text()
+        const finishedActivity = finalizeResponseActivity(
+          activityState,
+          text.trim().length > 0 ? 'completed' : 'failed',
+        )
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: text, streaming: false }
+              ? {
+                  ...m,
+                  content: text,
+                  streaming: false,
+                  activity: finishedActivity,
+                }
               : m,
           ),
         )
@@ -1366,13 +1391,24 @@ function ChatThread() {
             if (event) {
               sawSearchStatus = true
               searchState = applySearchEvent(searchState, event)
+              if (event.phase === 'started') {
+                activityState = pauseResponseWaitingClock(activityState)
+              } else if (
+                event.phase === 'completed' ||
+                event.phase === 'empty' ||
+                event.phase === 'failed'
+              ) {
+                activityState = resetResponseWaitingClock(activityState)
+              }
               const nextSearchState = searchState
+              const nextActivityState = activityState
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantId
                     ? {
                         ...m,
                         searchState: nextSearchState,
+                        activity: nextActivityState,
                         ...(event.phase === 'completed'
                           ? { webSources: event.sources }
                           : {}),
@@ -1383,6 +1419,111 @@ function ChatThread() {
             }
             return
           }
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'reasoning-status'
+          ) {
+            const event = parseReasoningStatusEvent(parsed)
+            if (event) {
+              activityState = applyReasoningStatusEvent(activityState, event)
+              const nextActivityState = activityState
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, activity: nextActivityState }
+                    : m,
+                ),
+              )
+            }
+            return
+          }
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'tool-status'
+          ) {
+            const event = parseToolStatusEvent(parsed)
+            if (event) {
+              activityState = applyToolStatusEvent(activityState, event)
+              const nextActivityState = activityState
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, activity: nextActivityState }
+                    : m,
+                ),
+              )
+            }
+            return
+          }
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'reasoning-start'
+          ) {
+            activityState = applyReasoningStatusEvent(activityState, {
+              type: 'reasoning-status',
+              phase: 'started',
+              scope: 'single',
+            })
+            const nextActivityState = activityState
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, activity: nextActivityState }
+                  : m,
+              ),
+            )
+            return
+          }
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'reasoning-delta'
+          ) {
+            const hasText = Boolean(
+              (typeof parsed.delta === 'string' && parsed.delta) ||
+                (typeof parsed.textDelta === 'string' && parsed.textDelta) ||
+                (typeof parsed.text === 'string' && parsed.text),
+            )
+            if (hasText && !activityState.reasoningActive) {
+              activityState = applyReasoningStatusEvent(activityState, {
+                type: 'reasoning-status',
+                phase: 'started',
+                scope: 'single',
+              })
+              const nextActivityState = activityState
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? { ...m, activity: nextActivityState }
+                    : m,
+                ),
+              )
+            }
+            return
+          }
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'reasoning-end'
+          ) {
+            activityState = applyReasoningStatusEvent(activityState, {
+              type: 'reasoning-status',
+              phase: 'completed',
+              scope: 'single',
+            })
+            const nextActivityState = activityState
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, activity: nextActivityState }
+                  : m,
+              ),
+            )
+            return
+          }
           if (parsed.type === 'generation-error') {
             streamError = {
               message:
@@ -1391,21 +1532,26 @@ function ChatThread() {
                   : 'Model gagal merespons.',
               code: typeof parsed.code === 'string' ? parsed.code : 'ERR-001',
             }
+            activityState =
+              finalizeResponseActivity(activityState, 'failed') ?? activityState
             return
           }
           if (parsed.type === 'ui-spec') {
             advanceSearchToGenerating()
+            activityState = transitionResponseActivityOnContent(activityState)
             const validated = validateGenerativeUiSpec(parsed.spec)
             streamParts = validated.ok
               ? appendUiSpecPart(streamParts, validated.spec)
               : appendFallbackPart(streamParts)
             const nextSearchState = searchState
+            const nextActivityState = activityState
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? {
                       ...m,
                       contentParts: streamParts,
+                      activity: nextActivityState,
                       ...(nextSearchState
                         ? { searchState: nextSearchState }
                         : {}),
@@ -1426,17 +1572,20 @@ function ChatThread() {
           }
           if (parsed.type === 'visual-spec') {
             advanceSearchToGenerating()
+            activityState = transitionResponseActivityOnContent(activityState)
             const validated = validateVisualizationSpec(parsed.spec)
             streamParts = validated.ok
               ? appendVisualSpecPart(streamParts, validated.spec)
               : appendVisualFallbackPart(streamParts)
             const nextSearchState = searchState
+            const nextActivityState = activityState
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? {
                       ...m,
                       contentParts: streamParts,
+                      activity: nextActivityState,
                       ...(nextSearchState
                         ? { searchState: nextSearchState }
                         : {}),
@@ -1463,9 +1612,11 @@ function ChatThread() {
           delta = data
         }
         advanceSearchToGenerating()
+        activityState = transitionResponseActivityOnContent(activityState)
         fullText += delta
         streamParts = appendTextPart(streamParts, delta)
         const nextSearchState = searchState
+        const nextActivityState = activityState
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
@@ -1473,6 +1624,7 @@ function ChatThread() {
                   ...m,
                   content: fullText,
                   contentParts: streamParts,
+                  activity: nextActivityState,
                   ...(nextSearchState ? { searchState: nextSearchState } : {}),
                 }
               : m,
@@ -1511,6 +1663,10 @@ function ChatThread() {
         message: string
         code: string
       } | null
+      const finalizedActivity = finalizeResponseActivity(
+        activityState,
+        hasFinalText && !terminalError ? 'completed' : 'failed',
+      )
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -1520,6 +1676,7 @@ function ChatThread() {
                   content: fullText,
                   contentParts: streamParts,
                   streaming: false,
+                  activity: finalizedActivity,
                   ...(finalizedSearchState
                     ? { searchState: finalizedSearchState }
                     : {}),
@@ -1535,6 +1692,7 @@ function ChatThread() {
                   content: '',
                   contentParts: undefined,
                   streaming: false,
+                  activity: finalizedActivity,
                   ...(finalizedSearchState
                     ? { searchState: finalizedSearchState }
                     : {}),
@@ -1581,6 +1739,7 @@ function ChatThread() {
                   content:
                     'Kredit tidak mencukupi. Silakan top up paket untuk lanjut.',
                   streaming: false,
+                  activity: finalizeResponseActivity(m.activity, 'failed'),
                 }
               : m,
           ),
@@ -1599,6 +1758,7 @@ function ChatThread() {
                   errorCode: err.code,
                   errorMessage: userMessage,
                   streaming: false,
+                  activity: finalizeResponseActivity(m.activity, 'failed'),
                 }
               : m,
           ),
@@ -1797,11 +1957,13 @@ function ChatThread() {
       })),
     }
     const compareAssistantId = crypto.randomUUID()
+    const compareStartedAt = Date.now()
     const initialGens = modelIds.map((mid) => ({
       id: crypto.randomUUID(),
       modelId: mid,
       status: 'streaming',
       content: '',
+      activity: createInitialResponseActivity(compareStartedAt),
     }))
     const compareMsg: ChatMessage = {
       id: compareAssistantId,
@@ -1875,6 +2037,9 @@ function ChatThread() {
           finishReason: string | null
         }
       >()
+      const modelActivities = modelIds.map(() =>
+        createInitialResponseActivity(compareStartedAt),
+      )
       for (const mid of modelIds) {
         modelStats.set(mid, {
           eventTypes: new Set<string>(),
@@ -1896,19 +2061,38 @@ function ChatThread() {
               sawCompareSearchStatus = true
               sharedSearchState = applySearchEvent(sharedSearchState, event)
               const nextShared = sharedSearchState
+              if (event.phase === 'started') {
+                for (let idx = 0; idx < modelActivities.length; idx += 1) {
+                  modelActivities[idx] = pauseResponseWaitingClock(
+                    modelActivities[idx],
+                  )
+                }
+              } else if (
+                event.phase === 'completed' ||
+                event.phase === 'empty' ||
+                event.phase === 'failed'
+              ) {
+                for (let idx = 0; idx < modelActivities.length; idx += 1) {
+                  modelActivities[idx] = resetResponseWaitingClock(
+                    modelActivities[idx],
+                  )
+                }
+              }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === compareAssistantId
                     ? {
                         ...m,
                         sharedSearchState: nextShared,
-                        ...(event.phase === 'completed' && m.compareGenerations
-                          ? {
-                              compareGenerations: m.compareGenerations.map(
-                                (g) => ({ ...g, webSources: event.sources }),
-                              ),
-                            }
-                          : {}),
+                        compareGenerations: m.compareGenerations?.map(
+                          (g, i) => ({
+                            ...g,
+                            activity: modelActivities[i] ?? g.activity,
+                            ...(event.phase === 'completed'
+                              ? { webSources: event.sources }
+                              : {}),
+                          }),
+                        ),
                       }
                     : m,
                 ),
@@ -1943,8 +2127,81 @@ function ChatThread() {
                           ...g,
                           id: event.generationId,
                           serverGenerationId: event.generationId,
+                          activity: modelActivities[modelIdx],
                         }
                       : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'reasoning-status') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                modelActivities[idx] = applyReasoningStatusEvent(
+                  modelActivities[idx],
+                  event,
+                )
+                const nextActivity = modelActivities[idx]
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx ? { ...g, activity: nextActivity } : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'tool-status') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                modelActivities[idx] = applyToolStatusEvent(
+                  modelActivities[idx],
+                  event,
+                )
+                const nextActivity = modelActivities[idx]
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx ? { ...g, activity: nextActivity } : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'reasoning-start') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                modelActivities[idx] = applyReasoningStatusEvent(
+                  modelActivities[idx],
+                  {
+                    type: 'reasoning-status',
+                    phase: 'started',
+                    scope: 'compare',
+                  },
+                )
+                const nextActivity = modelActivities[idx]
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx ? { ...g, activity: nextActivity } : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'reasoning-end') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                modelActivities[idx] = applyReasoningStatusEvent(
+                  modelActivities[idx],
+                  {
+                    type: 'reasoning-status',
+                    phase: 'completed',
+                    scope: 'compare',
+                  },
+                )
+                const nextActivity = modelActivities[idx]
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx ? { ...g, activity: nextActivity } : g,
                   ),
                 )
               }
@@ -1957,11 +2214,23 @@ function ChatThread() {
                   s.hasReasoning = true
                   s.eventTypes.add('reasoning-delta')
                 }
+                if (!modelActivities[idx]?.reasoningActive) {
+                  modelActivities[idx] = applyReasoningStatusEvent(
+                    modelActivities[idx],
+                    {
+                      type: 'reasoning-status',
+                      phase: 'started',
+                      scope: 'compare',
+                    },
+                  )
+                }
+                const nextActivity = modelActivities[idx]
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
                       ? {
                           ...g,
+                          activity: nextActivity,
                           reasoningContent:
                             (g.reasoningContent ?? '') + event.text,
                         }
@@ -1978,11 +2247,16 @@ function ChatThread() {
                   s.hasText = true
                   s.eventTypes.add('text-delta')
                 }
+                modelActivities[idx] = transitionResponseActivityOnContent(
+                  modelActivities[idx],
+                )
+                const nextActivity = modelActivities[idx]
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
                       ? {
                           ...g,
+                          activity: nextActivity,
                           content: (g.content ?? '') + event.text,
                           contentParts: appendTextPart(
                             g.contentParts ?? [],
@@ -1998,12 +2272,17 @@ function ChatThread() {
                 genIdToIndex.get(event.generationId) ??
                 modelIds.indexOf(event.modelId)
               if (idx !== -1) {
+                modelActivities[idx] = transitionResponseActivityOnContent(
+                  modelActivities[idx],
+                )
+                const nextActivity = modelActivities[idx]
                 const validated = validateGenerativeUiSpec(event.spec)
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
                       ? {
                           ...g,
+                          activity: nextActivity,
                           contentParts: validated.ok
                             ? appendUiSpecPart(
                                 g.contentParts ?? [],
@@ -2038,12 +2317,17 @@ function ChatThread() {
                 genIdToIndex.get(event.generationId) ??
                 modelIds.indexOf(event.modelId)
               if (idx !== -1) {
+                modelActivities[idx] = transitionResponseActivityOnContent(
+                  modelActivities[idx],
+                )
+                const nextActivity = modelActivities[idx]
                 const validated = validateVisualizationSpec(event.spec)
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
                       ? {
                           ...g,
+                          activity: nextActivity,
                           contentParts: validated.ok
                             ? appendVisualSpecPart(
                                 g.contentParts ?? [],
@@ -2090,10 +2374,16 @@ function ChatThread() {
                       (g.contentParts ?? []).some(
                         (part) => part.kind !== 'text',
                       )
+                    const nextActivity = finalizeResponseActivity(
+                      modelActivities[idx],
+                      hasValidAnswer ? 'completed' : 'failed',
+                    )
+                    if (nextActivity) modelActivities[idx] = nextActivity
                     if (!hasValidAnswer) {
                       return {
                         ...g,
                         status: 'failed',
+                        activity: nextActivity,
                         error: {
                           message:
                             'Model tidak menghasilkan jawaban akhir. Coba lagi.',
@@ -2101,7 +2391,7 @@ function ChatThread() {
                         },
                       }
                     }
-                    return { ...g, status: 'completed' }
+                    return { ...g, status: 'completed', activity: nextActivity }
                   }),
                 )
               }
@@ -2111,12 +2401,18 @@ function ChatThread() {
                 modelIds.indexOf(event.modelId)
               if (idx !== -1) {
                 if (s) s.eventTypes.add('generation-error')
+                const nextActivity = finalizeResponseActivity(
+                  modelActivities[idx],
+                  'failed',
+                )
+                if (nextActivity) modelActivities[idx] = nextActivity
                 updateCompareGen((gens) =>
                   gens.map((g, i) =>
                     i === idx
                       ? {
                           ...g,
                           status: 'failed',
+                          activity: nextActivity,
                           error: { message: event.error, code: event.code },
                         }
                       : g,
@@ -2167,22 +2463,35 @@ function ChatThread() {
 
       // Guard: all compare generations must have valid final content or be marked failed
       updateCompareGen((gens) =>
-        gens.map((g) => {
-          if (g.status === 'failed') return g
-          const hasValidAnswer = Boolean(
-            g.content && g.content.trim().length > 0,
+        gens.map((g, i) => {
+          if (g.status === 'failed') {
+            return {
+              ...g,
+              activity: finalizeResponseActivity(
+                modelActivities[i] ?? g.activity,
+                'failed',
+              ),
+            }
+          }
+          const hasValidAnswer =
+            Boolean(g.content && g.content.trim().length > 0) ||
+            (g.contentParts ?? []).some((part) => part.kind !== 'text')
+          const nextActivity = finalizeResponseActivity(
+            modelActivities[i] ?? g.activity,
+            hasValidAnswer ? 'completed' : 'failed',
           )
           if (!hasValidAnswer) {
             return {
               ...g,
               status: 'failed',
+              activity: nextActivity,
               error: {
                 message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
                 code: 'ERR-001',
               },
             }
           }
-          return { ...g, status: 'completed' }
+          return { ...g, status: 'completed', activity: nextActivity }
         }),
       )
 
@@ -2204,16 +2513,21 @@ function ChatThread() {
                 ...(finalizedSharedSearch
                   ? { sharedSearchState: finalizedSharedSearch }
                   : {}),
-                compareGenerations: m.compareGenerations?.map((g) => {
+                compareGenerations: m.compareGenerations?.map((g, i) => {
                   if (g.status === 'failed') return g
-                  const hasValidAnswer = Boolean(
-                    g.content && g.content.trim().length > 0,
+                  const hasValidAnswer =
+                    Boolean(g.content && g.content.trim().length > 0) ||
+                    (g.contentParts ?? []).some((part) => part.kind !== 'text')
+                  const nextActivity = finalizeResponseActivity(
+                    modelActivities[i] ?? g.activity,
+                    hasValidAnswer ? 'completed' : 'failed',
                   )
                   return hasValidAnswer
-                    ? { ...g, status: 'completed' }
+                    ? { ...g, status: 'completed', activity: nextActivity }
                     : {
                         ...g,
                         status: 'failed',
+                        activity: nextActivity,
                         error: {
                           message:
                             'Model tidak menghasilkan jawaban akhir. Coba lagi.',
@@ -2262,6 +2576,10 @@ function ChatThread() {
                     ? {
                         ...g,
                         status: 'failed',
+                        activity: finalizeResponseActivity(
+                          g.activity,
+                          'failed',
+                        ),
                         content: errorContent,
                         error: {
                           message: errorContent,
@@ -2335,7 +2653,14 @@ function ChatThread() {
                   : transitionSearchPhase(m.sharedSearchState, 'cancelled'),
                 compareGenerations: m.compareGenerations?.map((g) =>
                   g.serverGenerationId && stopped.has(g.serverGenerationId)
-                    ? { ...g, status: 'cancelled' }
+                    ? {
+                        ...g,
+                        status: 'cancelled',
+                        activity: finalizeResponseActivity(
+                          g.activity,
+                          'cancelled',
+                        ),
+                      }
                     : g,
                 ),
               }
@@ -2364,6 +2689,7 @@ function ChatThread() {
           ? {
               ...m,
               streaming: false,
+              activity: finalizeResponseActivity(m.activity, 'cancelled'),
               searchState: transitionSearchPhase(m.searchState, 'cancelled'),
               sharedSearchState: transitionSearchPhase(
                 m.sharedSearchState,
@@ -2398,7 +2724,14 @@ function ChatThread() {
               ...m,
               compareGenerations: m.compareGenerations.map((g) =>
                 g.serverGenerationId === stoppedGenerationId
-                  ? { ...g, status: 'cancelled' }
+                  ? {
+                      ...g,
+                      status: 'cancelled',
+                      activity: finalizeResponseActivity(
+                        g.activity,
+                        'cancelled',
+                      ),
+                    }
                   : g,
               ),
             }
@@ -2420,6 +2753,8 @@ function ChatThread() {
         generation.id === genId || generation.serverGenerationId === genId,
     )
     if (!retryMessage || !targetGeneration) return
+    let retryActivityState: ResponseActivityState =
+      createInitialResponseActivity(Date.now())
     setIsStreaming(true)
     setMessages((prev) =>
       prev.map((m) =>
@@ -2432,6 +2767,7 @@ function ChatThread() {
                   ? {
                       ...g,
                       status: 'streaming',
+                      activity: retryActivityState,
                       content: '',
                       contentParts: undefined,
                       error: undefined,
@@ -2490,6 +2826,10 @@ function ChatThread() {
       const reader = response.body?.getReader()
       if (!reader) {
         const text = await response.text()
+        const finishedRetryActivity = finalizeResponseActivity(
+          retryActivityState,
+          text.trim().length > 0 ? 'completed' : 'failed',
+        )
         setMessages((prev) =>
           prev.map((m) =>
             m.compareGenerations
@@ -2497,7 +2837,12 @@ function ChatThread() {
                   ...m,
                   compareGenerations: m.compareGenerations.map((g) =>
                     g.id === genId
-                      ? { ...g, content: text, status: 'completed' }
+                      ? {
+                          ...g,
+                          content: text,
+                          status: 'completed',
+                          activity: finishedRetryActivity,
+                        }
                       : g,
                   ),
                 }
@@ -2524,7 +2869,58 @@ function ChatThread() {
         } catch {
           parsed = null
         }
+        if (parsed?.type === 'reasoning-status') {
+          const event = parseReasoningStatusEvent(parsed)
+          if (event) {
+            retryActivityState = applyReasoningStatusEvent(
+              retryActivityState,
+              event,
+            )
+            const nextActivity = retryActivityState
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.compareGenerations
+                  ? {
+                      ...m,
+                      compareGenerations: m.compareGenerations.map((g) =>
+                        g.id === genId ? { ...g, activity: nextActivity } : g,
+                      ),
+                    }
+                  : m,
+              ),
+            )
+          }
+          return
+        }
+        if (parsed?.type === 'tool-status') {
+          const event = parseToolStatusEvent(parsed)
+          if (event) {
+            retryActivityState = applyToolStatusEvent(retryActivityState, event)
+            const nextActivity = retryActivityState
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.compareGenerations
+                  ? {
+                      ...m,
+                      compareGenerations: m.compareGenerations.map((g) =>
+                        g.id === genId ? { ...g, activity: nextActivity } : g,
+                      ),
+                    }
+                  : m,
+              ),
+            )
+          }
+          return
+        }
+        if (parsed?.type === 'generation-error') {
+          retryActivityState =
+            finalizeResponseActivity(retryActivityState, 'failed') ??
+            retryActivityState
+          return
+        }
         if (parsed?.type === 'ui-spec') {
+          retryActivityState =
+            transitionResponseActivityOnContent(retryActivityState)
           const validated = validateGenerativeUiSpec(parsed.spec)
           retryParts = validated.ok
             ? appendUiSpecPart(retryParts, validated.spec)
@@ -2532,6 +2928,8 @@ function ChatThread() {
         } else if (parsed?.type === 'ui-fallback') {
           retryParts = appendFallbackPart(retryParts)
         } else if (parsed?.type === 'visual-spec') {
+          retryActivityState =
+            transitionResponseActivityOnContent(retryActivityState)
           const validated = validateVisualizationSpec(parsed.spec)
           retryParts = validated.ok
             ? appendVisualSpecPart(retryParts, validated.spec)
@@ -2546,12 +2944,17 @@ function ChatThread() {
                 ? parsed.textDelta
                 : null
           if (delta === null) return
+          retryActivityState =
+            transitionResponseActivityOnContent(retryActivityState)
           full += delta
           retryParts = appendTextPart(retryParts, delta)
         } else {
+          retryActivityState =
+            transitionResponseActivityOnContent(retryActivityState)
           full += data
           retryParts = appendTextPart(retryParts, data)
         }
+        const nextActivity = retryActivityState
         setMessages((prev) =>
           prev.map((m) =>
             m.compareGenerations
@@ -2559,7 +2962,12 @@ function ChatThread() {
                   ...m,
                   compareGenerations: m.compareGenerations.map((g) =>
                     g.id === genId
-                      ? { ...g, content: full, contentParts: retryParts }
+                      ? {
+                          ...g,
+                          content: full,
+                          contentParts: retryParts,
+                          activity: nextActivity,
+                        }
                       : g,
                   ),
                 }
@@ -2582,6 +2990,10 @@ function ChatThread() {
       const hasRetryContent =
         Boolean(full && full.trim().length > 0) ||
         retryParts.some((part) => part.kind !== 'text')
+      const finalizedRetryActivity = finalizeResponseActivity(
+        retryActivityState,
+        hasRetryContent ? 'completed' : 'failed',
+      )
       setMessages((prev) =>
         prev.map((m) =>
           m.compareGenerations
@@ -2595,6 +3007,7 @@ function ChatThread() {
                           content: full,
                           contentParts: retryParts,
                           status: 'completed',
+                          activity: finalizedRetryActivity,
                           error: undefined,
                         }
                       : {
@@ -2602,6 +3015,7 @@ function ChatThread() {
                           content: '',
                           contentParts: undefined,
                           status: 'failed',
+                          activity: finalizedRetryActivity,
                           error: {
                             message:
                               'Model tidak menghasilkan jawaban akhir. Coba lagi.',
@@ -2628,6 +3042,10 @@ function ChatThread() {
                     ? {
                         ...g,
                         status: 'failed',
+                        activity: finalizeResponseActivity(
+                          g.activity,
+                          'failed',
+                        ),
                         error: { message: msg, code: 'ERR-001' },
                         content: '',
                         contentParts: undefined,

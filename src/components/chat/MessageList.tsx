@@ -24,6 +24,7 @@ import {
   COMPARE_GUTTER_CLASS,
   COMPARE_MAX_WIDTH_CLASS,
 } from '@/lib/chat/compare-card-width'
+import type { ResponseActivityState } from '@/lib/chat/response-activity'
 import {
   NEUTRAL_RESPONSE_RATING,
   type ResponseRatingState,
@@ -37,7 +38,6 @@ import {
 import { getModelProviderName } from '@/lib/models/filter'
 import {
   createCompletedSearchStateFromSources,
-  isSearchActivityPending,
   type WebSearchActivityState,
 } from '@/lib/search/lifecycle'
 import {
@@ -53,13 +53,13 @@ import { FileCard } from './FileCard'
 import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
+import { ResponseActivityIndicator } from './ResponseActivityIndicator'
 import {
   ResponseRatingControls,
   ResponseRatingPendingProvider,
 } from './ResponseRatingControls'
 import { SearchActivity } from './SearchActivity'
 import { type CitationSource, SourcePreviews } from './SourcePreviews'
-import { TypingDots } from './TypingDots'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 export type ChatMessageArtifact =
@@ -87,6 +87,7 @@ export type ChatMessage = {
   webSources?: CitationSource[]
   searchState?: WebSearchActivityState
   sharedSearchState?: WebSearchActivityState
+  activity?: ResponseActivityState
   errorCode?: string
   errorMessage?: string
   onRetry?: () => void
@@ -115,6 +116,7 @@ export type ChatMessage = {
     messageId?: string
     error?: { message?: string; code?: string } | unknown
     artifact?: ArtifactDescriptor
+    activity?: ResponseActivityState
     webSources?: Array<{
       url: string
       title: string | null
@@ -192,6 +194,10 @@ function getLastMessageScrollSignature(
     message.contentParts?.length ?? 0,
     message.searchState?.phase ?? '',
     message.sharedSearchState?.phase ?? '',
+    message.activity?.phase ?? '',
+    message.activity?.reasoningActive ? 'r' : '',
+    message.activity?.reasoningObserved ? 'ro' : '',
+    message.activity?.toolActive ? 't' : '',
     message.webSources?.length ?? 0,
     compareLen,
   ].join('|')
@@ -586,6 +592,7 @@ const MessageItem = memo(function MessageItem({
         ? { message: message.errorMessage, code: message.errorCode }
         : undefined,
       webSources: message.webSources,
+      activity: message.activity,
       serverGenerationId: message.generationRunId,
       responseRating: message.responseRating,
     }
@@ -610,12 +617,7 @@ const MessageItem = memo(function MessageItem({
   const hasVisibleContent =
     (message.contentParts?.length ?? 0) > 0 ||
     hasRenderableResponseContent(message.content, Boolean(message.streaming))
-  const isSearchPending = isSearchActivityPending(message.searchState)
-  const isWaiting =
-    Boolean(message.streaming) &&
-    !hasVisibleContent &&
-    !message.artifactStatus &&
-    !isSearchPending
+  const showResponseActivity = !message.artifactStatus
 
   return (
     <div className={`${rowContainClass}w-full py-5`}>
@@ -644,7 +646,14 @@ const MessageItem = memo(function MessageItem({
               hidePreviewDomains={hasVisibleContent}
             />
           )}
-          {isWaiting && <TypingDots />}
+          {showResponseActivity && (
+            <ResponseActivityIndicator
+              activity={message.activity}
+              isActive={Boolean(message.streaming)}
+              hasVisibleContent={hasVisibleContent}
+              searchPhase={message.searchState?.phase}
+            />
+          )}
           {message.artifactStatus && message.artifactStatus !== 'completed' && (
             <>
               <ArtifactProgress

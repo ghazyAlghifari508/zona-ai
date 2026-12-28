@@ -269,24 +269,43 @@ export function reconcileConversationMessages(
     {
       searchState?: ChatMessage['searchState']
       sharedSearchState?: ChatMessage['sharedSearchState']
+      activity?: ChatMessage['activity']
+      compareActivity?: NonNullable<
+        ChatMessage['compareGenerations']
+      >[number]['activity']
     }
   >()
   for (const message of current) {
-    if (message.searchState && message.searchState.phase !== 'idle') {
-      if (message.generationRunId) {
+    if (message.generationRunId) {
+      const existing = searchStateByGenerationId.get(message.generationRunId)
+      const nextSearch =
+        message.searchState && message.searchState.phase !== 'idle'
+          ? message.searchState
+          : existing?.searchState
+      const nextActivity = message.activity ?? existing?.activity
+      if (nextSearch || nextActivity) {
         searchStateByGenerationId.set(message.generationRunId, {
-          searchState: message.searchState,
+          ...existing,
+          searchState: nextSearch,
+          activity: nextActivity,
         })
       }
     }
-    if (
-      message.sharedSearchState &&
-      message.sharedSearchState.phase !== 'idle'
-    ) {
-      for (const generation of message.compareGenerations ?? []) {
-        const key = generation.serverGenerationId ?? generation.id
+    const sharedSearch =
+      message.sharedSearchState && message.sharedSearchState.phase !== 'idle'
+        ? message.sharedSearchState
+        : undefined
+    for (const generation of message.compareGenerations ?? []) {
+      const key = generation.serverGenerationId ?? generation.id
+      const existing = searchStateByGenerationId.get(key)
+      const nextShared = sharedSearch ?? existing?.sharedSearchState
+      const nextCompareActivity =
+        generation.activity ?? existing?.compareActivity
+      if (nextShared || nextCompareActivity) {
         searchStateByGenerationId.set(key, {
-          sharedSearchState: message.sharedSearchState,
+          ...existing,
+          sharedSearchState: nextShared,
+          compareActivity: nextCompareActivity,
         })
       }
     }
@@ -295,32 +314,51 @@ export function reconcileConversationMessages(
     searchStateByGenerationId.size === 0
       ? acceptedPersisted
       : acceptedPersisted.map((message) => {
-          if (
-            !message.searchState &&
-            message.generationRunId &&
-            searchStateByGenerationId.get(message.generationRunId)?.searchState
-          ) {
-            return {
-              ...message,
-              searchState: searchStateByGenerationId.get(
-                message.generationRunId,
-              )?.searchState,
+          if (message.generationRunId) {
+            const matched = searchStateByGenerationId.get(
+              message.generationRunId,
+            )
+            if (matched?.searchState || matched?.activity) {
+              return {
+                ...message,
+                ...(!message.searchState && matched.searchState
+                  ? { searchState: matched.searchState }
+                  : {}),
+                ...(!message.activity && matched.activity
+                  ? { activity: matched.activity }
+                  : {}),
+              }
             }
           }
-          if (
-            !message.sharedSearchState &&
-            message.compareGenerations?.length
-          ) {
-            const matchedShared = message.compareGenerations
-              .map(
-                (gen) =>
-                  searchStateByGenerationId.get(
-                    gen.serverGenerationId ?? gen.id,
-                  )?.sharedSearchState,
-              )
-              .find(Boolean)
-            if (matchedShared) {
-              return { ...message, sharedSearchState: matchedShared }
+          if (message.compareGenerations?.length) {
+            const matchedShared = !message.sharedSearchState
+              ? message.compareGenerations
+                  .map(
+                    (gen) =>
+                      searchStateByGenerationId.get(
+                        gen.serverGenerationId ?? gen.id,
+                      )?.sharedSearchState,
+                  )
+                  .find(Boolean)
+              : undefined
+            let updatedCompare = false
+            const nextGenerations = message.compareGenerations.map((gen) => {
+              if (gen.activity) return gen
+              const matchedActivity = searchStateByGenerationId.get(
+                gen.serverGenerationId ?? gen.id,
+              )?.compareActivity
+              if (!matchedActivity) return gen
+              updatedCompare = true
+              return { ...gen, activity: matchedActivity }
+            })
+            if (matchedShared || updatedCompare) {
+              return {
+                ...message,
+                ...(matchedShared ? { sharedSearchState: matchedShared } : {}),
+                ...(updatedCompare
+                  ? { compareGenerations: nextGenerations }
+                  : {}),
+              }
             }
           }
           return message
