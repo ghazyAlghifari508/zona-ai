@@ -17,7 +17,7 @@ test.describe('pricing purchase (guest)', () => {
     await page.waitForLoadState('networkidle')
     const proButton = page.getByTestId('plan-button-pro')
     if (await proButton.isDisabled()) {
-      await expect(page.getByTestId('payments-disabled-notice')).toBeVisible()
+      await expect(proButton).toHaveText(/Pembelian belum tersedia/)
       return
     }
     await proButton.click()

@@ -5,12 +5,15 @@ import { useRef, useState } from 'react'
 import { loadSnapJs } from '@/lib/midtrans/snap-client'
 import type { EntitlementModel } from '@/lib/pricing/entitlement'
 import {
+  type EntitlementSummary,
+  presentEntitlement,
+} from '@/lib/pricing/entitlement-summary'
+import {
   type BillingPeriod,
   billingPeriodOf,
   CREDIT_PACKAGE_LABELS,
   type CreditPackageId,
   formatPrice,
-  getPlanById,
   isPurchasablePlan,
   type PlanId,
   type PricingPlan,
@@ -47,6 +50,8 @@ interface PurchaseInfo {
 }
 
 const PLAN_BENEFITS = ['Compare Mode hingga 4 model', 'Pencarian web'] as const
+const FOCUS_RING_CLASS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-notion-blue/35 focus-visible:ring-offset-2 focus-visible:ring-offset-pure-white'
 
 function priceOf(plan: PricingPlan, creditPackage: CreditPackageId): number {
   if (!isPurchasablePlan(plan.id)) return 0
@@ -62,12 +67,17 @@ function actionLabel(
   plan: PricingPlan,
   activePlanId: PlanId,
   isAuthenticated: boolean,
+  paymentsEnabled: boolean,
+  isTrialGoverning: boolean,
 ): string {
   if (plan.id === 'free') {
     return activePlanId === 'free' ? 'Paket saat ini' : 'Paket dasar'
   }
+  if (!paymentsEnabled) return 'Pembelian belum tersedia'
   if (!isAuthenticated) return `Masuk untuk memilih ${plan.name}`
-  if (plan.id === activePlanId) return 'Tambah kredit'
+  if (plan.id === activePlanId) {
+    return isTrialGoverning ? `Upgrade ke ${plan.name}` : 'Tambah kredit'
+  }
   if (planRank(plan.id) > planRank(activePlanId)) {
     return `Upgrade ke ${plan.name}`
   }
@@ -80,6 +90,7 @@ function PlanCard({
   activePlanId,
   isAuthenticated,
   paymentsEnabled,
+  isTrialGoverning,
   purchaseState,
   purchaseError,
   premiumModels,
@@ -91,6 +102,7 @@ function PlanCard({
   activePlanId: PlanId
   isAuthenticated: boolean
   paymentsEnabled: boolean
+  isTrialGoverning: boolean
   purchaseState: PurchaseState
   purchaseError?: string
   premiumModels: readonly EntitlementModel[]
@@ -103,13 +115,22 @@ function PlanCard({
   const price = priceOf(plan, creditPackage)
   const credits = creditsOf(plan, creditPackage)
   const buttonDisabled = isFree || isBusy || !paymentsEnabled
-  const showTick = !isBusy && !isCurrent
+  const showTick = !isBusy && !isCurrent && paymentsEnabled
+  const currentBadgeLabel =
+    isCurrent && isTrialGoverning ? 'Trial aktif' : 'Paket aktif'
+  const label = actionLabel(
+    plan,
+    activePlanId,
+    isAuthenticated,
+    paymentsEnabled,
+    isTrialGoverning,
+  )
 
   return (
     <article
       data-testid={`plan-card-${plan.id}`}
       className={cn(
-        'flex flex-col rounded-xl border bg-pure-white p-6',
+        'flex h-full flex-col rounded-xl border bg-pure-white p-6',
         isCurrent ? 'border-hairline-strong' : 'border-hairline',
       )}
     >
@@ -122,7 +143,7 @@ function PlanCard({
             data-testid={`plan-current-${plan.id}`}
             className="rounded-full border border-hairline px-2 py-0.5 text-[10.5px] font-medium text-graphite"
           >
-            Paket aktif
+            {currentBadgeLabel}
           </span>
         )}
       </div>
@@ -148,12 +169,18 @@ function PlanCard({
         type="button"
         data-testid={`plan-button-${plan.id}`}
         disabled={buttonDisabled}
+        aria-label={
+          !isFree && !paymentsEnabled
+            ? `${plan.name}: pembelian belum tersedia`
+            : undefined
+        }
         onClick={() => onPurchase(billingPeriodOf(creditPackage))}
         className={cn(
           'mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13.5px] font-medium transition-colors duration-200 disabled:cursor-not-allowed',
+          FOCUS_RING_CLASS,
           isFree
             ? 'border border-hairline bg-paper text-graphite disabled:opacity-100'
-            : 'bg-accent text-white hover:bg-accent-hover disabled:opacity-50',
+            : 'bg-accent text-white hover:bg-accent-hover disabled:opacity-55',
         )}
       >
         {isBusy && (
@@ -165,7 +192,7 @@ function PlanCard({
             aria-hidden="true"
           />
         )}
-        {actionLabel(plan, activePlanId, isAuthenticated)}
+        {label}
         {showTick && !isFree && (
           <HugeiconsIcon
             icon={Tick01Icon}
@@ -175,24 +202,11 @@ function PlanCard({
           />
         )}
       </button>
-      {!isFree && !paymentsEnabled && (
-        <p className="mt-2 text-center text-[11.5px] text-stone">
-          Pembelian sedang tidak tersedia.
-        </p>
-      )}
 
       <div className="my-5 h-px bg-hairline" />
 
       <div className="flex flex-1 flex-col">
-        <div className="min-h-[104px]">
-          {plan.premiumAccess ? (
-            <PremiumModelShowcase models={premiumModels} />
-          ) : (
-            <PremiumModelShowcase models={premiumModels} tone="muted" />
-          )}
-        </div>
-
-        <ul className="mt-4 space-y-2">
+        <ul className="space-y-2.5">
           <li className="flex items-start gap-2 text-[13px] leading-snug text-ink">
             <HugeiconsIcon
               icon={Tick01Icon}
@@ -202,6 +216,16 @@ function PlanCard({
               aria-hidden="true"
             />
             {plan.premiumAccess ? 'Model standar dan premium' : 'Model standar'}
+          </li>
+          <li className="flex items-start gap-2 text-[13px] leading-snug text-ink">
+            <HugeiconsIcon
+              icon={Tick01Icon}
+              size={14}
+              strokeWidth={2}
+              className="mt-0.5 shrink-0 text-stone"
+              aria-hidden="true"
+            />
+            Hingga {plan.maxMessagesPerConversation} pesan per percakapan
           </li>
           {PLAN_BENEFITS.map((benefit) => (
             <li
@@ -219,6 +243,16 @@ function PlanCard({
             </li>
           ))}
         </ul>
+
+        <div className="mt-5 border-t border-hairline pt-4">
+          {plan.premiumAccess ? (
+            <PremiumModelShowcase models={premiumModels} />
+          ) : (
+            <p className="text-[12.5px] leading-snug text-stone">
+              Model premium tidak termasuk
+            </p>
+          )}
+        </div>
       </div>
 
       {purchaseState === 'paid' && (
@@ -281,6 +315,7 @@ function CreditPackSwitch({
           onClick={() => onChange(id)}
           className={cn(
             'h-8 rounded-md px-3.5 text-[12.5px] font-medium transition-colors duration-200',
+            FOCUS_RING_CLASS,
             value === id
               ? 'bg-ink text-pure-white'
               : 'text-graphite hover:text-ink',
@@ -295,12 +330,14 @@ function CreditPackSwitch({
 
 export function PricingSection({
   activePlanId,
+  entitlement,
   isAuthenticated,
   paymentsEnabled,
   premiumModels = [],
   balance,
 }: {
   activePlanId: PlanId
+  entitlement?: EntitlementSummary | null
   isAuthenticated: boolean
   paymentsEnabled: boolean
   premiumModels?: readonly EntitlementModel[]
@@ -311,7 +348,11 @@ export function PricingSection({
     useState<CreditPackageId>('standard')
   const [purchase, setPurchase] = useState<PurchaseInfo | null>(null)
   const pollingRef = useRef<string | null>(null)
-  const activePlan = getPlanById(activePlanId)
+  const presentation = presentEntitlement(activePlanId, entitlement)
+  const isTrialGoverning =
+    entitlement?.trialActive === true &&
+    entitlement.adminGranted !== true &&
+    entitlement.source === 'trial'
 
   async function pollPaymentStatus(
     orderId: string,
@@ -388,28 +429,30 @@ export function PricingSection({
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <CreditPackSwitch value={creditPackage} onChange={setCreditPackage} />
-        <div className="flex items-center gap-3 text-[12px] text-graphite">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-graphite">
           {balance !== undefined && (
             <span data-testid="pricing-balance">
               Saldo kredit: {balance.toLocaleString('id-ID')}
             </span>
           )}
-          <span>
+          <span data-testid="pricing-active-plan">
             Paket aktif:{' '}
-            <strong className="font-medium text-ink">{activePlan.name}</strong>
+            <strong className="font-medium text-ink">
+              {presentation.planLabel}
+            </strong>
           </span>
+          {presentation.detail && (
+            <span data-testid="pricing-plan-detail" className="text-stone">
+              {presentation.detail}
+            </span>
+          )}
+          {presentation.expiryNote && (
+            <span data-testid="pricing-plan-expiry" className="text-stone">
+              {presentation.expiryNote}
+            </span>
+          )}
         </div>
       </div>
-
-      {!paymentsEnabled && (
-        <p
-          data-testid="payments-disabled-notice"
-          className="mb-5 rounded-lg border border-hairline bg-paper px-4 py-3 text-[13px] text-graphite"
-        >
-          Pembelian kredit sedang tidak tersedia. Paket dan harga tetap dapat
-          dilihat.
-        </p>
-      )}
 
       <div className="grid items-stretch gap-5 md:grid-cols-3">
         {pricingPlans.map((plan) => {
@@ -426,6 +469,7 @@ export function PricingSection({
               activePlanId={activePlanId}
               isAuthenticated={isAuthenticated}
               paymentsEnabled={paymentsEnabled}
+              isTrialGoverning={isTrialGoverning && plan.id === activePlanId}
               purchaseState={purchaseState}
               purchaseError={
                 isActivePurchase && purchase ? purchase.error : undefined

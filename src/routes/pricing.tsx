@@ -11,6 +11,7 @@ import {
   isBillingPeriod,
   isPlanId,
 } from '@/lib/pricing/plans'
+import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getModelCatalog } from '@/server/functions/models'
 import {
   getCheckoutDetailsFn,
@@ -23,11 +24,12 @@ export const Route = createFileRoute('/pricing')({
   loader: async () => {
     const session = await getOptionalSession()
     const summary = session ? await getPricingSummaryFn() : null
-    const [checkout, catalog] = await Promise.all([
+    const [credit, checkout, catalog] = await Promise.all([
+      session ? getCreditBalanceFn() : Promise.resolve(null),
       getCheckoutDetailsFn(),
       getModelCatalog(),
     ])
-    return { session, summary, checkout, catalog }
+    return { session, summary, credit, checkout, catalog }
   },
   component: PricingPage,
 })
@@ -61,11 +63,14 @@ function PricingPage() {
       compact
     >
       <PricingSection
-        activePlanId={summary?.activePlanId ?? 'free'}
+        activePlanId={
+          loaderData.credit?.planId ?? summary?.activePlanId ?? 'free'
+        }
+        entitlement={loaderData.credit?.entitlement ?? null}
         isAuthenticated={Boolean(activeSession?.user)}
         paymentsEnabled={loaderData.checkout.enabled}
         premiumModels={loaderData.catalog}
-        balance={summary?.balance}
+        balance={loaderData.credit?.balance ?? summary?.balance}
       />
       {loaderData.checkout.history.length > 0 && (
         <section className="mt-8 rounded-xl border border-hairline bg-pure-white p-6">
