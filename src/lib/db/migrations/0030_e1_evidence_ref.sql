@@ -3,7 +3,7 @@
 -- is scoped to them and stays idempotent on databases that already carry the value.
 
 UPDATE "model_catalog"
-SET "evidence_ref" = 'e1-eval-v1:6da5e60239168108cef09b7a3b23b558cee836d5e14d403092f36b781e226836',
+SET "evidence_ref" = 'e1-eval-v1:7612f6ec5d6f4ad222e0a2ad32810d50c893ca2c598b0ede4be408447d791d5d',
     "updated_at" = now()
 WHERE "id" IN (
   'tokenrouter/deepseek/deepseek-v4.1-flash-1214-free',
@@ -12,4 +12,4 @@ WHERE "id" IN (
   'wus-prod/alibaba/qwen3.8-flash:free',
   'cor-prod/deepseek-v4-1-flash-1017'
 )
-  AND "evidence_ref" IS DISTINCT FROM 'e1-eval-v1:6da5e60239168108cef09b7a3b23b558cee836d5e14d403092f36b781e226836';
+  AND "evidence_ref" IS DISTINCT FROM 'e1-eval-v1:7612f6ec5d6f4ad222e0a2ad32810d50c893ca2c598b0ede4be408447d791d5d';
