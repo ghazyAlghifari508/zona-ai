@@ -2,6 +2,7 @@ import { Component, type ReactNode } from 'react'
 import { svgNamespace } from '@/lib/generative-ui/svg'
 import type { VisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { ExpandableVisualization } from '../ExpandableVisualization'
+import { usePresentation } from '../presentation-context'
 import { SvgCanvas } from '../SvgCanvas'
 import { AnimationView } from './AnimationView'
 import { DiagramView } from './DiagramView'
@@ -46,10 +47,12 @@ function VisualizationBody({
   spec: VisualizationSpec
   namespace: string
 }) {
+  // The expanded viewer's header already shows the title.
+  const { expanded } = usePresentation()
   if (spec.kind === 'svg') {
     return (
       <figure className="m-0 flex min-w-0 flex-col gap-2">
-        {spec.title ? (
+        {spec.title && !expanded ? (
           <figcaption className="text-[13px] font-medium leading-snug text-ink">
             {spec.title}
           </figcaption>

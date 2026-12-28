@@ -8,6 +8,7 @@ import {
   resolveAnimationFrame,
 } from '@/lib/generative-ui/animation'
 import type { AnimationProps } from '@/lib/generative-ui/visual-schema'
+import { usePresentation } from '../presentation-context'
 import { SvgCanvas } from '../SvgCanvas'
 
 export function AnimationView({
@@ -24,6 +25,7 @@ export function AnimationView({
     playing: false,
   })
   const [reducedMotion, setReducedMotion] = useState(false)
+  const { expanded } = usePresentation()
   const containerRef = useRef<HTMLElement | null>(null)
   const duration = animation.durationMs ?? 1200
   const total = animation.steps.length
@@ -82,7 +84,7 @@ export function AnimationView({
       className="flex min-w-0 flex-col gap-2"
       aria-label={title ?? 'Animasi'}
     >
-      {title ? (
+      {title && !expanded ? (
         <h4 className="text-[13px] font-medium leading-snug text-ink">
           {title}
         </h4>

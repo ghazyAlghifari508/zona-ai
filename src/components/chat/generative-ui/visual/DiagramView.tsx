@@ -9,6 +9,7 @@ import type {
   DiagramNode,
   DiagramProps,
 } from '@/lib/generative-ui/visual-schema'
+import { usePresentation } from '../presentation-context'
 
 function NodeLabel({
   node,
@@ -206,11 +207,12 @@ export function DiagramView({
   title?: string
 }) {
   const layout = useMemo(() => layoutDiagram(diagram), [diagram])
+  const { expanded } = usePresentation()
   const markerId = `${namespace}-arrow`
   const label = title ?? `Diagram ${diagram.type}`
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-2">
-      {title ? (
+      {title && !expanded ? (
         <figcaption className="text-[13px] font-medium leading-snug text-ink">
           {title}
         </figcaption>
