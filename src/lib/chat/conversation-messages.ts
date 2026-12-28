@@ -111,6 +111,122 @@ function isStreamingPlaceholder(message: ChatMessage): boolean {
   )
 }
 
+function getMessageClientKey(message: ChatMessage): string {
+  return message.clientKey ?? message.id
+}
+
+function getCompareGenerationIds(message: ChatMessage): string[] {
+  return (message.compareGenerations ?? []).flatMap((generation) =>
+    generation.serverGenerationId
+      ? [generation.serverGenerationId]
+      : [generation.id],
+  )
+}
+
+function applyPreservedClientKeys(
+  persisted: ChatMessage[],
+  current: ChatMessage[],
+): ChatMessage[] {
+  const existingById = new Map<string, ChatMessage>()
+  const existingByGenerationRunId = new Map<string, ChatMessage>()
+  const existingByCompareGenId = new Map<string, ChatMessage>()
+  const existingIndexById = new Map<string, number>()
+
+  for (let index = 0; index < current.length; index += 1) {
+    const message = current[index]
+    existingById.set(message.id, message)
+    existingIndexById.set(message.id, index)
+    if (message.generationRunId) {
+      existingByGenerationRunId.set(message.generationRunId, message)
+    }
+    for (const compareGenId of getCompareGenerationIds(message)) {
+      existingByCompareGenId.set(compareGenId, message)
+    }
+  }
+
+  const persistedIds = new Set(persisted.map((message) => message.id))
+  const claimedClientKeys = new Set<string>()
+  const matchedCurrentIndexByPersistedIndex = new Map<number, number>()
+
+  const withAssistantKeys = persisted.map((message, index) => {
+    const directMatch = existingById.get(message.id)
+    if (directMatch) {
+      const key = getMessageClientKey(directMatch)
+      claimedClientKeys.add(key)
+      const currentIndex = existingIndexById.get(directMatch.id)
+      if (currentIndex !== undefined) {
+        matchedCurrentIndexByPersistedIndex.set(index, currentIndex)
+      }
+      return directMatch.clientKey
+        ? { ...message, clientKey: directMatch.clientKey }
+        : message
+    }
+
+    const genMatch = message.generationRunId
+      ? existingByGenerationRunId.get(message.generationRunId)
+      : undefined
+    const compareMatch = !genMatch
+      ? getCompareGenerationIds(message)
+          .map((id) => existingByCompareGenId.get(id))
+          .find(Boolean)
+      : undefined
+    const matched = genMatch ?? compareMatch
+    if (!matched) return message
+
+    const key = getMessageClientKey(matched)
+    if (claimedClientKeys.has(key)) return message
+    claimedClientKeys.add(key)
+    const currentIndex = existingIndexById.get(matched.id)
+    if (currentIndex !== undefined) {
+      matchedCurrentIndexByPersistedIndex.set(index, currentIndex)
+    }
+    return key === message.id ? message : { ...message, clientKey: key }
+  })
+
+  const unmatchedOptimisticUsers = current.filter(
+    (message) =>
+      message.role === 'user' &&
+      !persistedIds.has(message.id) &&
+      !claimedClientKeys.has(getMessageClientKey(message)) &&
+      message.promptAccepted !== false,
+  )
+
+  return withAssistantKeys.map((message, index) => {
+    if (message.role !== 'user' || message.clientKey) return message
+    if (existingById.has(message.id)) return message
+
+    const nextMatchedCurrentIndex = matchedCurrentIndexByPersistedIndex.get(
+      index + 1,
+    )
+    if (nextMatchedCurrentIndex !== undefined && nextMatchedCurrentIndex > 0) {
+      const candidate = current[nextMatchedCurrentIndex - 1]
+      if (
+        candidate &&
+        candidate.role === 'user' &&
+        !persistedIds.has(candidate.id) &&
+        candidate.content === message.content
+      ) {
+        const key = getMessageClientKey(candidate)
+        if (!claimedClientKeys.has(key)) {
+          claimedClientKeys.add(key)
+          return key === message.id ? message : { ...message, clientKey: key }
+        }
+      }
+    }
+
+    const tailCandidate = unmatchedOptimisticUsers.find((candidate) => {
+      const key = getMessageClientKey(candidate)
+      return (
+        !claimedClientKeys.has(key) && candidate.content === message.content
+      )
+    })
+    if (!tailCandidate) return message
+    const key = getMessageClientKey(tailCandidate)
+    claimedClientKeys.add(key)
+    return key === message.id ? message : { ...message, clientKey: key }
+  })
+}
+
 export function reconcileConversationMessages(
   persisted: ChatMessage[],
   current: ChatMessage[],
@@ -209,8 +325,9 @@ export function reconcileConversationMessages(
           }
           return message
         })
+  const keyedPersisted = applyPreservedClientKeys(enrichedPersisted, current)
   return [
-    ...enrichedPersisted,
+    ...keyedPersisted,
     ...current.filter((message) => {
       if (acceptedPersistedIds.has(message.id)) return false
       if (

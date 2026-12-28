@@ -74,6 +74,7 @@ export type ChatMessageArtifact =
 
 export type ChatMessage = {
   id: string
+  clientKey?: string
   role: 'user' | 'assistant' | 'system'
   content: string
   promptAccepted?: boolean
@@ -131,18 +132,29 @@ function getCopyTextForMessage(content: string): string {
     : getResponseCopyText(content)
 }
 
+const SCROLL_UP_DELTA_PX = 2
+const FOLLOW_STICKY_TOLERANCE_PX = 24
+const FOLLOW_RESUME_THRESHOLD_PX = 48
+
+function getMessageKey(
+  message: ChatMessage | undefined,
+  fallback: number | string,
+): string | number {
+  return message ? (message.clientKey ?? message.id) : fallback
+}
+
+function getDistanceFromBottom(container: HTMLDivElement): number {
+  if (container.clientHeight === 0) return 0
+  return Math.max(
+    0,
+    container.scrollHeight - container.scrollTop - container.clientHeight,
+  )
+}
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  )
-}
-
-function isNearBottom(container: HTMLDivElement, threshold = 120) {
-  if (container.clientHeight === 0) return true
-  return (
-    container.scrollHeight - container.scrollTop - container.clientHeight <=
-    threshold
   )
 }
 
@@ -158,6 +170,46 @@ function scrollToBottom(container: HTMLDivElement) {
     }
   }
   if (!smooth) container.scrollTop = top
+}
+
+function snapToBottom(container: HTMLDivElement) {
+  container.scrollTop = container.scrollHeight
+}
+
+function getLastMessageScrollSignature(
+  message: ChatMessage | undefined,
+): string {
+  if (!message) return ''
+  const compareLen = (message.compareGenerations ?? [])
+    .map(
+      (gen) =>
+        `${gen.content?.length ?? 0}:${gen.contentParts?.length ?? 0}:${gen.status}`,
+    )
+    .join(',')
+  return [
+    message.content.length,
+    message.content,
+    message.contentParts?.length ?? 0,
+    message.searchState?.phase ?? '',
+    message.sharedSearchState?.phase ?? '',
+    message.webSources?.length ?? 0,
+    compareLen,
+  ].join('|')
+}
+
+function hasNewLocalTurn(
+  previousKeys: ReadonlySet<string | number>,
+  messages: ChatMessage[],
+): boolean {
+  const tail = messages.at(-1)
+  if (!tail) return false
+  const tailKey = getMessageKey(tail, messages.length - 1)
+  if (previousKeys.has(tailKey)) return false
+  if (tail.role === 'user' || tail.streaming) return true
+  const prevTail = messages.at(-2)
+  if (!prevTail) return false
+  const prevTailKey = getMessageKey(prevTail, messages.length - 2)
+  return !previousKeys.has(prevTailKey) && prevTail.role === 'user'
 }
 
 export function MessageList({
@@ -201,6 +253,11 @@ function MessageListView({
   extraBottomPadding?: boolean
 }) {
   const parentRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const followBottomRef = useRef(true)
+  const lastScrollTopRef = useRef(0)
+  const previousMessageKeysRef = useRef<Set<string | number> | null>(null)
+  const previousLastSignatureRef = useRef<string | null>(null)
   const catalog = useModelCatalog()
   const shouldVirtualize = messages.length > 50
   const lastMessage = messages.at(-1)
@@ -227,7 +284,7 @@ function MessageListView({
 
   const virtualizer = useVirtualizer({
     count: messages.length,
-    getItemKey: (index) => messages[index]?.id ?? index,
+    getItemKey: (index) => getMessageKey(messages[index], index),
     getScrollElement: () => scrollRef?.current ?? parentRef.current,
     estimateSize: () => 80,
     overscan: 5,
@@ -235,22 +292,80 @@ function MessageListView({
     scrollMargin,
   })
 
-  const messageCount = messages.length
   useEffect(() => {
-    void messageCount
     const container = scrollRef?.current ?? parentRef.current
     if (!container) return
-    scrollToBottom(container)
-  }, [messageCount, scrollRef])
+    lastScrollTopRef.current = container.scrollTop
+
+    const handleScroll = () => {
+      const nextScrollTop = container.scrollTop
+      const prevScrollTop = lastScrollTopRef.current
+      lastScrollTopRef.current = nextScrollTop
+      const distance = getDistanceFromBottom(container)
+      if (nextScrollTop < prevScrollTop - SCROLL_UP_DELTA_PX) {
+        if (distance > FOLLOW_STICKY_TOLERANCE_PX) {
+          followBottomRef.current = false
+        }
+      } else if (distance <= FOLLOW_RESUME_THRESHOLD_PX) {
+        followBottomRef.current = true
+      }
+    }
+
+    container.addEventListener('scroll', handleScroll, { passive: true })
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [scrollRef])
 
   useEffect(() => {
-    void lastMessage?.content
     const container = scrollRef?.current ?? parentRef.current
+    const contentEl = contentRef.current
+    if (!container || !contentEl || typeof ResizeObserver === 'undefined')
+      return
+
+    const observer = new ResizeObserver(() => {
+      if (!followBottomRef.current) return
+      if (container.clientHeight === 0) return
+      if (getDistanceFromBottom(container) <= 1) return
+      snapToBottom(container)
+      lastScrollTopRef.current = container.scrollTop
+    })
+    observer.observe(contentEl)
+    return () => observer.disconnect()
+  }, [scrollRef])
+
+  const lastSignature = getLastMessageScrollSignature(lastMessage)
+  useEffect(() => {
+    const container = scrollRef?.current ?? parentRef.current
+    const nextKeys = new Set(
+      messages.map((message, index) => getMessageKey(message, index)),
+    )
+    const prevKeys = previousMessageKeysRef.current
+    const prevSignature = previousLastSignatureRef.current
+    previousMessageKeysRef.current = nextKeys
+    previousLastSignatureRef.current = lastSignature
+
     if (!container) return
-    if (isNearBottom(container)) {
-      scrollToBottom(container)
+
+    if (prevKeys === null) {
+      if (messages.length > 0) {
+        followBottomRef.current = true
+        scrollToBottom(container)
+        lastScrollTopRef.current = container.scrollTop
+      }
+      return
     }
-  }, [lastMessage?.content, scrollRef])
+
+    if (hasNewLocalTurn(prevKeys, messages)) {
+      followBottomRef.current = true
+      scrollToBottom(container)
+      lastScrollTopRef.current = container.scrollTop
+      return
+    }
+
+    if (prevSignature !== lastSignature && followBottomRef.current) {
+      snapToBottom(container)
+      lastScrollTopRef.current = container.scrollTop
+    }
+  }, [messages, lastSignature, scrollRef])
 
   return (
     <div
@@ -267,6 +382,7 @@ function MessageListView({
       }
     >
       <div
+        ref={contentRef}
         style={
           scrollRef
             ? {
@@ -315,6 +431,13 @@ function MessageListView({
                 >
                   <MessageItem
                     message={message}
+                    storageId={String(
+                      getMessageKey(message, virtualItem.index),
+                    )}
+                    containLayout={
+                      !message.streaming &&
+                      virtualItem.index < messages.length - 2
+                    }
                     onRateResponse={onRateResponse}
                     catalog={catalog}
                     onRetryGeneration={onRetryGeneration}
@@ -330,10 +453,14 @@ function MessageListView({
           </div>
         ) : (
           <div className="flex flex-col">
-            {messages.map((message) => (
+            {messages.map((message, index) => (
               <MessageItem
-                key={message.id}
+                key={getMessageKey(message, index)}
                 message={message}
+                storageId={String(getMessageKey(message, index))}
+                containLayout={
+                  !message.streaming && index < messages.length - 2
+                }
                 onRateResponse={onRateResponse}
                 catalog={catalog}
                 onRetryGeneration={onRetryGeneration}
@@ -353,6 +480,8 @@ function MessageListView({
 
 const MessageItem = memo(function MessageItem({
   message,
+  storageId,
+  containLayout = true,
   catalog,
   onRateResponse,
   onRetryGeneration,
@@ -363,6 +492,8 @@ const MessageItem = memo(function MessageItem({
   hasUsedCompareMode,
 }: {
   message: ChatMessage
+  storageId: string
+  containLayout?: boolean
   catalog: ReturnType<typeof useModelCatalog>
   onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
   onRetryGeneration?: (generationId: string) => void
@@ -398,9 +529,11 @@ const MessageItem = memo(function MessageItem({
     return undefined
   }, [message.searchState, message.streaming, normalizedSources])
 
+  const rowContainClass = containLayout ? 'message-row-contain ' : ''
+
   if (message.role === 'user') {
     return (
-      <div className="message-row-contain flex w-full flex-col items-end py-3">
+      <div className={`${rowContainClass}flex w-full flex-col items-end py-3`}>
         {message.artifactMentions && message.artifactMentions.length > 0 && (
           <div className="mb-1 flex justify-end">
             <ArtifactMentionTokens
@@ -418,7 +551,7 @@ const MessageItem = memo(function MessageItem({
 
   if (message.compareGenerations && message.compareGenerations.length > 0) {
     return (
-      <div className="message-row-contain mx-auto w-full py-5">
+      <div className={`${rowContainClass}mx-auto w-full py-5`}>
         <CompareGrid
           comparisonRun={null}
           generations={message.compareGenerations}
@@ -458,7 +591,7 @@ const MessageItem = memo(function MessageItem({
     }
 
     return (
-      <div className="message-row-contain mx-auto w-full py-5">
+      <div className={`${rowContainClass}mx-auto w-full py-5`}>
         <CompareGrid
           comparisonRun={null}
           generations={[singleGen]}
@@ -485,7 +618,7 @@ const MessageItem = memo(function MessageItem({
     !isSearchPending
 
   return (
-    <div className="message-row-contain w-full py-5">
+    <div className={`${rowContainClass}w-full py-5`}>
       <div className="min-w-0">
         <div className="mb-2 flex items-center gap-2.5">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-hairline bg-pure-white text-ink">
@@ -554,7 +687,7 @@ const MessageItem = memo(function MessageItem({
                   content={message.content}
                   contentParts={message.contentParts}
                   isStreaming={Boolean(message.streaming)}
-                  storageKey={`msg:${message.id}`}
+                  storageKey={`msg:${storageId}`}
                   modelLabel={entry?.displayName ?? message.modelId}
                   renderMarkdown={(text) => (
                     <MarkdownContent
