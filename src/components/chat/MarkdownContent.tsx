@@ -1,6 +1,7 @@
 import {
   Children,
   type ComponentProps,
+  type ComponentType,
   createContext,
   isValidElement,
   memo,
@@ -23,7 +24,12 @@ import {
   chatHighlightOptions,
   extractRawText,
 } from '@/lib/chat/syntax-highlight'
+import {
+  createCitationRehypePlugin,
+  trimTrailingPartialCitation,
+} from '@/lib/search/citations'
 import { CodeBlock } from './CodeBlock'
+import { InlineCitationChip, useCitationSources } from './InlineCitation'
 import { MermaidBlock } from './MermaidBlock'
 
 export const CHAT_MARKDOWN_PLUGINS: NonNullable<
@@ -230,9 +236,23 @@ function renderTd({ children, className, ...props }: ComponentProps<'td'>) {
   )
 }
 
-export const CHAT_MARKDOWN_COMPONENTS: NonNullable<
+function ZonaCitationElement({
+  'data-cite-index': rawIndex,
+}: {
+  'data-cite-index'?: string
+}) {
+  const index = Number(rawIndex)
+  if (!Number.isInteger(index) || index < 1) return null
+  return <InlineCitationChip index={index} />
+}
+
+type ExtendedMarkdownComponents = NonNullable<
   ComponentProps<typeof ReactMarkdown>['components']
-> = {
+> & {
+  'zona-citation'?: ComponentType<{ 'data-cite-index'?: string }>
+}
+
+const BASE_MARKDOWN_COMPONENTS: ExtendedMarkdownComponents = {
   code: renderCode,
   pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
   li: TaskListItem,
@@ -241,11 +261,17 @@ export const CHAT_MARKDOWN_COMPONENTS: NonNullable<
   th: renderTh,
   td: renderTd,
   img: SafeImage,
+  'zona-citation': ZonaCitationElement,
 }
+
+export const CHAT_MARKDOWN_COMPONENTS = BASE_MARKDOWN_COMPONENTS as NonNullable<
+  ComponentProps<typeof ReactMarkdown>['components']
+>
 
 export type MarkdownContentProps = MarkdownComponentOptions & {
   text: string
   className?: string
+  trimPartialCitations?: boolean
 }
 
 export const MarkdownContent = memo(function MarkdownContent({
@@ -253,8 +279,29 @@ export const MarkdownContent = memo(function MarkdownContent({
   className,
   taskOverrides,
   onToggleTask,
+  trimPartialCitations = false,
 }: MarkdownContentProps) {
-  const mathNormalizedText = useMemo(() => normalizeInlineMath(text), [text])
+  const citationSources = useCitationSources()
+  const citationKey = useMemo(
+    () =>
+      citationSources.size > 0
+        ? Array.from(citationSources.keys())
+            .sort((a, b) => a - b)
+            .join(',')
+        : '',
+    [citationSources],
+  )
+  const rehypePlugins = useMemo(() => {
+    if (!citationKey) return CHAT_MARKDOWN_PLUGINS
+    const validNumbers = new Set(
+      citationKey.split(',').map((part) => Number(part)),
+    )
+    return [...CHAT_MARKDOWN_PLUGINS, createCitationRehypePlugin(validNumbers)]
+  }, [citationKey])
+  const mathNormalizedText = useMemo(() => {
+    const base = normalizeInlineMath(text)
+    return trimPartialCitations ? trimTrailingPartialCitation(base) : base
+  }, [text, trimPartialCitations])
   return (
     <div
       className={
@@ -271,7 +318,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       >
         <ReactMarkdown
           remarkPlugins={CHAT_MARKDOWN_REMARK_PLUGINS}
-          rehypePlugins={CHAT_MARKDOWN_PLUGINS}
+          rehypePlugins={rehypePlugins}
           components={CHAT_MARKDOWN_COMPONENTS}
         >
           {mathNormalizedText}

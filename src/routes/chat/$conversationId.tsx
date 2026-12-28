@@ -96,6 +96,12 @@ import {
   evaluateConversationLimit,
   isConversationLimitError,
 } from '@/lib/pricing/conversation-limits'
+import {
+  applySearchEvent,
+  parseWebSearchStatusEvent,
+  transitionSearchPhase,
+  type WebSearchActivityState,
+} from '@/lib/search/lifecycle'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
 import { clientErrorStatus } from '@/lib/utils/error-status'
@@ -1233,13 +1239,17 @@ function ChatThread() {
       const routerModelId = response.headers.get('X-Router-Model-Id')
       const routingReason = response.headers.get('X-Routing-Reason')
       const webSearchStatus = response.headers.get('X-Web-Search-Status')
+      const legacySearchUnavailable = webSearchStatus === 'unavailable'
       refreshConversationList()
       setTimeout(refreshConversationList, 3000)
-      if (webSearchStatus === 'unavailable') {
-        setWebSearchToast(true)
-        setTimeout(() => setWebSearchToast(false), 3000)
+      if (genId) {
+        setGenerationId(genId)
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId ? { ...m, generationRunId: genId } : m,
+          ),
+        )
       }
-      if (genId) setGenerationId(genId)
       if (routerModelId && modelId === 'auto') {
         setMessages((prev) =>
           prev.map((m) =>
@@ -1273,12 +1283,46 @@ function ChatThread() {
       let streamParts: ResponsePart[] = []
       let sseBuffer = ''
       let streamError: { message: string; code: string } | null = null
+      let searchState: WebSearchActivityState | undefined
+      let sawSearchStatus = false
+      const advanceSearchToGenerating = () => {
+        const next = transitionSearchPhase(searchState, 'generating')
+        if (next && next !== searchState) {
+          searchState = next
+        }
+      }
       const processSingleLine = (line: string) => {
         const data = parseSseDataLine(line)
         if (data === null) return
         let delta = data
         try {
           const parsed = JSON.parse(data)
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.type === 'search-status'
+          ) {
+            const event = parseWebSearchStatusEvent(parsed)
+            if (event) {
+              sawSearchStatus = true
+              searchState = applySearchEvent(searchState, event)
+              const nextSearchState = searchState
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        searchState: nextSearchState,
+                        ...(event.phase === 'completed'
+                          ? { webSources: event.sources }
+                          : {}),
+                      }
+                    : m,
+                ),
+              )
+            }
+            return
+          }
           if (parsed.type === 'generation-error') {
             streamError = {
               message:
@@ -1290,13 +1334,23 @@ function ChatThread() {
             return
           }
           if (parsed.type === 'ui-spec') {
+            advanceSearchToGenerating()
             const validated = validateGenerativeUiSpec(parsed.spec)
             streamParts = validated.ok
               ? appendUiSpecPart(streamParts, validated.spec)
               : appendFallbackPart(streamParts)
+            const nextSearchState = searchState
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      contentParts: streamParts,
+                      ...(nextSearchState
+                        ? { searchState: nextSearchState }
+                        : {}),
+                    }
+                  : m,
               ),
             )
             return
@@ -1311,13 +1365,23 @@ function ChatThread() {
             return
           }
           if (parsed.type === 'visual-spec') {
+            advanceSearchToGenerating()
             const validated = validateVisualizationSpec(parsed.spec)
             streamParts = validated.ok
               ? appendVisualSpecPart(streamParts, validated.spec)
               : appendVisualFallbackPart(streamParts)
+            const nextSearchState = searchState
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantId ? { ...m, contentParts: streamParts } : m,
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      contentParts: streamParts,
+                      ...(nextSearchState
+                        ? { searchState: nextSearchState }
+                        : {}),
+                    }
+                  : m,
               ),
             )
             return
@@ -1338,12 +1402,19 @@ function ChatThread() {
         } catch {
           delta = data
         }
+        advanceSearchToGenerating()
         fullText += delta
         streamParts = appendTextPart(streamParts, delta)
+        const nextSearchState = searchState
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId
-              ? { ...m, content: fullText, contentParts: streamParts }
+              ? {
+                  ...m,
+                  content: fullText,
+                  contentParts: streamParts,
+                  ...(nextSearchState ? { searchState: nextSearchState } : {}),
+                }
               : m,
           ),
         )
@@ -1365,6 +1436,14 @@ function ChatThread() {
           processSingleLine(line)
         }
       }
+      if (legacySearchUnavailable && !sawSearchStatus) {
+        setWebSearchToast(true)
+        setTimeout(() => setWebSearchToast(false), 3000)
+      }
+      const finalizedSearchState = transitionSearchPhase(
+        searchState,
+        'completed',
+      )
       const hasFinalText =
         Boolean(fullText && fullText.trim().length > 0) ||
         streamParts.some((part) => part.kind !== 'text')
@@ -1381,6 +1460,9 @@ function ChatThread() {
                   content: fullText,
                   contentParts: streamParts,
                   streaming: false,
+                  ...(finalizedSearchState
+                    ? { searchState: finalizedSearchState }
+                    : {}),
                   ...(terminalError
                     ? {
                         errorCode: terminalError.code,
@@ -1393,6 +1475,9 @@ function ChatThread() {
                   content: '',
                   contentParts: undefined,
                   streaming: false,
+                  ...(finalizedSearchState
+                    ? { searchState: finalizedSearchState }
+                    : {}),
                   errorCode: terminalError?.code ?? 'ERR-001',
                   errorMessage:
                     terminalError?.message ??
@@ -1692,10 +1777,8 @@ function ChatThread() {
         },
       })) as Response
 
-      if (response.headers.get('X-Web-Search-Status') === 'unavailable') {
-        setWebSearchToast(true)
-        setTimeout(() => setWebSearchToast(false), 3000)
-      }
+      const legacyCompareSearchUnavailable =
+        response.headers.get('X-Web-Search-Status') === 'unavailable'
       refreshConversationList()
       setTimeout(refreshConversationList, 3000)
 
@@ -1716,6 +1799,8 @@ function ChatThread() {
 
       const decoder = new TextDecoder()
       let buffer = ''
+      let sharedSearchState: WebSearchActivityState | undefined
+      let sawCompareSearchStatus = false
       const genIdToIndex = new Map<string, number>()
       const modelStats = new Map<
         string,
@@ -1743,9 +1828,46 @@ function ChatThread() {
           try {
             const raw = JSON.parse(jsonStr)
             const event = parseStreamEvent(raw)
+            if (event.type === 'search-status') {
+              sawCompareSearchStatus = true
+              sharedSearchState = applySearchEvent(sharedSearchState, event)
+              const nextShared = sharedSearchState
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === compareAssistantId
+                    ? {
+                        ...m,
+                        sharedSearchState: nextShared,
+                        ...(event.phase === 'completed' && m.compareGenerations
+                          ? {
+                              compareGenerations: m.compareGenerations.map(
+                                (g) => ({ ...g, webSources: event.sources }),
+                              ),
+                            }
+                          : {}),
+                      }
+                    : m,
+                ),
+              )
+              continue
+            }
             const s = modelStats.get(event.modelId)
 
             if (event.type === 'generation-start') {
+              const nextShared = transitionSearchPhase(
+                sharedSearchState,
+                'generating',
+              )
+              if (nextShared && nextShared !== sharedSearchState) {
+                sharedSearchState = nextShared
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === compareAssistantId
+                      ? { ...m, sharedSearchState: nextShared }
+                      : m,
+                  ),
+                )
+              }
               if (s) s.eventTypes.add('generation-start')
               const modelIdx = modelIds.indexOf(event.modelId)
               if (modelIdx !== -1) {
@@ -2000,12 +2122,24 @@ function ChatThread() {
         }),
       )
 
+      if (legacyCompareSearchUnavailable && !sawCompareSearchStatus) {
+        setWebSearchToast(true)
+        setTimeout(() => setWebSearchToast(false), 3000)
+      }
+      const finalizedSharedSearch = transitionSearchPhase(
+        sharedSearchState,
+        'completed',
+      )
+
       setMessages((prev) =>
         prev.map((m) =>
           m.id === compareAssistantId
             ? {
                 ...m,
                 streaming: false,
+                ...(finalizedSharedSearch
+                  ? { sharedSearchState: finalizedSharedSearch }
+                  : {}),
                 compareGenerations: m.compareGenerations?.map((g) => {
                   if (g.status === 'failed') return g
                   const hasValidAnswer = Boolean(
@@ -2132,6 +2266,9 @@ function ChatThread() {
             ? {
                 ...m,
                 streaming: stopResult.hasUnstoppedGeneration,
+                sharedSearchState: stopResult.hasUnstoppedGeneration
+                  ? m.sharedSearchState
+                  : transitionSearchPhase(m.sharedSearchState, 'cancelled'),
                 compareGenerations: m.compareGenerations?.map((g) =>
                   g.serverGenerationId && stopped.has(g.serverGenerationId)
                     ? { ...g, status: 'cancelled' }
@@ -2158,7 +2295,19 @@ function ChatThread() {
 
     setIsStreaming(false)
     setMessages((prev) =>
-      prev.map((m) => (m.streaming ? { ...m, streaming: false } : m)),
+      prev.map((m) =>
+        m.streaming
+          ? {
+              ...m,
+              streaming: false,
+              searchState: transitionSearchPhase(m.searchState, 'cancelled'),
+              sharedSearchState: transitionSearchPhase(
+                m.sharedSearchState,
+                'cancelled',
+              ),
+            }
+          : m,
+      ),
     )
     await refreshMessages().catch(() => {})
   }

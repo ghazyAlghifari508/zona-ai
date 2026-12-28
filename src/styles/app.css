@@ -617,3 +617,28 @@ textarea::-webkit-scrollbar-button {
     animation: none;
   }
 }
+
+/* Search activity icon — gentle figure-eight scan drift while searching. */
+.search-activity-icon {
+  animation: search-scan 2.1s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+@keyframes search-scan {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(1.5px, -1px);
+  }
+  50% {
+    transform: translate(0, 1px);
+  }
+  75% {
+    transform: translate(-1.5px, -1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-activity-icon {
+    animation: none;
+  }
+}

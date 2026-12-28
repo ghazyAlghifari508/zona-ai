@@ -1,12 +1,20 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useMemo } from 'react'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
 import {
   COMPARE_SCROLL_CLASS,
   getCompareGridClasses,
 } from '@/lib/chat/compare-card-width'
 import type { ResponseRatingState } from '@/lib/chat/response-rating'
+import {
+  createCompletedSearchStateFromSources,
+  type WebSearchActivityState,
+} from '@/lib/search/lifecycle'
+import { normalizeWebSources } from '@/lib/search/sources'
 import { ModelColumn } from './ModelColumn'
+import { SearchActivity } from './SearchActivity'
+import type { CitationSource } from './SourcePreviews'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
@@ -24,13 +32,7 @@ type Generation = {
   timeToFirstTokenMs?: number | null
   error?: unknown
   artifact?: ArtifactDescriptor
-  webSources?: Array<{
-    url: string
-    title: string | null
-    snippet: string | null
-    position: number
-    score?: number | null
-  }>
+  webSources?: CitationSource[]
 }
 
 type ComparisonRun = {
@@ -43,6 +45,7 @@ type ComparisonRun = {
 type Props = {
   comparisonRun?: ComparisonRun | null
   generations: Generation[]
+  sharedSearchState?: WebSearchActivityState
   onRetry?: (generationId: string) => void
   onRateResponse?: (generationRunId: string, next: ResponseRatingState) => void
   onStop?: (generationId: string) => void
@@ -54,6 +57,7 @@ type Props = {
 export function CompareGrid({
   comparisonRun,
   generations,
+  sharedSearchState,
   onRetry,
   onRateResponse,
   onStop,
@@ -74,6 +78,33 @@ export function CompareGrid({
     generation.status === 'completed' && generation.artifact
       ? [generation.artifact]
       : [],
+  )
+  const persistedSharedSearch = useMemo(() => {
+    if (sharedSearchState && sharedSearchState.phase !== 'idle') {
+      return { state: sharedSearchState, isShared: true }
+    }
+    const sourceSets = generations.map((gen) =>
+      gen.webSources && gen.webSources.length > 0
+        ? normalizeWebSources(gen.webSources, { preservePositions: true })
+        : [],
+    )
+    const nonEmpty = sourceSets.filter((set) => set.length > 0)
+    if (nonEmpty.length === 0) return null
+    const signature = (set: (typeof nonEmpty)[number]) =>
+      set.map((item) => `${item.position}:${item.url}`).join('|')
+    const firstSig = signature(nonEmpty[0])
+    const allMatch = nonEmpty.every((set) => signature(set) === firstSig)
+    if (!allMatch) return null
+    const state = createCompletedSearchStateFromSources(nonEmpty[0], 'shared')
+    return state ? { state, isShared: true } : null
+  }, [generations, sharedSearchState])
+  const anyColumnHasContent = generations.some((gen) =>
+    Boolean(gen.content && gen.content.trim().length > 0),
+  )
+  const suppressWaitingDots = Boolean(
+    sharedSearchState &&
+      (sharedSearchState.phase === 'searching' ||
+        sharedSearchState.phase === 'found'),
   )
 
   return (
@@ -97,6 +128,13 @@ export function CompareGrid({
           </button>
         </div>
       ) : null}
+      {persistedSharedSearch && (
+        <SearchActivity
+          state={persistedSharedSearch.state}
+          compact={true}
+          hidePreviewDomains={anyColumnHasContent}
+        />
+      )}
       <div className={COMPARE_SCROLL_CLASS}>
         <div data-testid="compare-grid" className={gridClass}>
           {generations.map((g) => {
@@ -128,6 +166,8 @@ export function CompareGrid({
                 )}
                 <ModelColumn
                   generation={g}
+                  suppressWaitingDots={suppressWaitingDots}
+                  hasSharedSearch={Boolean(persistedSharedSearch)}
                   onRetry={isDisabled ? undefined : onRetry}
                   onStop={onStop}
                   onOpenArtifact={onOpenArtifact}

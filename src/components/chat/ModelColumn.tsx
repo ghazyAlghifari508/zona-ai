@@ -1,6 +1,6 @@
 import { ReloadIcon, StopIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
 import {
@@ -17,18 +17,25 @@ import {
   type ResponsePart,
 } from '@/lib/generative-ui/parts'
 import { getModelProviderName } from '@/lib/models/filter'
+import { createCompletedSearchStateFromSources } from '@/lib/search/lifecycle'
+import {
+  buildSourceCitationMap,
+  normalizeWebSources,
+} from '@/lib/search/sources'
 import { cn } from '@/lib/utils'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
 import { AssistantContent } from './AssistantContent'
-import { CitationDrawer, type CitationSource } from './CitationDrawer'
 import { useCompareReadingMode } from './CompareReadingMode'
 import { CompareReadingToggle } from './CompareReadingToggle'
 import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
+import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
 import { ReasoningSection } from './ReasoningSection'
 import { ResponseRatingControls } from './ResponseRatingControls'
+import { SearchActivity } from './SearchActivity'
+import { type CitationSource, SourcePreviews } from './SourcePreviews'
 import { TypingDots } from './TypingDots'
 import { useCompareCardOverflow } from './useCompareCardOverflow'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
@@ -54,6 +61,8 @@ type Generation = {
 
 type Props = {
   generation: Generation
+  suppressWaitingDots?: boolean
+  hasSharedSearch?: boolean
   onRetry?: (generationId: string) => void
   onStop?: (generationId: string) => void
   onCopy?: (content: string) => void
@@ -63,6 +72,8 @@ type Props = {
 
 export const ModelColumn = memo(function ModelColumn({
   generation,
+  suppressWaitingDots = false,
+  hasSharedSearch = false,
   onRetry,
   onStop,
   onCopy,
@@ -104,6 +115,27 @@ export const ModelColumn = memo(function ModelColumn({
       : getResponseCopyText(generation.content)
   }
 
+  const normalizedSources = useMemo(
+    () =>
+      generation.webSources && generation.webSources.length > 0
+        ? normalizeWebSources(generation.webSources, {
+            preservePositions: true,
+          })
+        : [],
+    [generation.webSources],
+  )
+  const citationMap = useMemo(
+    () => buildSourceCitationMap(normalizedSources),
+    [normalizedSources],
+  )
+  const columnSearchState = useMemo(() => {
+    if (hasSharedSearch || normalizedSources.length === 0) return undefined
+    if (generation.status === 'streaming' || generation.status === 'queued') {
+      return undefined
+    }
+    return createCompletedSearchStateFromSources(normalizedSources, 'single')
+  }, [hasSharedSearch, generation.status, normalizedSources])
+
   const hasVisibleContent =
     (generation.contentParts?.length ?? 0) > 0 ||
     hasRenderableResponseContent(
@@ -111,6 +143,7 @@ export const ModelColumn = memo(function ModelColumn({
       generation.status === 'streaming',
     )
   const isWaiting =
+    !suppressWaitingDots &&
     (generation.status === 'streaming' || generation.status === 'queued') &&
     !hasVisibleContent
 
@@ -268,26 +301,35 @@ export const ModelColumn = memo(function ModelColumn({
             </div>
           ) : (
             <>
-              <AssistantContent
-                content={generation.content ?? ''}
-                contentParts={generation.contentParts}
-                isStreaming={generation.status === 'streaming'}
-                storageKey={`gen:${generation.id}`}
-                modelLabel={entry?.displayName ?? generation.modelId}
-                renderMarkdown={(text) => (
-                  <div className="min-w-0">
-                    {text ? (
-                      <MarkdownContent
-                        text={text}
-                        className="chat-prose max-w-none min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink"
-                      />
-                    ) : null}
-                    {isWaiting && <TypingDots />}
-                  </div>
-                )}
-              />
-              {generation.webSources && generation.webSources.length > 0 && (
-                <CitationDrawer sources={generation.webSources} />
+              {columnSearchState && (
+                <SearchActivity state={columnSearchState} compact={true} />
+              )}
+              <InlineCitationSourcesProvider value={citationMap}>
+                <AssistantContent
+                  content={generation.content ?? ''}
+                  contentParts={generation.contentParts}
+                  isStreaming={generation.status === 'streaming'}
+                  storageKey={`gen:${generation.id}`}
+                  modelLabel={entry?.displayName ?? generation.modelId}
+                  renderMarkdown={(text) => (
+                    <div className="min-w-0">
+                      {text ? (
+                        <MarkdownContent
+                          text={text}
+                          trimPartialCitations={
+                            generation.status === 'streaming' &&
+                            (hasSharedSearch || normalizedSources.length > 0)
+                          }
+                          className="chat-prose max-w-none min-w-0 text-[15px] leading-relaxed [overflow-wrap:anywhere] text-ink"
+                        />
+                      ) : null}
+                      {isWaiting && <TypingDots />}
+                    </div>
+                  )}
+                />
+              </InlineCitationSourcesProvider>
+              {normalizedSources.length > 0 && (
+                <SourcePreviews sources={normalizedSources} compact={true} />
               )}
               {generation.status === 'completed' && generation.artifact ? (
                 <FileCard

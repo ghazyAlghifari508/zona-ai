@@ -148,8 +148,69 @@ export function reconcileConversationMessages(
       ]),
     ]),
   )
+  const searchStateByGenerationId = new Map<
+    string,
+    {
+      searchState?: ChatMessage['searchState']
+      sharedSearchState?: ChatMessage['sharedSearchState']
+    }
+  >()
+  for (const message of current) {
+    if (message.searchState && message.searchState.phase !== 'idle') {
+      if (message.generationRunId) {
+        searchStateByGenerationId.set(message.generationRunId, {
+          searchState: message.searchState,
+        })
+      }
+    }
+    if (
+      message.sharedSearchState &&
+      message.sharedSearchState.phase !== 'idle'
+    ) {
+      for (const generation of message.compareGenerations ?? []) {
+        const key = generation.serverGenerationId ?? generation.id
+        searchStateByGenerationId.set(key, {
+          sharedSearchState: message.sharedSearchState,
+        })
+      }
+    }
+  }
+  const enrichedPersisted =
+    searchStateByGenerationId.size === 0
+      ? acceptedPersisted
+      : acceptedPersisted.map((message) => {
+          if (
+            !message.searchState &&
+            message.generationRunId &&
+            searchStateByGenerationId.get(message.generationRunId)?.searchState
+          ) {
+            return {
+              ...message,
+              searchState: searchStateByGenerationId.get(
+                message.generationRunId,
+              )?.searchState,
+            }
+          }
+          if (
+            !message.sharedSearchState &&
+            message.compareGenerations?.length
+          ) {
+            const matchedShared = message.compareGenerations
+              .map(
+                (gen) =>
+                  searchStateByGenerationId.get(
+                    gen.serverGenerationId ?? gen.id,
+                  )?.sharedSearchState,
+              )
+              .find(Boolean)
+            if (matchedShared) {
+              return { ...message, sharedSearchState: matchedShared }
+            }
+          }
+          return message
+        })
   return [
-    ...acceptedPersisted,
+    ...enrichedPersisted,
     ...current.filter((message) => {
       if (acceptedPersistedIds.has(message.id)) return false
       if (

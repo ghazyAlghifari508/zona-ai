@@ -7,6 +7,7 @@ import {
   type RefObject,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -34,19 +35,30 @@ import {
   hasRenderableResponseContent,
 } from '@/lib/generative-ui/parts'
 import { getModelProviderName } from '@/lib/models/filter'
+import {
+  createCompletedSearchStateFromSources,
+  isSearchActivityPending,
+  type WebSearchActivityState,
+} from '@/lib/search/lifecycle'
+import {
+  buildSourceCitationMap,
+  normalizeWebSources,
+} from '@/lib/search/sources'
 import { ArtifactMentionTokens } from '../artifacts/ArtifactMentionTokens'
 import { ArtifactProgress } from './ArtifactProgress'
-import { CitationDrawer, type CitationSource } from './CitationDrawer'
 import { CompareGrid } from './CompareGrid'
 import { CompareReadingModeProvider } from './CompareReadingMode'
 import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
+import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
 import { MarkdownContent } from './MarkdownContent'
 import {
   ResponseRatingControls,
   ResponseRatingPendingProvider,
 } from './ResponseRatingControls'
+import { SearchActivity } from './SearchActivity'
+import { type CitationSource, SourcePreviews } from './SourcePreviews'
 import { TypingDots } from './TypingDots'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
@@ -71,6 +83,8 @@ export type ChatMessage = {
   streaming?: boolean
   contentParts?: ResponsePart[]
   webSources?: CitationSource[]
+  searchState?: WebSearchActivityState
+  sharedSearchState?: WebSearchActivityState
   errorCode?: string
   errorMessage?: string
   onRetry?: () => void
@@ -346,6 +360,29 @@ const MessageItem = memo(function MessageItem({
   hasUsedCompareMode?: boolean
 }) {
   const entry = findCatalogEntry(catalog, message.modelId)
+  const normalizedSources = useMemo(() => {
+    const raw =
+      message.webSources && message.webSources.length > 0
+        ? message.webSources
+        : (message.searchState?.sources ?? [])
+    return raw.length > 0
+      ? normalizeWebSources(raw, { preservePositions: true })
+      : []
+  }, [message.webSources, message.searchState?.sources])
+  const citationMap = useMemo(
+    () => buildSourceCitationMap(normalizedSources),
+    [normalizedSources],
+  )
+  const effectiveSearchState = useMemo(() => {
+    if (message.searchState && message.searchState.phase !== 'idle') {
+      return message.searchState
+    }
+    if (!message.streaming && normalizedSources.length > 0) {
+      return createCompletedSearchStateFromSources(normalizedSources, 'single')
+    }
+    return undefined
+  }, [message.searchState, message.streaming, normalizedSources])
+
   if (message.role === 'user') {
     return (
       <div className="message-row-contain flex w-full flex-col items-end py-3">
@@ -370,6 +407,7 @@ const MessageItem = memo(function MessageItem({
         <CompareGrid
           comparisonRun={null}
           generations={message.compareGenerations}
+          sharedSearchState={message.sharedSearchState}
           onRetry={onRetryGeneration}
           onRateResponse={onRateResponse}
           onStop={onStopGeneration}
@@ -424,8 +462,12 @@ const MessageItem = memo(function MessageItem({
   const hasVisibleContent =
     (message.contentParts?.length ?? 0) > 0 ||
     hasRenderableResponseContent(message.content, Boolean(message.streaming))
+  const isSearchPending = isSearchActivityPending(message.searchState)
   const isWaiting =
-    Boolean(message.streaming) && !hasVisibleContent && !message.artifactStatus
+    Boolean(message.streaming) &&
+    !hasVisibleContent &&
+    !message.artifactStatus &&
+    !isSearchPending
 
   return (
     <div className="message-row-contain w-full py-5">
@@ -448,6 +490,12 @@ const MessageItem = memo(function MessageItem({
           </div>
         </div>
         <div className="min-w-0 space-y-2 pl-9">
+          {effectiveSearchState && (
+            <SearchActivity
+              state={effectiveSearchState}
+              hidePreviewDomains={hasVisibleContent}
+            />
+          )}
           {isWaiting && <TypingDots />}
           {message.artifactStatus && message.artifactStatus !== 'completed' && (
             <>
@@ -486,14 +534,23 @@ const MessageItem = memo(function MessageItem({
           {hasVisibleContent &&
             (!message.artifactStatus ||
               message.artifactStatus === 'completed') && (
-              <AssistantContent
-                content={message.content}
-                contentParts={message.contentParts}
-                isStreaming={Boolean(message.streaming)}
-                storageKey={`msg:${message.id}`}
-                modelLabel={entry?.displayName ?? message.modelId}
-                renderMarkdown={(text) => <MarkdownContent text={text} />}
-              />
+              <InlineCitationSourcesProvider value={citationMap}>
+                <AssistantContent
+                  content={message.content}
+                  contentParts={message.contentParts}
+                  isStreaming={Boolean(message.streaming)}
+                  storageKey={`msg:${message.id}`}
+                  modelLabel={entry?.displayName ?? message.modelId}
+                  renderMarkdown={(text) => (
+                    <MarkdownContent
+                      text={text}
+                      trimPartialCitations={Boolean(
+                        message.streaming && effectiveSearchState,
+                      )}
+                    />
+                  )}
+                />
+              </InlineCitationSourcesProvider>
             )}
           {message.artifact && (
             <FileCard
@@ -519,8 +576,8 @@ const MessageItem = memo(function MessageItem({
               }
             />
           )}
-          {message.webSources && message.webSources.length > 0 && (
-            <CitationDrawer sources={message.webSources} />
+          {normalizedSources.length > 0 && (
+            <SourcePreviews sources={normalizedSources} />
           )}
           {!message.streaming && message.content && !message.artifact && (
             <div className="flex items-center gap-1 pt-1">
