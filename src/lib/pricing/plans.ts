@@ -44,6 +44,8 @@ export interface PricingPlan {
   price12xIdr: number
   /** Credits granted by one 12x purchase. */
   credits12x: number
+  /** Maximum accepted user messages allowed in a single conversation. */
+  maxMessagesPerConversation: number
   premiumAccess: boolean
 }
 
@@ -56,6 +58,7 @@ export const pricingPlans: PricingPlan[] = [
     credits: REGISTRATION_CREDITS,
     price12xIdr: 0,
     credits12x: 0,
+    maxMessagesPerConversation: 30,
     premiumAccess: false,
   },
   {
@@ -66,6 +69,7 @@ export const pricingPlans: PricingPlan[] = [
     credits: 2000,
     price12xIdr: 470000,
     credits12x: 24000,
+    maxMessagesPerConversation: 100,
     premiumAccess: true,
   },
   {
@@ -76,6 +80,7 @@ export const pricingPlans: PricingPlan[] = [
     credits: 10000,
     price12xIdr: 1430000,
     credits12x: 120000,
+    maxMessagesPerConversation: 200,
     premiumAccess: true,
   },
 ]

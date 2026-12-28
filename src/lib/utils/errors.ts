@@ -14,7 +14,7 @@ type ErrorEntry = {
 }
 
 /**
- * Error Taxonomy — 22 codes ERR-001..ERR-022 (docs/ERROR-HANDLING.md).
+ * Error Taxonomy — 23 codes ERR-001..ERR-023 (docs/ERROR-HANDLING.md).
  * HTTP mapping: 400/401/402/403/404/413/429/500/502/504 (200 = stream-level error).
  */
 const ZONA_ERROR_MAP: Record<string, ErrorEntry> = {
@@ -146,6 +146,12 @@ const ZONA_ERROR_MAP: Record<string, ErrorEntry> = {
     status: 403,
     retryable: false,
     action: 'upgrade-plan',
+  },
+  'ERR-023': {
+    message: 'Percakapan ini telah mencapai batas pesan untuk paketmu.',
+    status: 403,
+    retryable: false,
+    action: 'new-chat',
   },
 }
 

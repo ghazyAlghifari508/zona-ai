@@ -43,13 +43,20 @@ describe('errors', () => {
     }
   })
 
-  it('all 22 codes defined (ERR-001..ERR-022)', () => {
-    expect(ZONA_ERROR_CODES).toHaveLength(22)
-    for (let i = 1; i <= 22; i++) {
+  it('all 23 codes defined (ERR-001..ERR-023)', () => {
+    expect(ZONA_ERROR_CODES).toHaveLength(23)
+    for (let i = 1; i <= 23; i++) {
       const code = `ERR-${String(i).padStart(3, '0')}`
       expect(getZonaError(code)).toBeDefined()
       expect(getZonaError(code).code).toBe(code)
     }
+  })
+
+  it('ERR-023 maps to conversation limit denial without retry', () => {
+    const e = getZonaError('ERR-023')
+    expect(e.status).toBe(403)
+    expect(e.retryable).toBe(false)
+    expect(e.action).toBe('new-chat')
   })
 
   it('ERR-022 maps to premium access denial with an upgrade action', () => {

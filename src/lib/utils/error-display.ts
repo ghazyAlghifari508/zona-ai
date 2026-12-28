@@ -8,6 +8,11 @@ type MechanismRule = {
 
 const MECHANISM_RULES: MechanismRule[] = [
   {
+    id: 'conversation-limit',
+    test: /\bERR-023\b|percakapan ini telah mencapai batas/i,
+    userMessage: 'Percakapan ini telah mencapai batas.',
+  },
+  {
     id: 'credit',
     test: /\b402\b|insufficient|kredit|credit|saldo|billing|quota\s*exceeded|balance\s*(exhausted|depleted|insufficient)|\bexhausted\b|\bdepleted\b/i,
     userMessage: 'Model gagal merespons. Kredit provider tidak mencukupi.',
