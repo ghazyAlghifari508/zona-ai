@@ -10,6 +10,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -77,6 +78,7 @@ import {
   type PendingMessage,
   takePendingMessageForConversation,
 } from '@/lib/chat/guest-draft'
+import { getAcceptedPromptHistory } from '@/lib/chat/prompt-history'
 import {
   isSameResponseRating,
   type ResponseRatingState,
@@ -366,11 +368,24 @@ function ChatThread() {
       hasActiveGeneration(query.state.data) ? 1500 : false,
   })
   const messages = messagesQuery.data
+  const promptHistory = useMemo(
+    () => getAcceptedPromptHistory(messages),
+    [messages],
+  )
   const setMessages = (
     update: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[]),
   ) => {
     queryClient.setQueryData<ChatMessage[]>(messageQueryKey, (current) =>
       typeof update === 'function' ? update(current ?? []) : update,
+    )
+  }
+  const markPromptAccepted = (messageId: string) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, promptAccepted: true }
+          : message,
+      ),
     )
   }
   const handleRateResponse = (
@@ -709,6 +724,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
     }
     const assistantId = crypto.randomUUID()
@@ -736,6 +752,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })) as Response
+      markPromptAccepted(userMsg.id)
 
       const genId = response.headers.get('X-Generation-Id')
       const routerModelId = response.headers.get('X-Router-Model-Id')
@@ -936,6 +953,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
       artifactMentions: composerMentions.map((m, idx) => ({
         artifactId: m.artifactId,
@@ -982,6 +1000,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })) as Response
+      markPromptAccepted(userMsg.id)
 
       const genId = response.headers.get('X-Generation-Id')
       if (genId) setGenerationId(genId)
@@ -1110,6 +1129,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
       artifactMentions: composerMentions.map((m, idx) => ({
         artifactId: m.artifactId,
@@ -1153,6 +1173,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })) as Response
+      markPromptAccepted(userMsg.id)
 
       const reader = response.body?.getReader()
       if (!reader) throw new Error('Response stream not readable')
@@ -1239,6 +1260,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
       artifactMentions: composerMentions.map((m, idx) => ({
         artifactId: m.artifactId,
@@ -1272,6 +1294,7 @@ function ChatThread() {
           artifactMentions,
         },
       })) as Response
+      markPromptAccepted(userMsg.id)
       const genId = response.headers.get('X-Generation-Id')
       const routerModelId = response.headers.get('X-Router-Model-Id')
       const routingReason = response.headers.get('X-Routing-Reason')
@@ -1597,6 +1620,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
     }
     const compareAssistantId = crypto.randomUUID()
@@ -1648,6 +1672,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })
+      markPromptAccepted(userMsg.id)
       refreshConversationList()
       setTimeout(refreshConversationList, 3000)
 
@@ -1759,6 +1784,7 @@ function ChatThread() {
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
+      promptAccepted: false,
       content,
       artifactMentions: composerMentions.map((m, idx) => ({
         artifactId: m.artifactId,
@@ -1813,6 +1839,7 @@ function ChatThread() {
           artifactMentions,
         },
       })) as Response
+      markPromptAccepted(userMsg.id)
 
       const legacyCompareSearchUnavailable =
         response.headers.get('X-Web-Search-Status') === 'unavailable'
@@ -2940,6 +2967,7 @@ function ChatThread() {
                     compareModelIds={compareModelIds}
                     onCompareModelIdsChange={setCompareModelIds}
                     conversationId={conversationId}
+                    promptHistory={promptHistory}
                     placement="inline"
                     availableArtifacts={artifactSummaries}
                     mentionsValue={composerMentions}

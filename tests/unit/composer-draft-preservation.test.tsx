@@ -1,7 +1,15 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { Composer } from '../../src/components/chat/Composer'
+import { getAcceptedPromptHistory } from '../../src/lib/chat/prompt-history'
 
 vi.mock('../../src/components/chat/useModelCatalog', () => ({
   useModelCatalog: () => [
@@ -450,5 +458,135 @@ describe('Composer draft preservation', () => {
 
     fireEvent.change(textarea, { target: { value: '' } })
     expect(textarea.value).toBe('')
+  })
+})
+
+describe('Composer prompt history', () => {
+  afterEach(cleanup)
+
+  it('keeps accepted user prompts in order and preserves repeated submissions', () => {
+    expect(
+      getAcceptedPromptHistory([
+        { role: 'user', content: 'First prompt' },
+        { role: 'assistant', content: 'Model response' },
+        { role: 'system', content: 'Hidden instruction' },
+        { role: 'user', content: 'Rejected prompt', promptAccepted: false },
+        { role: 'user', content: '   ' },
+        { role: 'user', content: 'First prompt' },
+        { role: 'user', content: 'Compare prompt' },
+        { role: 'assistant', content: 'First compared response' },
+        { role: 'assistant', content: 'Second compared response' },
+      ]),
+    ).toEqual(['First prompt', 'First prompt', 'Compare prompt'])
+  })
+
+  function pressArrow(
+    textarea: HTMLTextAreaElement,
+    key: 'ArrowUp' | 'ArrowDown',
+    options: KeyboardEventInit = {},
+  ) {
+    const event = createEvent.keyDown(textarea, { key, ...options })
+    fireEvent(textarea, event)
+    return event.defaultPrevented
+  }
+
+  it('navigates accepted prompts in both directions and restores the empty draft', () => {
+    const onSend = vi.fn()
+    render(
+      <Composer
+        onSend={onSend}
+        promptHistory={['Prompt paling lama', 'Prompt tengah', 'Prompt terbaru']}
+      />,
+    )
+
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('Prompt terbaru')
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('Prompt tengah')
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('Prompt paling lama')
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(false)
+    expect(textarea.value).toBe('Prompt paling lama')
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(true)
+    expect(textarea.value).toBe('Prompt tengah')
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(true)
+    expect(textarea.value).toBe('Prompt terbaru')
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(true)
+    expect(textarea.value).toBe('')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('preserves a multiline draft and its original caret while navigating', () => {
+    render(
+      <Composer onSend={vi.fn()} promptHistory={['Prompt sebelumnya']} />,
+    )
+
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    const draft = '  Draft baris pertama\nDraft baris kedua  '
+    fireEvent.change(textarea, { target: { value: draft } })
+    textarea.setSelectionRange(0, 0)
+
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('Prompt sebelumnya')
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(true)
+    expect(textarea.value).toBe(draft)
+    expect(textarea.selectionStart).toBe(0)
+    expect(textarea.selectionEnd).toBe(0)
+  })
+
+  it('leaves multiline caret movement and modified or composing arrows to the browser', () => {
+    render(<Composer onSend={vi.fn()} promptHistory={['Old prompt']} />)
+
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    const multiline = 'First line\nSecond line\nThird line'
+    fireEvent.change(textarea, { target: { value: multiline } })
+    textarea.setSelectionRange(14, 14)
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(false)
+    expect(textarea.value).toBe(multiline)
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(false)
+    expect(textarea.value).toBe(multiline)
+
+    textarea.setSelectionRange(0, 0)
+    expect(pressArrow(textarea, 'ArrowUp', { shiftKey: true })).toBe(false)
+    expect(pressArrow(textarea, 'ArrowUp', { ctrlKey: true })).toBe(false)
+    expect(pressArrow(textarea, 'ArrowUp', { isComposing: true })).toBe(false)
+    expect(textarea.value).toBe(multiline)
+  })
+
+  it('treats edits to recalled prompts as drafts and resets history on conversation change', () => {
+    const onSend = vi.fn()
+    const { rerender } = render(
+      <Composer
+        conversationId="conversation-a"
+        onSend={onSend}
+        promptHistory={['A prompt']}
+      />,
+    )
+
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('A prompt')
+    fireEvent.change(textarea, {
+      target: { value: 'Edited prompt', selectionStart: 13, selectionEnd: 13 },
+    })
+    expect(pressArrow(textarea, 'ArrowDown')).toBe(false)
+    expect(textarea.value).toBe('Edited prompt')
+
+    fireEvent.change(textarea, { target: { value: '' } })
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('A prompt')
+
+    rerender(
+      <Composer
+        conversationId="conversation-b"
+        onSend={onSend}
+        promptHistory={['B prompt']}
+      />,
+    )
+    textarea.setSelectionRange(0, 0)
+    expect(pressArrow(textarea, 'ArrowUp')).toBe(true)
+    expect(textarea.value).toBe('B prompt')
+    expect(onSend).not.toHaveBeenCalled()
   })
 })

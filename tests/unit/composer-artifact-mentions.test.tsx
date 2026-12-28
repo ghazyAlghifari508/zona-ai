@@ -93,6 +93,26 @@ describe('Composer artifact mentions', () => {
     )
   })
 
+  it('keeps arrow navigation with artifact suggestions ahead of prompt history', () => {
+    render(
+      <Composer
+        onSend={vi.fn()}
+        promptHistory={['A persisted prompt']}
+        availableArtifacts={[mockArtifactSummary]}
+      />,
+    )
+
+    const textarea = screen.getByTestId('composer-input') as HTMLTextAreaElement
+    fireEvent.change(textarea, {
+      target: { value: '@', selectionStart: 1, selectionEnd: 1 },
+    })
+
+    fireEvent.keyDown(textarea, { key: 'ArrowUp' })
+    expect(textarea.value).toBe('@')
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+    expect(textarea.value).toBe('@')
+  })
+
   it('renders clean mention chip without manual mode toggle button', () => {
     const onSend = vi.fn()
     render(

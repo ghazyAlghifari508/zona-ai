@@ -30,6 +30,12 @@ import {
   setArtifactMentionMode,
 } from '@/lib/artifacts/mentions'
 import { canSendCompareWith } from '@/lib/chat/compare-selection'
+import {
+  beginPromptHistoryNavigation,
+  type PromptHistoryNavigation,
+  type PromptHistoryTransition,
+  stepPromptHistoryNavigation,
+} from '@/lib/chat/prompt-history'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { skillSupportsCompare } from '@/lib/chat/skills'
 import { getDefaultModelPreference } from '@/lib/models/preference'
@@ -79,6 +85,7 @@ type Props = {
   onModelChange?: (id: string) => void
   skillValue?: string
   onSkillChange?: (id: string) => void
+  promptHistory?: readonly string[]
   availableArtifacts?: readonly ArtifactSummary[]
   mentionsValue?: ArtifactMentionDraft[]
   onMentionsChange?: (mentions: ArtifactMentionDraft[]) => void
@@ -113,6 +120,7 @@ export function Composer({
   onModelChange,
   skillValue,
   onSkillChange,
+  promptHistory = [],
   availableArtifacts = [],
   mentionsValue,
   onMentionsChange,
@@ -182,6 +190,15 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const sendingRef = useRef(false)
+  const promptHistoryNavigationRef = useRef<{
+    conversationId?: string
+    navigation: PromptHistoryNavigation
+  } | null>(null)
+  const pendingHistorySelectionRef = useRef<{
+    value: string
+    start: number
+    end: number
+  } | null>(null)
 
   const [attachments, setAttachments] = useState<PreviewAttachment[]>([])
   const [attachmentIds, setAttachmentIds] = useState<string[]>([])
@@ -245,6 +262,17 @@ export function Composer({
   useLayoutEffect(() => {
     void content
     resizeTextarea()
+    const pendingSelection = pendingHistorySelectionRef.current
+    if (!pendingSelection) return
+    if (pendingSelection.value !== content) {
+      pendingHistorySelectionRef.current = null
+      return
+    }
+    textareaRef.current?.setSelectionRange(
+      pendingSelection.start,
+      pendingSelection.end,
+    )
+    pendingHistorySelectionRef.current = null
   }, [content, resizeTextarea])
 
   useEffect(() => {
@@ -540,6 +568,27 @@ export function Composer({
     setActiveQueryRange(null)
   }
 
+  const applyPromptHistoryTransition = (
+    transition: PromptHistoryTransition,
+  ) => {
+    promptHistoryNavigationRef.current = transition.navigation
+      ? { conversationId, navigation: transition.navigation }
+      : null
+    pendingHistorySelectionRef.current = {
+      value: transition.value,
+      start: transition.selectionStart,
+      end: transition.selectionEnd,
+    }
+    updateContent(transition.value)
+    const textarea = textareaRef.current
+    if (textarea?.value !== transition.value) return
+    textarea.setSelectionRange(
+      transition.selectionStart,
+      transition.selectionEnd,
+    )
+    pendingHistorySelectionRef.current = null
+  }
+
   const handleSend = () => {
     const trimmed = content.trim()
     if (
@@ -617,6 +666,8 @@ export function Composer({
         payloadMentions,
       )
     }
+    promptHistoryNavigationRef.current = null
+    pendingHistorySelectionRef.current = null
     updateContent('')
     setAttachments([])
     setAttachmentIds([])
@@ -632,7 +683,15 @@ export function Composer({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (mentionPickerActive && filteredCandidates.length > 0) {
+    if (
+      mentionPickerActive &&
+      filteredCandidates.length > 0 &&
+      !e.nativeEvent.isComposing &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey
+    ) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
         setPickerSelectedIndex((prev) => (prev + 1) % filteredCandidates.length)
@@ -662,6 +721,60 @@ export function Composer({
       }
     }
 
+    if (mentionPickerActive && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      return
+    }
+
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (
+        e.nativeEvent.isComposing ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey
+      ) {
+        return
+      }
+
+      const textarea = e.currentTarget
+      if (textarea.selectionStart !== textarea.selectionEnd) return
+
+      let activeNavigation = promptHistoryNavigationRef.current
+      if (activeNavigation?.conversationId !== conversationId) {
+        promptHistoryNavigationRef.current = null
+        activeNavigation = null
+      }
+
+      if (activeNavigation) {
+        const transition = stepPromptHistoryNavigation(
+          activeNavigation.navigation,
+          e.key === 'ArrowUp' ? 'older' : 'newer',
+        )
+        if (!transition) return
+        e.preventDefault()
+        applyPromptHistoryTransition(transition)
+        return
+      }
+
+      if (
+        e.key !== 'ArrowUp' ||
+        (textarea.value.length > 0 && textarea.selectionStart !== 0)
+      ) {
+        return
+      }
+
+      const transition = beginPromptHistoryNavigation(
+        promptHistory,
+        textarea.value,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+      )
+      if (!transition) return
+      e.preventDefault()
+      applyPromptHistoryTransition(transition)
+      return
+    }
+
     if (e.key === 'Backspace' && !content && mentions.length > 0) {
       const last = mentions[mentions.length - 1]
       if (last) {
@@ -678,6 +791,8 @@ export function Composer({
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value
+    promptHistoryNavigationRef.current = null
+    pendingHistorySelectionRef.current = null
     updateContent(val)
     const caret = e.target.selectionStart ?? val.length
     const query = findActiveMentionQuery(val, caret)
@@ -717,9 +832,6 @@ export function Composer({
     setDragOver(false)
     if (e.dataTransfer.files) void handleFiles(e.dataTransfer.files)
   }
-
-  const selectedEntry = findCatalogEntry(catalog, modelId)
-  const isPremium = selectedEntry?.creditTier === 'premium'
 
   return (
     <div
@@ -982,11 +1094,6 @@ export function Composer({
             </div>
           </div>
         </div>
-        {!compareEnabled && isPremium && (
-          <p className="hidden px-2 text-[13px] text-stone min-[448px]:block">
-            Model premium memakai kredit lebih cepat — pakai Auto →
-          </p>
-        )}
       </div>
     </div>
   )
