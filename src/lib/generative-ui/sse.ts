@@ -3,6 +3,7 @@ import {
   type CompareTerminalEvent,
   planCompareTerminal,
 } from '../ai/compare-terminal'
+import { StreamActivityTracker } from '../ai/reasoning-activity'
 import {
   SSE_HEARTBEAT_INTERVAL_MS,
   startSseKeepalive,
@@ -14,6 +15,29 @@ import {
   readVisualizationToolSpec,
   VISUALIZATION_TOOL_NAME,
 } from './visual-tool'
+
+const reasoningStartSchema = z.object({
+  type: z.literal('reasoning-start'),
+})
+
+const reasoningDeltaSchema = z.object({
+  type: z.literal('reasoning-delta'),
+  text: z.string().optional(),
+  delta: z.string().optional(),
+  textDelta: z.string().optional(),
+})
+
+const reasoningEndSchema = z.object({
+  type: z.literal('reasoning-end'),
+})
+
+const toolInputStartSchema = z.object({
+  type: z.literal('tool-input-start'),
+})
+
+const toolResultSchema = z.object({
+  type: z.enum(['tool-result', 'tool-error']),
+})
 
 const textDeltaSchema = z.object({
   type: z.literal('text-delta'),
@@ -51,6 +75,7 @@ export function createGenerativeUiSseStream(
     async start(controller) {
       const usedSpecIds = new Set<string>()
       const usedVisualIds = new Set<string>()
+      const activityTracker = new StreamActivityTracker({ scope: 'single' })
       let specCount = 0
       let visualCount = 0
       let hasText = false
@@ -74,10 +99,40 @@ export function createGenerativeUiSseStream(
 
       try {
         for await (const value of fullStream) {
+          if (reasoningStartSchema.safeParse(value).success) {
+            for (const event of activityTracker.onReasoningStart()) send(event)
+            continue
+          }
+          const reasoningDelta = reasoningDeltaSchema.safeParse(value)
+          if (reasoningDelta.success) {
+            const text =
+              reasoningDelta.data.text ??
+              reasoningDelta.data.delta ??
+              reasoningDelta.data.textDelta
+            for (const event of activityTracker.onReasoningDelta(text)) {
+              send(event)
+            }
+            continue
+          }
+          if (reasoningEndSchema.safeParse(value).success) {
+            for (const event of activityTracker.onReasoningEnd()) send(event)
+            continue
+          }
+          if (toolInputStartSchema.safeParse(value).success) {
+            for (const event of activityTracker.onToolActivityStart()) {
+              send(event)
+            }
+            continue
+          }
+          if (toolResultSchema.safeParse(value).success) {
+            for (const event of activityTracker.onToolActivityEnd()) send(event)
+            continue
+          }
           const textDelta = textDeltaSchema.safeParse(value)
           if (textDelta.success) {
             const delta = textDelta.data.text ?? textDelta.data.textDelta ?? ''
             if (delta) {
+              for (const event of activityTracker.onContentStart()) send(event)
               hasText ||= delta.trim().length > 0
               send({ type: 'text-delta', delta })
             }
@@ -86,6 +141,13 @@ export function createGenerativeUiSseStream(
           const terminalPart = terminalPartSchema.safeParse(value)
           if (terminalPart.success) {
             const part = terminalPart.data
+            const terminalKind =
+              part.type !== 'finish' || part.finishReason === 'error'
+                ? 'error'
+                : 'finish'
+            for (const event of activityTracker.onTerminal(terminalKind)) {
+              send(event)
+            }
             if (part.type !== 'finish' || part.finishReason === 'error') {
               terminal = generationErrorEvent
             } else {
@@ -103,6 +165,7 @@ export function createGenerativeUiSseStream(
           }
           const toolCall = toolCallSchema.safeParse(value)
           if (!toolCall.success) continue
+          for (const event of activityTracker.onToolActivityStart()) send(event)
           if (toolCall.data.toolName === VISUALIZATION_TOOL_NAME) {
             const visual = readVisualizationToolSpec(toolCall.data.input)
             if (

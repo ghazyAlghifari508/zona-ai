@@ -1,3 +1,9 @@
+import {
+  parseReasoningStatusEvent,
+  parseToolStatusEvent,
+  type ReasoningStatusEvent,
+  type ToolStatusEvent,
+} from '../chat/response-activity'
 import type { GenerativeUiSpec } from '../generative-ui/schema'
 import type { VisualizationSpec } from '../generative-ui/visual-schema'
 import {
@@ -18,6 +24,9 @@ export type StreamEvent =
   | (BaseEvent & { type: 'text-delta'; text: string })
   | (BaseEvent & { type: 'reasoning-start' })
   | (BaseEvent & { type: 'reasoning-delta'; text: string })
+  | (BaseEvent & { type: 'reasoning-end' })
+  | (BaseEvent & ReasoningStatusEvent)
+  | (BaseEvent & ToolStatusEvent)
   | (BaseEvent & { type: 'tool-call'; toolName: string; args: unknown })
   | (BaseEvent & { type: 'ui-spec'; spec: GenerativeUiSpec })
   | (BaseEvent & { type: 'ui-fallback' })
@@ -45,6 +54,9 @@ const validTypes = new Set([
   'text-delta',
   'reasoning-start',
   'reasoning-delta',
+  'reasoning-end',
+  'reasoning-status',
+  'tool-status',
   'tool-call',
   'ui-spec',
   'ui-fallback',
@@ -74,6 +86,28 @@ export function parseStreamEvent(raw: unknown): StreamEvent {
     const validated = parseWebSearchStatusEvent(raw)
     if (!validated) {
       throw new Error('Invalid StreamEvent: invalid search-status payload')
+    }
+    return {
+      ...validated,
+      generationId: r.generationId,
+      modelId: r.modelId,
+    }
+  }
+  if (r.type === 'reasoning-status') {
+    const validated = parseReasoningStatusEvent(raw)
+    if (!validated) {
+      throw new Error('Invalid StreamEvent: invalid reasoning-status payload')
+    }
+    return {
+      ...validated,
+      generationId: r.generationId,
+      modelId: r.modelId,
+    }
+  }
+  if (r.type === 'tool-status') {
+    const validated = parseToolStatusEvent(raw)
+    if (!validated) {
+      throw new Error('Invalid StreamEvent: invalid tool-status payload')
     }
     return {
       ...validated,

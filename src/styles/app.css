@@ -632,3 +632,25 @@ textarea::-webkit-scrollbar-button {
     animation: none;
   }
 }
+
+/* Reasoning activity indicator — subtle opacity/scale pulse while active. */
+.reasoning-activity-dot {
+  animation: reasoning-pulse 1.8s ease-in-out infinite;
+}
+@keyframes reasoning-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reasoning-activity-dot {
+    animation: none;
+    opacity: 0.85;
+  }
+}

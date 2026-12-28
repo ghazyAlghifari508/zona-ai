@@ -27,6 +27,10 @@ import {
 } from '../../lib/ai/inference-capacity'
 import { createMultiplexStream, type StreamEvent } from '../../lib/ai/multiplex'
 import {
+  StreamActivityTracker,
+  transformSingleSseActivityStream,
+} from '../../lib/ai/reasoning-activity'
+import {
   hardenSseBody,
   hardenStreamingResponse,
   startSseKeepalive,
@@ -1084,6 +1088,9 @@ async function sendMessageWithinCapacity(
           if (sourceStream) {
             const reader = sourceStream.getReader()
             activeReader = reader
+            const activityTracker = new StreamActivityTracker({
+              scope: 'single',
+            })
             let sawTerminal = false
             let idleTimedOut = false
             armIdle()
@@ -1093,6 +1100,7 @@ async function sendMessageWithinCapacity(
                 if (next === 'idle') {
                   idleTimedOut = true
                   disarmIdle()
+                  activityTracker.onTerminal('abort')
                   await idleDeadlineOptions.onIdleTimeout()
                   send(GENERATION_TIMEOUT_EVENT)
                   sawTerminal = true
@@ -1102,19 +1110,69 @@ async function sendMessageWithinCapacity(
                 if (done) break
                 armIdle()
                 if (typeof value === 'string') {
-                  if (value) send({ type: 'text-delta', delta: value })
+                  if (value) {
+                    for (const event of activityTracker.onContentStart()) {
+                      send(event)
+                    }
+                    send({ type: 'text-delta', delta: value })
+                  }
                 } else if (value && typeof value === 'object') {
                   const v = value as Record<string, unknown>
-                  if (v.type === 'text-delta') {
+                  if (v.type === 'reasoning-start') {
+                    for (const event of activityTracker.onReasoningStart()) {
+                      send(event)
+                    }
+                  } else if (
+                    v.type === 'reasoning-delta' ||
+                    v.type === 'reasoning'
+                  ) {
+                    const rText =
+                      typeof v.text === 'string'
+                        ? v.text
+                        : typeof v.delta === 'string'
+                          ? v.delta
+                          : typeof v.textDelta === 'string'
+                            ? v.textDelta
+                            : undefined
+                    for (const event of activityTracker.onReasoningDelta(
+                      rText,
+                    )) {
+                      send(event)
+                    }
+                  } else if (v.type === 'reasoning-end') {
+                    for (const event of activityTracker.onReasoningEnd()) {
+                      send(event)
+                    }
+                  } else if (
+                    v.type === 'tool-input-start' ||
+                    v.type === 'tool-call'
+                  ) {
+                    for (const event of activityTracker.onToolActivityStart()) {
+                      send(event)
+                    }
+                  } else if (
+                    v.type === 'tool-result' ||
+                    v.type === 'tool-error'
+                  ) {
+                    for (const event of activityTracker.onToolActivityEnd()) {
+                      send(event)
+                    }
+                  } else if (v.type === 'text-delta') {
                     const delta =
                       typeof v.text === 'string'
                         ? v.text
                         : typeof v.textDelta === 'string'
                           ? v.textDelta
                           : ''
-                    if (delta) send({ type: 'text-delta', delta })
+                    if (delta) {
+                      for (const event of activityTracker.onContentStart()) {
+                        send(event)
+                      }
+                      send({ type: 'text-delta', delta })
+                    }
                   } else if (v.type === 'error' || v.type === 'abort') {
                     sawTerminal = true
+                    activityTracker.onTerminal(v.type)
                     send({
                       type: 'generation-error',
                       error: 'Model gagal merespons.',
@@ -1123,12 +1181,18 @@ async function sendMessageWithinCapacity(
                   } else if (v.type === 'finish') {
                     sawTerminal = true
                     if (v.finishReason === 'error') {
+                      activityTracker.onTerminal('error')
                       send({
                         type: 'generation-error',
                         error: 'Model gagal merespons.',
                         code: 'ERR-001',
                       })
                     } else {
+                      for (const event of activityTracker.onTerminal(
+                        'finish',
+                      )) {
+                        send(event)
+                      }
                       send({
                         type: 'generation-finish',
                         finishReason:
@@ -1141,6 +1205,9 @@ async function sendMessageWithinCapacity(
                 }
               }
               if (!idleTimedOut && !sawTerminal && !sseClosed) {
+                for (const event of activityTracker.onTerminal('finish')) {
+                  send(event)
+                }
                 send({ type: 'generation-finish', finishReason: 'stop' })
               }
             } finally {
@@ -1274,8 +1341,17 @@ async function sendMessageWithinCapacity(
       generationId: genId,
       modelId: input.modelId,
     })
+    const activityResponse =
+      response.body &&
+      (response.headers.get('content-type') ?? '').includes('text/event-stream')
+        ? new Response(transformSingleSseActivityStream(response.body), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          })
+        : response
     return hardenStreamingResponse(
-      response,
+      activityResponse,
       {
         type: 'error',
         errorText: 'Model gagal merespons.',
@@ -1925,21 +2001,43 @@ async function sendCompareWithinCapacity(
 
             if (anyResult.fullStream) {
               const effReader = anyResult.fullStream.getReader()
+              const activityTracker = new StreamActivityTracker({
+                scope: 'compare',
+              })
+              const enqueueActivityEvents = (
+                events: ReturnType<StreamActivityTracker['onReasoningStart']>,
+              ) => {
+                for (const event of events) {
+                  controller.enqueue({
+                    generationId: genId,
+                    modelId,
+                    ...event,
+                  } as StreamEvent)
+                }
+              }
               try {
                 while (true) {
                   const { done, value } = await readBeforeDeadline(effReader)
                   if (done) break
                   if (value && typeof value === 'object') {
                     const v = value as Record<string, unknown>
-                    if (
+                    if (v.type === 'reasoning-start') {
+                      enqueueActivityEvents(activityTracker.onReasoningStart())
+                    } else if (
                       v.type === 'reasoning' ||
                       v.type === 'reasoning-delta'
                     ) {
                       const rText =
-                        (v.textDelta as string) ?? (v.text as string) ?? ''
+                        (v.textDelta as string) ??
+                        (v.text as string) ??
+                        (v.delta as string) ??
+                        ''
                       if (rText) {
                         accumulatedReasoning += rText
                         eventTypes.add('reasoning-delta')
+                        enqueueActivityEvents(
+                          activityTracker.onReasoningDelta(rText),
+                        )
                         controller.enqueue({
                           generationId: genId,
                           modelId,
@@ -1947,10 +2045,22 @@ async function sendCompareWithinCapacity(
                           text: rText,
                         } as StreamEvent)
                       }
+                    } else if (v.type === 'reasoning-end') {
+                      enqueueActivityEvents(activityTracker.onReasoningEnd())
+                    } else if (v.type === 'tool-input-start') {
+                      enqueueActivityEvents(
+                        activityTracker.onToolActivityStart(),
+                      )
+                    } else if (
+                      v.type === 'tool-result' ||
+                      v.type === 'tool-error'
+                    ) {
+                      enqueueActivityEvents(activityTracker.onToolActivityEnd())
                     } else if (v.type === 'text-delta') {
                       const tText =
                         (v.textDelta as string) ?? (v.text as string) ?? ''
                       if (tText) {
+                        enqueueActivityEvents(activityTracker.onContentStart())
                         accumulatedContent += tText
                         eventTypes.add('text-delta')
                         controller.enqueue({
@@ -1964,6 +2074,9 @@ async function sendCompareWithinCapacity(
                       v.type === 'tool-call' &&
                       v.toolName === VISUALIZATION_TOOL_NAME
                     ) {
+                      enqueueActivityEvents(
+                        activityTracker.onToolActivityStart(),
+                      )
                       const visual = readVisualizationToolSpec(v.input)
                       hasUiEvents = true
                       if (!visual.ok) {
@@ -2001,6 +2114,9 @@ async function sendCompareWithinCapacity(
                       v.type === 'tool-call' &&
                       v.toolName === GENERATIVE_UI_TOOL_NAME
                     ) {
+                      enqueueActivityEvents(
+                        activityTracker.onToolActivityStart(),
+                      )
                       const spec = readGenerativeUiToolSpec(v.input)
                       hasUiEvents = true
                       if (!spec.ok) {
@@ -2038,10 +2154,16 @@ async function sendCompareWithinCapacity(
                       if (typeof v.finishReason === 'string') {
                         finishReason = v.finishReason
                       }
+                      enqueueActivityEvents(
+                        activityTracker.onTerminal(
+                          finishReason === 'error' ? 'error' : 'finish',
+                        ),
+                      )
                     }
                   }
                 }
               } finally {
+                activityTracker.onTerminal('abort')
                 try {
                   effReader.releaseLock()
                 } catch {}
@@ -2700,8 +2822,17 @@ async function retryChatWithinCapacity(
     generationId: newGenId,
     modelId: gen.modelId,
   })
+  const retryActivityResponse =
+    response.body &&
+    (response.headers.get('content-type') ?? '').includes('text/event-stream')
+      ? new Response(transformSingleSseActivityStream(response.body), {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+      : response
   return hardenStreamingResponse(
-    response,
+    retryActivityResponse,
     {
       type: 'error',
       errorText: 'Model gagal merespons.',
