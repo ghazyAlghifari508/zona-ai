@@ -181,6 +181,7 @@ export function Composer({
   const catalog = useModelCatalog()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const sendingRef = useRef(false)
 
   const [attachments, setAttachments] = useState<PreviewAttachment[]>([])
   const [attachmentIds, setAttachmentIds] = useState<string[]>([])
@@ -541,7 +542,12 @@ export function Composer({
 
   const handleSend = () => {
     const trimmed = content.trim()
-    if ((!trimmed && attachmentIds.length === 0) || isStreaming || disabled)
+    if (
+      sendingRef.current ||
+      (!trimmed && attachmentIds.length === 0) ||
+      isStreaming ||
+      disabled
+    )
       return
     const hasImageAttachments = attachments.some(
       (a) =>
@@ -575,6 +581,11 @@ export function Composer({
       versionId: m.versionId,
       mode: m.mode,
     }))
+
+    sendingRef.current = true
+    setTimeout(() => {
+      sendingRef.current = false
+    }, 0)
 
     if (compareEnabled) {
       if (!canSendCompare) return

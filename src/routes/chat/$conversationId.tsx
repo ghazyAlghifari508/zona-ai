@@ -10,6 +10,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ArtifactCanvas } from '@/components/artifacts/ArtifactCanvas'
 import { ConversationArtifactLayout } from '@/components/artifacts/ConversationArtifactLayout'
 import { Composer } from '@/components/chat/Composer'
+import { ConversationLimitNotice } from '@/components/chat/ConversationLimitNotice'
 import {
   ConversationLoadError,
   ConversationLoading,
@@ -91,6 +92,10 @@ import {
 import { validateGenerativeUiSpec } from '@/lib/generative-ui/schema'
 import { validateVisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { getDefaultModelPreference } from '@/lib/models/preference'
+import {
+  evaluateConversationLimit,
+  isConversationLimitError,
+} from '@/lib/pricing/conversation-limits'
 import { hydrateMessages } from '@/lib/utils/conversation-hydration'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
 import { clientErrorStatus } from '@/lib/utils/error-status'
@@ -368,15 +373,47 @@ function ChatThread() {
   const refreshCredits = async () => {
     const res = await getCreditBalanceFn()
     setCredits(res.balance)
+    setActivePlanId(res.planId)
+    setActiveEntitlement(res.entitlement)
   }
   const [isStreaming, setIsStreaming] = useState(false)
   const [generationId, setGenerationId] = useState<string | null>(null)
   const [webSearchToast, setWebSearchToast] = useState(false)
   const [credits, setCredits] = useState(creditBalance)
+  const [activePlanId, setActivePlanId] = useState(planId)
+  const [activeEntitlement, setActiveEntitlement] = useState(entitlement)
+  const [composerDraft, setComposerDraft] = useState('')
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [composerMentions, setComposerMentions] = useState<
     ArtifactMentionDraft[]
   >([])
+  useEffect(() => {
+    setCredits(creditBalance)
+    setActivePlanId(planId)
+    setActiveEntitlement(entitlement)
+  }, [creditBalance, planId, entitlement])
+  const handleConversationLimitRejection = ({
+    content,
+    optimisticIds,
+  }: {
+    content: string
+    optimisticIds: readonly string[]
+  }) => {
+    const dropSet = new Set(optimisticIds)
+    setMessages((prev) => prev.filter((m) => !dropSet.has(m.id)))
+    setComposerDraft((current) =>
+      current.trim().length === 0 ? content : current,
+    )
+    void refreshCredits()
+    void refreshMessages()
+  }
+  const userMessageCount = messages.filter((m) => m.role === 'user').length
+  const conversationLimit = evaluateConversationLimit({
+    planId: activePlanId,
+    userMessageCount,
+  })
+  const showLimitNotice = !isStreaming && conversationLimit.status !== 'normal'
+  const limitReached = !isStreaming && conversationLimit.status === 'reached'
   const refreshMessages = async () => {
     if (activeConversationRef.current !== conversationId) return
     forceMessageRefreshRef.current = true
@@ -802,6 +839,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      if (isConversationLimitError(e)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, assistantId],
+        })
+        return
+      }
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
@@ -983,6 +1027,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      if (isConversationLimitError(e)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, ...assistantIds],
+        })
+        return
+      }
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
@@ -1089,6 +1140,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      if (isConversationLimitError(e)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, compareAssistantId],
+        })
+        return
+      }
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
@@ -1360,6 +1418,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      if (isConversationLimitError(e)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, assistantId],
+        })
+        return
+      }
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
@@ -1494,6 +1559,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (error) {
+      if (isConversationLimitError(error)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, compareAssistantId],
+        })
+        return
+      }
       const failure = error instanceof Error ? error.message : 'Unknown error'
       setMessages((current) =>
         current.map((message) =>
@@ -1966,6 +2038,13 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      if (isConversationLimitError(e)) {
+        handleConversationLimitRejection({
+          content,
+          optimisticIds: [userMsg.id, compareAssistantId],
+        })
+        return
+      }
       const err = e as Error & { status?: number; code?: string }
       const errorContent =
         err.status === 402 || err.code === 'ERR-019'
@@ -2547,8 +2626,8 @@ function ChatThread() {
   return (
     <WorkspaceShell
       credits={credits}
-      planId={planId}
-      entitlement={entitlement}
+      planId={activePlanId}
+      entitlement={activeEntitlement}
       activeConversationId={conversationId}
       onNewChat={() => {
         void navigate({ to: '/' })
@@ -2612,6 +2691,7 @@ function ChatThread() {
                     onOpenArtifacts={handleOpenArtifacts}
                     scrollRef={scrollRef}
                     hasUsedCompareMode={hasUsedCompareMode}
+                    extraBottomPadding={limitReached}
                   />
                 )}
               </div>
@@ -2638,6 +2718,17 @@ function ChatThread() {
                       {responseRatingNotice}
                     </p>
                   )}
+                  {showLimitNotice && (
+                    <ConversationLimitNotice
+                      state={conversationLimit}
+                      onNewChat={() => {
+                        void navigate({ to: '/' })
+                      }}
+                      onViewPlans={() => {
+                        void navigate({ to: '/pricing' })
+                      }}
+                    />
+                  )}
                   <Composer
                     onSend={handleSend}
                     onSendCompare={handleSendCompare}
@@ -2646,10 +2737,13 @@ function ChatThread() {
                     disabled={
                       navigationPending ||
                       messageViewState === 'loading' ||
-                      messageViewState === 'error'
+                      messageViewState === 'error' ||
+                      limitReached
                     }
                     credits={credits}
-                    planId={planId}
+                    planId={activePlanId}
+                    value={composerDraft}
+                    onChange={setComposerDraft}
                     modelValue={modelId}
                     onModelChange={handleModelChange}
                     skillValue={skillId}
