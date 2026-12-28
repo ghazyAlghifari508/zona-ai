@@ -3,7 +3,7 @@
 -- rows already carrying the digest are left untouched.
 
 UPDATE "model_catalog"
-SET "evidence_ref" = 'e1-eval-v1:7612f6ec5d6f4ad222e0a2ad32810d50c893ca2c598b0ede4be408447d791d5d',
+SET "evidence_ref" = 'e1-eval-v1:af41c8c700854d3e6a51e56933a8c1d9618557c23184f7e17763a8b29996480f',
     "updated_at" = now()
 WHERE "id" IN (
   'tokenrouter/deepseek/deepseek-v4.1-flash-1214-free',
@@ -12,4 +12,4 @@ WHERE "id" IN (
   'wus-prod/alibaba/qwen3.8-flash:free',
   'cor-prod/deepseek-v4-1-flash-1017'
 )
-  AND "evidence_ref" IS DISTINCT FROM 'e1-eval-v1:7612f6ec5d6f4ad222e0a2ad32810d50c893ca2c598b0ede4be408447d791d5d';
+  AND "evidence_ref" IS DISTINCT FROM 'e1-eval-v1:af41c8c700854d3e6a51e56933a8c1d9618557c23184f7e17763a8b29996480f';

@@ -9,7 +9,7 @@ DECLARE
   observed constant timestamptz := '2026-12-27T21:59:10.000Z';
   observed_text constant text := '2026-12-27T21:59:10.000Z';
   retired constant timestamptz := '2026-12-27T21:59:10.000Z';
-  evidence constant text := 'e1-eval-v1:7612f6ec5d6f4ad222e0a2ad32810d50c893ca2c598b0ede4be408447d791d5d';
+  evidence constant text := 'e1-eval-v1:af41c8c700854d3e6a51e56933a8c1d9618557c23184f7e17763a8b29996480f';
 BEGIN
   IF EXISTS (SELECT 1 FROM "model_catalog") THEN
     INSERT INTO "model_catalog" (
