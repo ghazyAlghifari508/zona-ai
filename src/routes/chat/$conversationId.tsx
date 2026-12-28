@@ -6,14 +6,7 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ArtifactCanvas } from '@/components/artifacts/ArtifactCanvas'
 import { ConversationArtifactLayout } from '@/components/artifacts/ConversationArtifactLayout'
 import { Composer } from '@/components/chat/Composer'
@@ -271,37 +264,6 @@ function ChatThread() {
     select: (state) => state.isLoading,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
-  const composerContainerRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const scrollContainer = scrollRef.current
-    const composerContainer = composerContainerRef.current
-    if (
-      !scrollContainer ||
-      !composerContainer ||
-      typeof ResizeObserver === 'undefined'
-    ) {
-      return
-    }
-
-    const updateScrollClearance = () => {
-      const clearance = Math.ceil(
-        composerContainer.getBoundingClientRect().height + 8,
-      )
-      scrollContainer.style.setProperty(
-        '--chat-composer-clearance',
-        `${clearance}px`,
-      )
-    }
-
-    updateScrollClearance()
-    const observer = new ResizeObserver(updateScrollClearance)
-    observer.observe(composerContainer)
-
-    return () => {
-      observer.disconnect()
-      scrollContainer.style.removeProperty('--chat-composer-clearance')
-    }
-  }, [])
   const activeConversationRef = useRef(conversationId)
   const forceMessageRefreshRef = useRef(false)
   const messageQueryKey = conversationMessagesQueryKey(conversationId, user.id)
@@ -3287,7 +3249,7 @@ function ChatThread() {
               <div
                 ref={scrollRef}
                 data-testid="chat-messages-scroll-area"
-                className="zona-scroll flex h-full min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                className="zona-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
               >
                 <header
                   className={`sticky top-0 z-10 flex h-12 shrink-0 items-center justify-end bg-pure-white transition-[padding] duration-200 pl-14 lg:pl-6 ${
@@ -3322,20 +3284,18 @@ function ChatThread() {
                     onOpenArtifacts={handleOpenArtifacts}
                     scrollRef={scrollRef}
                     hasUsedCompareMode={hasUsedCompareMode}
-                    extraBottomPadding={limitReached}
                   />
                 )}
               </div>
 
               <div
-                ref={composerContainerRef}
                 data-testid="chat-composer-container"
-                className={`pointer-events-none absolute bottom-0 left-0 right-0 z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 before:pointer-events-none before:absolute before:inset-0 before:bg-paper before:content-[''] transition-[padding] duration-200 ${
+                className={`relative z-20 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 transition-[padding] duration-200 ${
                   hasUsedCompareMode ? COMPARE_GUTTER_CLASS : 'px-4 lg:px-6'
                 }`}
               >
                 <div
-                  className={`pointer-events-auto relative z-10 mx-auto w-full transition-[max-width] duration-200 ${
+                  className={`mx-auto w-full transition-[max-width] duration-200 ${
                     hasUsedCompareMode
                       ? COMPARE_MAX_WIDTH_CLASS
                       : 'max-w-[860px]'

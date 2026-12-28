@@ -243,7 +243,6 @@ function MessageListView({
   onOpenArtifacts,
   scrollRef,
   hasUsedCompareMode,
-  extraBottomPadding = false,
 }: {
   messages: ChatMessage[]
   onRetryGeneration?: (generationId: string) => void
@@ -256,7 +255,6 @@ function MessageListView({
   onOpenArtifacts?: (artifacts: ArtifactDescriptor[]) => void
   scrollRef?: RefObject<HTMLDivElement | null>
   hasUsedCompareMode?: boolean
-  extraBottomPadding?: boolean
 }) {
   const parentRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -268,13 +266,6 @@ function MessageListView({
   const shouldVirtualize = messages.length > 50
   const lastMessage = messages.at(-1)
   const [scrollMargin, setScrollMargin] = useState(0)
-  const bottomPaddingFallback = extraBottomPadding
-    ? hasUsedCompareMode
-      ? '18rem'
-      : '16rem'
-    : hasUsedCompareMode
-      ? '13rem'
-      : '11rem'
 
   useLayoutEffect(() => {
     if (!scrollRef) return
@@ -335,6 +326,7 @@ function MessageListView({
       lastScrollTopRef.current = container.scrollTop
     })
     observer.observe(contentEl)
+    observer.observe(container)
     return () => observer.disconnect()
   }, [scrollRef])
 
@@ -389,28 +381,11 @@ function MessageListView({
     >
       <div
         ref={contentRef}
-        style={
-          scrollRef
-            ? {
-                paddingBottom: `var(--chat-composer-clearance, ${bottomPaddingFallback})`,
-              }
-            : undefined
-        }
         className={`mx-auto w-full transition-[max-width,padding] duration-200 ${
           hasUsedCompareMode
             ? `${COMPARE_MAX_WIDTH_CLASS} ${COMPARE_GUTTER_CLASS}`
             : 'max-w-[860px] px-4 lg:px-6'
-        } pt-2 ${
-          scrollRef
-            ? extraBottomPadding
-              ? hasUsedCompareMode
-                ? 'pb-72 sm:pb-64'
-                : 'pb-64 sm:pb-56'
-              : hasUsedCompareMode
-                ? 'pb-52'
-                : 'pb-44'
-            : 'pb-6'
-        }`}
+        } pt-2 ${scrollRef ? 'pb-4' : 'pb-6'}`}
       >
         {shouldVirtualize ? (
           <div
