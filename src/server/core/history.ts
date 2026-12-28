@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai'
-import { asc, desc, eq } from 'drizzle-orm'
+import { asc, desc, eq, sql } from 'drizzle-orm'
 import { ARTIFACT_HISTORY_BUDGET_BYTES } from '../../lib/ai/agent-skill'
 import { ARTIFACT_SKILL_IDS } from '../../lib/chat/skills'
 import { db } from '../../lib/db/index'
@@ -9,15 +9,31 @@ if (typeof window !== 'undefined') {
   throw new Error('src/server/core/history.ts is server-only')
 }
 
+/**
+ * A turn's question and answer are written in one transaction and share a
+ * timestamp, so the role breaks the tie and the question stays first.
+ */
+export const messageTimeline = [
+  asc(messages.createdAt),
+  sql`${messages.role} = 'assistant'`,
+  asc(messages.id),
+]
+
 export async function buildModelHistory(
   conversationId: string,
   budgetBytes: number = ARTIFACT_HISTORY_BUDGET_BYTES,
+  /** Cut the history after this message, as a retry of its answer needs. */
+  untilMessageId?: string | null,
 ): Promise<ModelMessage[]> {
-  const rows = await db
+  const allRows = await db
     .select()
     .from(messages)
     .where(eq(messages.conversationId, conversationId))
-    .orderBy(asc(messages.createdAt))
+    .orderBy(...messageTimeline)
+  const until = untilMessageId
+    ? allRows.findIndex((row) => row.id === untilMessageId)
+    : -1
+  const rows = until >= 0 ? allRows.slice(0, until + 1) : allRows
   const runs = await db
     .select({
       messageId: generationRuns.messageId,

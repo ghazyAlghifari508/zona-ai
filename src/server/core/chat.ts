@@ -130,7 +130,7 @@ import {
   checkConversationMessageLimit,
 } from './conversation-limits'
 import { getAccountPlanAndCredits } from './entitlement'
-import { buildModelHistory } from './history'
+import { buildModelHistory, messageTimeline } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 
 const generativeUiTools = {
@@ -1665,7 +1665,7 @@ async function sendCompareWithinCapacity(
     .select()
     .from(messages)
     .where(eq(messages.conversationId, convId))
-    .orderBy(asc(messages.createdAt))
+    .orderBy(...messageTimeline)
 
   let ragContext: string[] = []
   try {
@@ -2569,7 +2569,10 @@ async function retryChatWithinCapacity(
     }
   }
 
-  const aiMessages: ModelMessage[] = await buildModelHistory(gen.conversationId)
+  // Regenerate from the request: the failed answer and later turns stay out.
+  const aiMessages: ModelMessage[] = (
+    await buildModelHistory(gen.conversationId, undefined, gen.requestMessageId)
+  ).filter((m) => !(m.role === 'assistant' && m.content === ''))
   if (retryMentionSources.length > 0) {
     const mentionContextMsg = buildMentionContext(retryMentionSources)
     if (aiMessages.length > 0) {

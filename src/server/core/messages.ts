@@ -21,6 +21,7 @@ import {
   webSources,
 } from '../../lib/db/schema'
 import { AppError } from '../../lib/utils/errors'
+import { messageTimeline } from './history'
 
 const getMessagesSchema = z.object({ conversationId: z.string().uuid() })
 
@@ -52,7 +53,7 @@ export async function getMessagesCore({
       .select()
       .from(messages)
       .where(eq(messages.conversationId, data.conversationId))
-      .orderBy(asc(messages.createdAt), asc(messages.id)),
+      .orderBy(...messageTimeline),
     db
       .select({
         id: generationRuns.id,
