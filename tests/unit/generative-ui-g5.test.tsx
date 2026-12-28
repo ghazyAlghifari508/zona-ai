@@ -439,14 +439,6 @@ describe('compare layout and capability evidence', () => {
     ).toBe('native-tools')
     expect(
       selectGenerativeUiStrategy({
-        capabilities: { text: true, tools: true, structuredOutput: true },
-        evaluationStatus: 'verified',
-        confidence: 'high',
-        modelId: 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b',
-      }),
-    ).toBe('plain-markdown')
-    expect(
-      selectGenerativeUiStrategy({
         ...evidenceBase,
         modelId: 'unknown/model',
       }),

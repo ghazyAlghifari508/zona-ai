@@ -31,18 +31,12 @@ const PROBE_TOOL_MODELS = new Set([
   'zro-prod/zro/deepseek-v4.1-flash',
 ])
 
-const PROBE_MARKDOWN_ONLY_MODELS = new Set([
-  'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b',
-])
 export function selectGenerativeUiStrategy(
   entry: GenerativeUiCapabilityEvidence | null | undefined,
 ): GenerativeUiStrategy {
   if (!entry) return 'plain-markdown'
   if (!entry.capabilities.text) return 'plain-markdown'
   if (entry.evaluationStatus === 'failed' || entry.confidence === 'low') {
-    return 'plain-markdown'
-  }
-  if (entry.modelId && PROBE_MARKDOWN_ONLY_MODELS.has(entry.modelId)) {
     return 'plain-markdown'
   }
   if (entry.capabilities.tools) return 'native-tools'
