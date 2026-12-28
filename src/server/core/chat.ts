@@ -1832,6 +1832,8 @@ async function sendCompareWithinCapacity(
                 'TimeoutError',
               )
             }
+            // Only a silent provider times out: each part restarts the deadline.
+            watchdog.refresh?.()
             return next
           }
 
@@ -2309,8 +2311,6 @@ async function sendCompareWithinCapacity(
     return built
   }
 
-  void settleComparisonRunBarrier(compRun.id, genIds).catch(() => {})
-
   const encoder = new TextEncoder()
   const searchAbortController = new AbortController()
   let activeMultiplexReader: ReadableStreamDefaultReader<StreamEvent> | null =
@@ -2420,6 +2420,8 @@ async function sendCompareWithinCapacity(
             controller.close()
           } catch {}
         }
+        // Columns have ended by now, however long they streamed.
+        void settleComparisonRunBarrier(compRun.id, genIds).catch(() => {})
       }
     },
     cancel(reason) {
