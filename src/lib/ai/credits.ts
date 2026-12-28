@@ -84,15 +84,17 @@ export async function deductCredits({
   generationRunId,
   modelId,
   amount,
+  tx,
 }: {
   userId: string
   generationRunId: string
   modelId: string
   amount: number
+  tx?: DatabaseTransaction
 }): Promise<number> {
   assertCreditAmount(amount)
-  return db.transaction(async (tx) => {
-    const existing = await tx
+  const run = async (executor: DatabaseTransaction) => {
+    const existing = await executor
       .select({ balanceAfter: creditTransactions.balanceAfter })
       .from(creditTransactions)
       .where(
@@ -100,7 +102,7 @@ export async function deductCredits({
       )
       .limit(1)
     if (existing[0]) return existing[0].balanceAfter
-    const res = await tx.execute(
+    const res = await executor.execute(
       spendCreditsSql(userId, amount, authoritativeNow()),
     )
     const rows = getRows<{ credits: number }>(res)
@@ -114,7 +116,7 @@ export async function deductCredits({
       throw e
     }
     const balanceAfter = rows[0].credits
-    await tx.insert(creditTransactions).values({
+    await executor.insert(creditTransactions).values({
       userId,
       generationRunId,
       amount: -amount,
@@ -124,7 +126,8 @@ export async function deductCredits({
       description: `Prompt via ${modelId}`,
     })
     return balanceAfter
-  })
+  }
+  return tx ? run(tx) : db.transaction(run)
 }
 
 export async function refundCredits(opts: {
@@ -167,11 +170,13 @@ export async function deductCompareCredits({
   generationRunIds,
   modelIds,
   costs,
+  tx,
 }: {
   userId: string
   generationRunIds: string[]
   modelIds: string[]
   costs: number[]
+  tx?: DatabaseTransaction
 }): Promise<number> {
   if (
     generationRunIds.length === 0 ||
@@ -182,8 +187,8 @@ export async function deductCompareCredits({
   }
   costs.forEach(assertCreditAmount)
   const total = costs.reduce((a, b) => a + b, 0)
-  return db.transaction(async (tx) => {
-    const existing = await tx
+  const run = async (executor: DatabaseTransaction) => {
+    const existing = await executor
       .select({ balanceAfter: creditTransactions.balanceAfter })
       .from(creditTransactions)
       .where(
@@ -199,7 +204,7 @@ export async function deductCompareCredits({
         'ERR-020',
       )
     }
-    const res = await tx.execute(
+    const res = await executor.execute(
       spendCreditsSql(userId, total, authoritativeNow()),
     )
     const rows = getRows<{ credits: number }>(res)
@@ -214,7 +219,7 @@ export async function deductCompareCredits({
     }
     const balanceAfter = rows[0].credits
     for (let i = 0; i < modelIds.length; i++) {
-      await tx.insert(creditTransactions).values({
+      await executor.insert(creditTransactions).values({
         userId,
         generationRunId: generationRunIds[i],
         amount: -costs[i],
@@ -225,7 +230,8 @@ export async function deductCompareCredits({
       })
     }
     return balanceAfter
-  })
+  }
+  return tx ? run(tx) : db.transaction(run)
 }
 
 export async function reserveGenerationBatchCredits(

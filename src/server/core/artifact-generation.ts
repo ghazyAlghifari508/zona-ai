@@ -60,6 +60,10 @@ import {
 } from './artifact-repository'
 import { readArtifactVersionContentCore } from './artifact-workspace'
 import { autoTitleConversation, controllers } from './chat'
+import {
+  assertConversationMessageLimit,
+  checkConversationMessageLimit,
+} from './conversation-limits'
 import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
@@ -1032,6 +1036,14 @@ async function generateArtifactsWithinCapacity(
   const cost = resolvedModel.cost
   const routingReason = resolvedModel.reason
 
+  if (data.conversationId) {
+    await checkConversationMessageLimit({
+      conversationId: data.conversationId,
+      userId,
+      planId,
+    })
+  }
+
   const revisionCount = planned.filter((p) => p.type === 'revise').length
   const fanOut = planned.length
 
@@ -1170,14 +1182,11 @@ async function generateArtifactsWithinCapacity(
     let convId = data.conversationId
     let createdNew = false
     if (convId) {
-      const rows = await tx
-        .select()
-        .from(conversations)
-        .where(eq(conversations.id, convId))
-      const conv = rows[0]
-      if (!conv || conv.userId !== userId) {
-        throw new AppError('Forbidden', 403, 'ERR-003')
-      }
+      await assertConversationMessageLimit({
+        tx,
+        conversationId: convId,
+        userId,
+      })
       await tx
         .update(conversations)
         .set({ updatedAt: new Date() })
@@ -1629,6 +1638,14 @@ async function generateCompareArtifactsWithinCapacity(
     throwZonaError('ERR-019')
   }
 
+  if (data.conversationId) {
+    await checkConversationMessageLimit({
+      conversationId: data.conversationId,
+      userId,
+      planId,
+    })
+  }
+
   const revisionCount = planned.filter((p) => p.type === 'revise').length
   const fanOut = comparePlan.generations.length
 
@@ -1768,14 +1785,11 @@ async function generateCompareArtifactsWithinCapacity(
     let convId = data.conversationId
     let createdNew = false
     if (convId) {
-      const rows = await tx
-        .select()
-        .from(conversations)
-        .where(eq(conversations.id, convId))
-      const conv = rows[0]
-      if (!conv || conv.userId !== userId) {
-        throw new AppError('Forbidden', 403, 'ERR-003')
-      }
+      await assertConversationMessageLimit({
+        tx,
+        conversationId: convId,
+        userId,
+      })
       await tx
         .update(conversations)
         .set({ mode: 'compare', updatedAt: new Date() })

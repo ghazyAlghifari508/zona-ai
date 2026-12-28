@@ -106,6 +106,10 @@ import {
 import { listConversationArtifactSummaries } from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
+import {
+  assertConversationMessageLimit,
+  checkConversationMessageLimit,
+} from './conversation-limits'
 import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
@@ -359,35 +363,15 @@ async function sendMessageWithinCapacity(
     throwZonaError('ERR-019')
   }
 
-  let convId = input.conversationId
+  const requestedConvId = input.conversationId
   let conversationTitle: string | null | undefined
-  if (convId) {
-    const [conv] = await db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.id, convId))
-    if (!conv || conv.userId !== userId) {
-      throw new AppError('Forbidden', 403, 'ERR-003')
-    }
-    conversationTitle = conv.title
-  } else {
-    const [conv] = await db
-      .insert(conversations)
-      .values({
-        userId,
-        title: 'New Chat',
-        mode: 'normal',
-      })
-      .returning()
-    convId = conv.id
-  }
-
-  const shouldAutoTitle =
-    !input.conversationId ||
-    conversationTitle === null ||
-    conversationTitle === 'New Chat'
-  if (shouldAutoTitle) {
-    void autoTitleConversation(convId, input.content)
+  if (requestedConvId) {
+    const precheck = await checkConversationMessageLimit({
+      conversationId: requestedConvId,
+      userId,
+      planId,
+    })
+    conversationTitle = precheck.conversation.title
   }
 
   if (input.artifactMentions?.some((m) => m.mode === 'revise')) {
@@ -401,50 +385,37 @@ async function sendMessageWithinCapacity(
   let mentionSources: ArtifactMentionSource[] = []
   let resolvedMentions: ResolvedArtifactMention[] = []
   if (input.artifactMentions?.length) {
+    if (!requestedConvId) {
+      throw new AppError(
+        'Conversation required for artifact mentions',
+        400,
+        'ERR-003',
+      )
+    }
     resolvedMentions = await resolveArtifactMentions({
       userId,
-      conversationId: convId,
+      conversationId: requestedConvId,
       mentions: input.artifactMentions,
     })
     mentionSources = await loadArtifactMentionSources(resolvedMentions)
   }
 
   let catalogContext = ''
-  if (!input.artifactMentions?.length) {
+  if (requestedConvId && !input.artifactMentions?.length) {
     const summaries = await listConversationArtifactSummaries({
       userId,
-      conversationId: convId,
+      conversationId: requestedConvId,
     })
     if (summaries.length > 0) {
       catalogContext = buildArtifactCatalogContext(summaries)
     }
   }
 
-  await db
-    .update(conversations)
-    .set({ updatedAt: new Date() })
-    .where(and(eq(conversations.id, convId), eq(conversations.userId, userId)))
-
-  const [_userMsg] = await db
-    .insert(messages)
-    .values({ conversationId: convId, role: 'user', content: input.content })
-    .returning()
-
-  if (resolvedMentions.length > 0) {
-    await persistArtifactMentions(db, {
-      messageId: _userMsg.id,
-      conversationId: convId,
-      mentions: resolvedMentions,
-    })
-  }
-
-  const [assistantMsg] = await db
-    .insert(messages)
-    .values({ conversationId: convId, role: 'assistant', content: '' })
-    .returning()
-
   const fileParts: Array<{ type: 'file'; data: string; mediaType: string }> = []
   if (input.attachmentIds?.length) {
+    if (!requestedConvId) {
+      throw new AppError('Attachment not in conversation', 400, 'ERR-003')
+    }
     const atts = await db
       .select()
       .from(attachments)
@@ -458,7 +429,7 @@ async function sendMessageWithinCapacity(
       throw new AppError('Forbidden', 403, 'ERR-003')
     }
     for (const a of atts) {
-      if (a.conversationId !== convId) {
+      if (a.conversationId !== requestedConvId) {
         throw new AppError('Attachment not in conversation', 400, 'ERR-003')
       }
     }
@@ -472,51 +443,124 @@ async function sendMessageWithinCapacity(
       })
       fileParts.push(imagePart(body, a.mimeType))
     }
-    for (const id of input.attachmentIds) {
-      await db
-        .update(attachments)
-        .set({ messageId: _userMsg.id })
-        .where(
-          and(
-            eq(attachments.id, id),
-            eq(attachments.userId, userId),
-            eq(attachments.conversationId, convId),
-            isNull(attachments.messageId),
-          ),
-        )
-    }
   }
 
   const genId = crypto.randomUUID()
-
   const startedAt = new Date()
   let firstTokenAt: number | null = null
   let partialText = ''
   const startTime = Date.now()
 
-  await db.insert(generationRuns).values({
-    id: genId,
-    messageId: assistantMsg.id,
-    requestMessageId: _userMsg.id,
-    conversationId: convId,
-    modelId: input.modelId,
-    routerModelId,
-    skillId: input.skillId,
-    status: 'streaming',
-    startedAt,
-  })
+  const accepted = await db.transaction(async (tx) => {
+    let resolvedConvId = requestedConvId
+    let resolvedTitle = conversationTitle
+    if (resolvedConvId) {
+      const checked = await assertConversationMessageLimit({
+        tx,
+        conversationId: resolvedConvId,
+        userId,
+      })
+      resolvedTitle = checked.conversation.title
+      await tx
+        .update(conversations)
+        .set({ updatedAt: new Date() })
+        .where(
+          and(
+            eq(conversations.id, resolvedConvId),
+            eq(conversations.userId, userId),
+          ),
+        )
+    } else {
+      const [conv] = await tx
+        .insert(conversations)
+        .values({
+          userId,
+          title: 'New Chat',
+          mode: 'normal',
+        })
+        .returning()
+      resolvedConvId = conv.id
+      resolvedTitle = conv.title
+    }
 
-  try {
+    const [userMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId: resolvedConvId,
+        role: 'user',
+        content: input.content,
+      })
+      .returning()
+
+    if (resolvedMentions.length > 0) {
+      await persistArtifactMentions(tx, {
+        messageId: userMsg.id,
+        conversationId: resolvedConvId,
+        mentions: resolvedMentions,
+      })
+    }
+
+    if (input.attachmentIds?.length) {
+      for (const id of input.attachmentIds) {
+        await tx
+          .update(attachments)
+          .set({ messageId: userMsg.id })
+          .where(
+            and(
+              eq(attachments.id, id),
+              eq(attachments.userId, userId),
+              eq(attachments.conversationId, resolvedConvId),
+              isNull(attachments.messageId),
+            ),
+          )
+      }
+    }
+
+    const [createdAssistantMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId: resolvedConvId,
+        role: 'assistant',
+        content: '',
+      })
+      .returning()
+
+    await tx.insert(generationRuns).values({
+      id: genId,
+      messageId: createdAssistantMsg.id,
+      requestMessageId: userMsg.id,
+      conversationId: resolvedConvId,
+      modelId: input.modelId,
+      routerModelId,
+      skillId: input.skillId,
+      status: 'streaming',
+      startedAt,
+    })
+
     signal.throwIfAborted()
     await deductCredits({
       userId,
       generationRunId: genId,
       modelId: input.modelId,
       amount: cost,
+      tx,
     })
-  } catch (e) {
-    await db.delete(generationRuns).where(eq(generationRuns.id, genId))
-    throw e
+
+    return {
+      convId: resolvedConvId,
+      conversationTitle: resolvedTitle,
+      assistantMsg: createdAssistantMsg,
+    }
+  })
+
+  const convId = accepted.convId
+  const assistantMsg = accepted.assistantMsg
+  const shouldAutoTitle =
+    !input.conversationId ||
+    accepted.conversationTitle === null ||
+    accepted.conversationTitle === 'New Chat'
+  if (shouldAutoTitle) {
+    void autoTitleConversation(convId, input.content)
   }
 
   const aiMessages: ModelMessage[] = (await buildModelHistory(convId)).filter(
@@ -983,27 +1027,15 @@ async function sendCompareWithinCapacity(
     )
   }
 
-  let convId = data.conversationId
+  const requestedConvId = data.conversationId
   let conversationTitle: string | null | undefined
-  if (convId) {
-    const [conv] = await db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.id, convId))
-    if (!conv || conv.userId !== userId) {
-      throw new AppError('Forbidden', 403, 'ERR-003')
-    }
-    conversationTitle = conv.title
-    await db
-      .update(conversations)
-      .set({ updatedAt: new Date() })
-      .where(eq(conversations.id, convId))
-  } else {
-    const [conv] = await db
-      .insert(conversations)
-      .values({ userId, title: 'New Chat' })
-      .returning()
-    convId = conv.id
+  if (requestedConvId) {
+    const precheck = await checkConversationMessageLimit({
+      conversationId: requestedConvId,
+      userId,
+      planId,
+    })
+    conversationTitle = precheck.conversation.title
   }
 
   if (data.artifactMentions?.some((m) => m.mode === 'revise')) {
@@ -1017,53 +1049,37 @@ async function sendCompareWithinCapacity(
   let mentionSources: ArtifactMentionSource[] = []
   let resolvedMentions: ResolvedArtifactMention[] = []
   if (data.artifactMentions?.length) {
+    if (!requestedConvId) {
+      throw new AppError(
+        'Conversation required for artifact mentions',
+        400,
+        'ERR-003',
+      )
+    }
     resolvedMentions = await resolveArtifactMentions({
       userId,
-      conversationId: convId,
+      conversationId: requestedConvId,
       mentions: data.artifactMentions,
     })
     mentionSources = await loadArtifactMentionSources(resolvedMentions)
   }
 
   let catalogContext = ''
-  if (!data.artifactMentions?.length) {
+  if (requestedConvId && !data.artifactMentions?.length) {
     const summaries = await listConversationArtifactSummaries({
       userId,
-      conversationId: convId,
+      conversationId: requestedConvId,
     })
     if (summaries.length > 0) {
       catalogContext = buildArtifactCatalogContext(summaries)
     }
   }
 
-  const [userMsg] = await db
-    .insert(messages)
-    .values({ conversationId: convId, role: 'user', content: data.content })
-    .returning()
-
-  if (resolvedMentions.length > 0) {
-    await persistArtifactMentions(db, {
-      messageId: userMsg.id,
-      conversationId: convId,
-      mentions: resolvedMentions,
-    })
-  }
-
-  const shouldAutoTitle =
-    !data.conversationId ||
-    conversationTitle === null ||
-    conversationTitle === 'New Chat'
-  if (shouldAutoTitle) {
-    void autoTitleConversation(convId, data.content)
-  }
-
-  await db
-    .update(conversations)
-    .set({ updatedAt: new Date() })
-    .where(and(eq(conversations.id, convId), eq(conversations.userId, userId)))
-
   const fileParts: Array<{ type: 'file'; data: string; mediaType: string }> = []
   if (data.attachmentIds?.length) {
+    if (!requestedConvId) {
+      throw new AppError('Attachment not in conversation', 400, 'ERR-003')
+    }
     const atts = await db
       .select()
       .from(attachments)
@@ -1077,7 +1093,7 @@ async function sendCompareWithinCapacity(
       throw new AppError('Forbidden', 403, 'ERR-003')
     }
     for (const a of atts) {
-      if (a.conversationId !== convId) {
+      if (a.conversationId !== requestedConvId) {
         throw new AppError('Attachment not in conversation', 400, 'ERR-003')
       }
     }
@@ -1095,91 +1111,138 @@ async function sendCompareWithinCapacity(
       })
       fileParts.push(imagePart(body, a.mimeType))
     }
-    for (const id of data.attachmentIds) {
-      await db
-        .update(attachments)
-        .set({ messageId: userMsg.id })
-        .where(
-          and(
-            eq(attachments.id, id),
-            eq(attachments.userId, userId),
-            eq(attachments.conversationId, convId),
-            isNull(attachments.messageId),
-          ),
-        )
-    }
   }
 
   const genIds = data.modelIds.map(() => crypto.randomUUID())
-
-  // Create assistant messages and generation runs before deduct? deduct must be before 9Router but after creation of gen ids
-  // We create messages and generation runs first so that creditTransactions FK is valid
-  const assistantMessages: (typeof messages.$inferSelect)[] = []
-  for (let i = 0; i < data.modelIds.length; i++) {
-    const [am] = await db
-      .insert(messages)
-      .values({ conversationId: convId, role: 'assistant', content: '' })
-      .returning()
-    assistantMessages.push(am)
-  }
-  // Insert generation runs
   const startedAt = new Date()
-  for (let i = 0; i < data.modelIds.length; i++) {
-    await db.insert(generationRuns).values({
-      id: genIds[i],
-      messageId: assistantMessages[i].id,
-      requestMessageId: userMsg.id,
-      comparisonRunId: null,
-      conversationId: convId,
-      modelId: data.modelIds[i],
-      routerModelId: routerModelIds[i],
-      skillId: data.skillId,
-      status: 'streaming',
-      startedAt,
-    })
-  }
 
-  try {
+  const accepted = await db.transaction(async (tx) => {
+    let resolvedConvId = requestedConvId
+    let resolvedTitle = conversationTitle
+    if (resolvedConvId) {
+      const checked = await assertConversationMessageLimit({
+        tx,
+        conversationId: resolvedConvId,
+        userId,
+      })
+      resolvedTitle = checked.conversation.title
+      await tx
+        .update(conversations)
+        .set({ mode: 'compare', updatedAt: new Date() })
+        .where(
+          and(
+            eq(conversations.id, resolvedConvId),
+            eq(conversations.userId, userId),
+          ),
+        )
+    } else {
+      const [conv] = await tx
+        .insert(conversations)
+        .values({ userId, title: 'New Chat', mode: 'compare' })
+        .returning()
+      resolvedConvId = conv.id
+      resolvedTitle = conv.title
+    }
+
+    const [userMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId: resolvedConvId,
+        role: 'user',
+        content: data.content,
+      })
+      .returning()
+
+    if (resolvedMentions.length > 0) {
+      await persistArtifactMentions(tx, {
+        messageId: userMsg.id,
+        conversationId: resolvedConvId,
+        mentions: resolvedMentions,
+      })
+    }
+
+    if (data.attachmentIds?.length) {
+      for (const id of data.attachmentIds) {
+        await tx
+          .update(attachments)
+          .set({ messageId: userMsg.id })
+          .where(
+            and(
+              eq(attachments.id, id),
+              eq(attachments.userId, userId),
+              eq(attachments.conversationId, resolvedConvId),
+              isNull(attachments.messageId),
+            ),
+          )
+      }
+    }
+
+    const createdAssistantMessages: (typeof messages.$inferSelect)[] = []
+    for (let i = 0; i < data.modelIds.length; i++) {
+      const [am] = await tx
+        .insert(messages)
+        .values({
+          conversationId: resolvedConvId,
+          role: 'assistant',
+          content: '',
+        })
+        .returning()
+      createdAssistantMessages.push(am)
+    }
+
+    const [createdCompRun] = await tx
+      .insert(comparisonRuns)
+      .values({
+        conversationId: resolvedConvId,
+        userMessageId: userMsg.id,
+        modelIds: data.modelIds,
+        status: 'running',
+      })
+      .returning()
+
+    for (let i = 0; i < data.modelIds.length; i++) {
+      await tx.insert(generationRuns).values({
+        id: genIds[i],
+        messageId: createdAssistantMessages[i].id,
+        requestMessageId: userMsg.id,
+        comparisonRunId: createdCompRun.id,
+        conversationId: resolvedConvId,
+        modelId: data.modelIds[i],
+        routerModelId: routerModelIds[i],
+        skillId: data.skillId,
+        status: 'streaming',
+        startedAt,
+      })
+    }
+
     signal.throwIfAborted()
     await deductCompareCredits({
       userId,
       generationRunIds: genIds,
       modelIds: data.modelIds,
       costs,
+      tx,
     })
-  } catch (e) {
-    // cleanup generation runs on deduct failure
-    for (const gid of genIds) {
-      await db.delete(generationRuns).where(eq(generationRuns.id, gid))
+
+    return {
+      convId: resolvedConvId,
+      conversationTitle: resolvedTitle,
+      assistantMessages: createdAssistantMessages,
+      compRun: createdCompRun,
     }
-    for (const am of assistantMessages) {
-      await db.delete(messages).where(eq(messages.id, am.id))
-    }
-    throw e
+  })
+
+  const convId = accepted.convId
+  const assistantMessages = accepted.assistantMessages
+  const compRun = accepted.compRun
+
+  const shouldAutoTitle =
+    !data.conversationId ||
+    accepted.conversationTitle === null ||
+    accepted.conversationTitle === 'New Chat'
+  if (shouldAutoTitle) {
+    void autoTitleConversation(convId, data.content)
   }
-
-  const [compRun] = await db
-    .insert(comparisonRuns)
-    .values({
-      conversationId: convId,
-      userMessageId: userMsg.id,
-      modelIds: data.modelIds,
-      status: 'running',
-    })
-    .returning()
-
-  // update generationRuns with comparisonRunId
-  for (const gid of genIds) {
-    await db
-      .update(generationRuns)
-      .set({ comparisonRunId: compRun.id })
-      .where(eq(generationRuns.id, gid))
-  }
-
-  await db
-    .update(conversations)
-    .set({ mode: 'compare', updatedAt: new Date() })
-    .where(eq(conversations.id, convId))
 
   const history = await db
     .select()
