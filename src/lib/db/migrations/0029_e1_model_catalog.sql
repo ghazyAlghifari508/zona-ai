@@ -104,16 +104,16 @@ BEGIN
     (
       'infer-prod/qwen/qwen4-35b-a3b-uncensored',
       'infer-prod/qwen/qwen4-35b-a3b-uncensored',
-      'Qwen 4 35B A3B Uncensored (Unverified)',
+      'Qwen 4 35B A3B Uncensored',
       'infer-prod',
-      'Unknown',
-      'Uncensored Qwen 4 35B A3B variant advertised by Inferway; disabled pending official identity and public-service safety review.',
+      'OpenUncensored',
+      'Community uncensored fine-tune of Qwen 4 35B A3B published by OpenUncensored, served through Inferway; disabled for public use.',
       1, 0, 1, 'low',
-      $json${"suite":"zona-e1-probe","status":"disabled","reason":"Uncensored third-party variant; official identity not attested and public-service safety requirements not met.","availability":"reachable via gateway (52,744ms preflight); internal intelligence and vision evaluation skipped while disabled."}$json$,
+      $json${"suite":"zona-e1-probe","status":"disabled","reason":"Community uncensored fine-tune (OpenUncensored); it has no upstream safety tuning or official service terms, so it is excluded from public chat.","availability":"reachable via gateway (52,744ms preflight); internal intelligence and vision evaluation skipped while disabled."}$json$,
       NULL,
       0, 0, 'adaptive',
       '{"text":true,"vision":false,"files":false,"tools":false,"reasoning":false,"structuredOutput":false}'::jsonb,
-      '["Qwen 4 35B A3B Uncensored (Unverified)","infer-prod/qwen/qwen4-35b-a3b-uncensored","qwen4-35b-a3b-uncensored","uncensored"]'::jsonb,
+      '["Qwen 4 35B A3B Uncensored","OpenUncensored","infer-prod/qwen/qwen4-35b-a3b-uncensored","qwen4-35b-a3b-uncensored","uncensored","Qwen"]'::jsonb,
       262144, 64000, NULL, NULL,
       'general', 'slow', 'general', 0, false,
       'inconclusive', NULL, NULL,
@@ -161,7 +161,7 @@ BEGIN
     ON CONFLICT ("model_id") DO NOTHING;
 
     INSERT INTO "model_settings" ("model_id", "is_active", "status", "disabled_reason", "retired_at") VALUES
-      ('infer-prod/qwen/qwen4-35b-a3b-uncensored', false, 'inactive', 'Varian uncensored non-resmi: identitas resmi tidak terverifikasi dan tidak memenuhi syarat keselamatan layanan publik.', NULL)
+      ('infer-prod/qwen/qwen4-35b-a3b-uncensored', false, 'inactive', 'Varian uncensored komunitas (OpenUncensored) tanpa penyelarasan keselamatan upstream; tidak dipakai untuk layanan publik.', NULL)
     ON CONFLICT ("model_id") DO UPDATE SET
       "is_active" = false,
       "status" = 'inactive',

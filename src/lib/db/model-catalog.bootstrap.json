@@ -1624,10 +1624,10 @@
     {
       "id": "infer-prod/qwen/qwen4-35b-a3b-uncensored",
       "routerModelId": "infer-prod/qwen/qwen4-35b-a3b-uncensored",
-      "displayName": "Qwen 4 35B A3B Uncensored (Unverified)",
+      "displayName": "Qwen 4 35B A3B Uncensored",
       "provider": "infer-prod",
-      "vendor": "Unknown",
-      "description": "Uncensored Qwen 4 35B A3B variant advertised by Inferway; disabled pending official identity and public-service safety review.",
+      "vendor": "OpenUncensored",
+      "description": "Community uncensored fine-tune of Qwen 4 35B A3B published by OpenUncensored, served through Inferway; disabled for public use.",
       "intelligenceLevel": 1,
       "intelligenceScore": 0,
       "intelligenceBars": 1,
@@ -1645,10 +1645,12 @@
         "structuredOutput": false
       },
       "searchAliases": [
-        "Qwen 4 35B A3B Uncensored (Unverified)",
+        "Qwen 4 35B A3B Uncensored",
+        "OpenUncensored",
         "infer-prod/qwen/qwen4-35b-a3b-uncensored",
         "qwen4-35b-a3b-uncensored",
-        "uncensored"
+        "uncensored",
+        "Qwen"
       ],
       "contextWindow": 262144,
       "maxOutput": 64000,
