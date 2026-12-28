@@ -736,7 +736,9 @@ describe('native visualization envelope', () => {
     const bare = readVisualizationToolSpec(diagramVisual)
     expect(bare.ok).toBe(true)
     if (bare.ok) expect(bare.spec.id).toBe('architecture')
-    expect(readVisualizationToolSpec({ kind: 'svg' }).ok).toBe(false)
+    const rejected = readVisualizationToolSpec({ kind: 'svg' })
+    expect(rejected.ok).toBe(false)
+    if (!rejected.ok) expect(rejected.reason).toBe('schema')
   })
 })
 

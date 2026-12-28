@@ -7,12 +7,13 @@ const SVG_CONTRACT = [
   'Every SVG element is {"type":"rect","id?":"...","props":{"x":10,"y":10,"width":80,"height":40,"fill":"#0075de"},"children"?:[...]}. All attributes (x, y, width, height, fill, stroke, content, ...) MUST be inside props, never beside type/id. Group children use "children", never "elements".',
   'SVG elements: g, rect, circle, ellipse, line, polyline, polygon, path, text, tspan, defs, clipPath, marker, linearGradient, radialGradient, stop. No svg element wrapper; the root is the spec viewBox.',
   'SVG props: id, x, y, width, height, cx, cy, r, rx, ry, x1, y1, x2, y2, dx, dy, points, d, content, fill, stroke, strokeWidth, opacity, fillOpacity, strokeOpacity, strokeLinecap, strokeLinejoin, fillRule, textAnchor, dominantBaseline, fontSize, fontWeight, transform {translate,rotate,scale}, rotation, rotateOrigin, clipPath, markerStart, markerEnd, markerWidth, markerHeight, refX, refY, orient, gradientUnits, offset, stopColor, stopOpacity. Use hex colors or currentColor. No style, class, href, script, image, foreignObject, filters, or animation elements.',
+  'The transform object accepts only translate, rotate, and scale. rotation and rotateOrigin are separate top-level props; never put rotateOrigin inside transform. For a rotated label use rotation: -90 with rotateOrigin: [x, y], or a string like "rotate(-90 x y)".',
   'Internal refs use url(#id) or #id and must point to an id in the same spec. Marker/clipPath ids are namespaced automatically.',
 ].join('\n')
 
 const DIAGRAM_CONTRACT = [
   'Diagram kind: {"version":1,"id":"kebab-id","kind":"diagram","title":"...","diagram":{"type":"flow|sequence|er","direction":"TB|LR","nodes":[{"id","label","detail?","shape?","tone?","fields?"}],"edges":[{"from","to","label?","lineStyle?":"solid|dashed","arrow?":"end|both|none","variant?":"sync|async|return"}],"caption?"}}.',
-  'Use flow for architecture/workflows/state machines/decision trees, sequence for request lifecycles, er for database entities. Node shapes: box, diamond, pill, circle, cylinder, entity. Tones: neutral, blue, coral, marigold, success, warning, danger. Do not write Mermaid syntax.',
+  'Use flow for architecture/workflows/state machines/decision trees, sequence for request lifecycles, er for database entities. Sequence diagrams MUST include variant: sync|async|return on every edge. Node shapes: box, diamond, pill, circle, cylinder, entity. Tones: neutral, blue, coral, marigold, success, warning, danger. Do not write Mermaid syntax.',
 ].join('\n')
 
 const ANIMATION_CONTRACT = [

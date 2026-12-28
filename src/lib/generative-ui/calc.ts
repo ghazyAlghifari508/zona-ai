@@ -29,7 +29,7 @@ export type CalcAggregateOp = 'sum' | 'avg' | 'min' | 'max' | 'count'
 export type CalcFormatStyle = 'number' | 'currency' | 'percent'
 
 export type CalcExpression =
-  | { type: 'literal'; value: number | string }
+  | { type: 'literal'; value: number | string | boolean }
   | { type: 'ref'; key: string }
   | {
       type: 'binary'
@@ -113,6 +113,7 @@ const calcFormatStyleSchema = z.enum(['number', 'currency', 'percent'])
 
 const calcLiteralValueSchema = z.union([
   numericLiteralSchema,
+  z.boolean(),
   z.string().max(CALC_LIMITS.maxTextLiteralLength),
 ])
 

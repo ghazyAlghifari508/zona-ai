@@ -30,26 +30,37 @@ export const generativeUiToolInputSchema = z
 export const generativeUiTool = tool({
   description: GENERATIVE_UI_TOOL_DESCRIPTION,
   inputSchema: generativeUiToolInputSchema,
-  execute: async () => ({ accepted: true }),
+  execute: async (input) => {
+    const result = readGenerativeUiToolSpec(input)
+    return result.ok
+      ? { accepted: true, id: result.spec.id }
+      : { accepted: false, error: result.reason }
+  },
 })
 
 export type GenerativeUiToolInput = z.infer<typeof generativeUiToolInputSchema>
 
 export type GenerativeUiToolSpecResult =
   | { ok: true; spec: GenerativeUiSpec }
-  | { ok: false }
+  | { ok: false; reason: string }
 
 export function readGenerativeUiToolSpec(
   input: unknown,
 ): GenerativeUiToolSpecResult {
   const parsed = generativeUiToolInputSchema.safeParse(input)
   if (parsed.success) {
-    const validated = validateGenerativeUiSpec(
-      parseSpecPayload(parsed.data.spec),
-    )
-    return validated.ok ? { ok: true, spec: validated.spec } : { ok: false }
+    const payload = parseSpecPayload(parsed.data.spec)
+    if (payload === null) {
+      return { ok: false, reason: 'invalid-json-string' }
+    }
+    const validated = validateGenerativeUiSpec(payload)
+    return validated.ok
+      ? { ok: true, spec: validated.spec }
+      : { ok: false, reason: validated.reason }
   }
   // Some models pass the spec envelope without the { spec } wrapper.
   const direct = validateGenerativeUiSpec(parseSpecPayload(input))
-  return direct.ok ? { ok: true, spec: direct.spec } : { ok: false }
+  return direct.ok
+    ? { ok: true, spec: direct.spec }
+    : { ok: false, reason: direct.reason }
 }

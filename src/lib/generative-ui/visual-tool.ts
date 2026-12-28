@@ -33,7 +33,12 @@ export const visualizationToolInputSchema = z
 export const visualizationTool = tool({
   description: VISUALIZATION_TOOL_DESCRIPTION,
   inputSchema: visualizationToolInputSchema,
-  execute: async () => ({ accepted: true }),
+  execute: async (input) => {
+    const result = readVisualizationToolSpec(input)
+    return result.ok
+      ? { accepted: true, id: result.spec.id }
+      : { accepted: false, error: result.reason }
+  },
 })
 
 export type VisualizationToolInput = z.infer<
@@ -42,18 +47,24 @@ export type VisualizationToolInput = z.infer<
 
 export type VisualizationToolSpecResult =
   | { ok: true; spec: VisualizationSpec }
-  | { ok: false }
+  | { ok: false; reason: string }
 
 export function readVisualizationToolSpec(
   input: unknown,
 ): VisualizationToolSpecResult {
   const parsed = visualizationToolInputSchema.safeParse(input)
   if (parsed.success) {
-    const validated = validateVisualizationSpec(
-      parseVisualPayload(parsed.data.spec),
-    )
-    return validated.ok ? { ok: true, spec: validated.spec } : { ok: false }
+    const payload = parseVisualPayload(parsed.data.spec)
+    if (payload === null) {
+      return { ok: false, reason: 'invalid-json-string' }
+    }
+    const validated = validateVisualizationSpec(payload)
+    return validated.ok
+      ? { ok: true, spec: validated.spec }
+      : { ok: false, reason: validated.reason }
   }
   const direct = validateVisualizationSpec(parseVisualPayload(input))
-  return direct.ok ? { ok: true, spec: direct.spec } : { ok: false }
+  return direct.ok
+    ? { ok: true, spec: direct.spec }
+    : { ok: false, reason: direct.reason }
 }

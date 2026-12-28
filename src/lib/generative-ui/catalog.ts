@@ -111,7 +111,7 @@ export const GENERATIVE_UI_CATALOG: Record<
   Metric: {
     type: 'Metric',
     description: 'Label, prominent value, optional unit and caption.',
-    usage: 'Metric(label, value | {derived}, unit?, caption?, tone?)',
+    usage: 'Metric(label, value | {state} | {derived}, unit?, caption?, tone?)',
     allowedChildren: false,
     actions: [],
     stateBindings: ['text', 'derived'],
@@ -120,10 +120,10 @@ export const GENERATIVE_UI_CATALOG: Record<
     type: 'Progress',
     description: 'Linear progress bar with optional label and value.',
     usage:
-      'Progress(value: number | {derived}, max?: number>0, label?, unit?, showValue?, tone?: default|success|warning|danger|accent)',
+      'Progress(value: number | {state} | {derived}, max?: number>0, label?, unit?, showValue?, tone?: default|success|warning|danger|accent)',
     allowedChildren: false,
     actions: [],
-    stateBindings: ['derived'],
+    stateBindings: ['number', 'derived'],
   },
   Status: {
     type: 'Status',

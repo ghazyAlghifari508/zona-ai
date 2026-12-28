@@ -6,6 +6,7 @@ import { GENERATIVE_UI_REGISTRY } from '../../src/components/chat/generative-ui/
 import {
   analyzeCalcExpression,
   type CalcExpression,
+  calcExpressionSchema,
   evaluateCalcDerived,
   evaluateCalcExpression,
   formatCalcNumber,
@@ -320,6 +321,26 @@ describe('calc engine', () => {
         resolve,
       ),
     ).toEqual({ ok: true, value: 4 })
+  })
+
+  it('accepts boolean literals in toggle comparisons', () => {
+    const expression: CalcExpression = {
+      type: 'conditional',
+      condition: {
+        type: 'compare',
+        op: 'eq',
+        left: ref('enabled'),
+        right: { type: 'literal', value: true },
+      },
+      consequent: lit(110),
+      alternate: lit(100),
+    }
+    expect(calcExpressionSchema.safeParse(expression).success).toBe(true)
+    expect(
+      evaluateCalcExpression(expression, (key) =>
+        key === 'enabled' ? true : undefined,
+      ),
+    ).toEqual({ ok: true, value: 110 })
   })
 
   it('fails closed on division by zero, missing refs, and non-finite values', () => {
@@ -764,7 +785,9 @@ describe('native tool envelope', () => {
     const bare = readGenerativeUiToolSpec(checklistSpec)
     expect(bare.ok).toBe(true)
     if (bare.ok) expect(bare.spec.id).toBe('deploy-checklist')
-    expect(readGenerativeUiToolSpec({ type: 'Checklist' }).ok).toBe(false)
+    const rejected = readGenerativeUiToolSpec({ type: 'Checklist' })
+    expect(rejected.ok).toBe(false)
+    if (!rejected.ok) expect(rejected.reason).toBe('schema')
   })
 })
 
