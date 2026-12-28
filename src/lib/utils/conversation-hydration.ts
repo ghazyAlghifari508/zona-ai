@@ -7,7 +7,10 @@ import type {
   ResponseRatingState,
 } from '../chat/response-rating'
 import { artifactKindForSkill } from '../chat/skills'
-import { normalizeResponseParts } from '../generative-ui/parts'
+import {
+  hasResponseOutput,
+  normalizeResponseParts,
+} from '../generative-ui/parts'
 import {
   type NormalizedWebSource,
   normalizeWebSources,
@@ -122,10 +125,16 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       const contentParts =
         normalizeResponseParts(run?.contentParts) ?? undefined
       const hydratedSources = hydrateWebSources(run?.webSources)
-      const rawContent = hasSafeArtifact
-        ? (message.content ?? '')
-        : (message.content ?? run?.content ?? '')
-      const hasContent = Boolean(rawContent && rawContent.trim().length > 0)
+      // A failed or stopped run keeps its partial answer on the run as well.
+      const interrupted =
+        run?.status === 'failed' || run?.status === 'cancelled'
+      const rawContent =
+        message.content ||
+        (interrupted && artifactKind === null ? (run?.content ?? '') : '')
+      const hasContent = hasResponseOutput({
+        content: rawContent,
+        contentParts,
+      })
       const isFailed =
         run?.status === 'failed' ||
         (!hasContent && !hasArtifact && run?.status === 'completed')
@@ -144,6 +153,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
             }
           : {}),
         ...(run?.id ? { generationRunId: run.id } : {}),
+        ...(run?.status === 'cancelled' ? { cancelled: true } : {}),
         ...(responseRating ? { responseRating } : {}),
         ...(isFailed && !hasArtifact
           ? {
@@ -198,7 +208,11 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       const rawContent = hasRunArtifact
         ? (m.content ?? '')
         : (r.content ?? m.content ?? '')
-      const hasContent = Boolean(rawContent && rawContent.trim().length > 0)
+      const contentParts = normalizeResponseParts(r.contentParts) ?? undefined
+      const hasContent = hasResponseOutput({
+        content: rawContent,
+        contentParts,
+      })
       const isFailed =
         r.status === 'failed' ||
         (!hasContent && !hasRunArtifact && r.status === 'completed')
@@ -212,7 +226,6 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
           : r.error
 
       const responseRating = toResponseRatingState(r)
-      const contentParts = normalizeResponseParts(r.contentParts) ?? undefined
       const hydratedSources = hydrateWebSources(r.webSources)
       compareGenerations.push({
         id: r.id,

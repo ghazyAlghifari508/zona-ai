@@ -52,6 +52,7 @@ import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
+import { InterruptedResponseNotice } from './InterruptedResponseNotice'
 import { MarkdownContent } from './MarkdownContent'
 import { ResponseActivityIndicator } from './ResponseActivityIndicator'
 import {
@@ -83,6 +84,12 @@ export type ChatMessage = {
   routerModelId?: string
   routingReason?: string
   streaming?: boolean
+  /** This client is consuming the answer's stream right now. */
+  liveStream?: boolean
+  /** The run was stopped before it finished. */
+  cancelled?: boolean
+  /** Shown output that the server failed to store. */
+  unsaved?: boolean
   contentParts?: ResponsePart[]
   webSources?: CitationSource[]
   searchState?: WebSearchActivityState
@@ -106,6 +113,7 @@ export type ChatMessage = {
     status: string
     content: string
     contentParts?: ResponsePart[]
+    unsaved?: boolean
     reasoningContent?: string | null
     promptTokens?: number | null
     completionTokens?: number | null
@@ -558,11 +566,14 @@ const MessageItem = memo(function MessageItem({
       modelId: message.modelId ?? 'auto',
       status: message.streaming
         ? 'streaming'
-        : message.errorCode
-          ? 'failed'
-          : 'completed',
+        : message.cancelled
+          ? 'cancelled'
+          : message.errorCode || message.errorMessage
+            ? 'failed'
+            : 'completed',
       content: message.content,
       contentParts: message.contentParts,
+      unsaved: message.unsaved,
       error: message.errorMessage
         ? { message: message.errorMessage, code: message.errorCode }
         : undefined,
@@ -593,6 +604,11 @@ const MessageItem = memo(function MessageItem({
     (message.contentParts?.length ?? 0) > 0 ||
     hasRenderableResponseContent(message.content, Boolean(message.streaming))
   const showResponseActivity = !message.artifactStatus
+  const retryResponse =
+    message.onRetry ??
+    (onRetryGeneration && message.generationRunId
+      ? () => onRetryGeneration(message.generationRunId ?? message.id)
+      : undefined)
 
   return (
     <div className={`${rowContainClass}w-full py-5`}>
@@ -692,22 +708,31 @@ const MessageItem = memo(function MessageItem({
               }
             />
           )}
-          {message.errorMessage && !message.artifactStatus && (
-            <InlineError
-              code={message.errorCode}
-              message={message.errorMessage}
-              onRetry={
-                message.artifactKind && message.generationRunId
-                  ? onRetryArtifact
-                    ? () => {
-                        const genId = message.generationRunId
-                        if (genId) onRetryArtifact(genId)
-                      }
-                    : undefined
-                  : message.onRetry
-              }
-            />
-          )}
+          {message.errorMessage &&
+            !message.artifactStatus &&
+            (hasVisibleContent && !message.artifactKind ? (
+              <InterruptedResponseNotice
+                code={message.errorCode}
+                unsaved={message.unsaved}
+                onRetry={retryResponse}
+                retryTestId="interrupted-retry"
+              />
+            ) : (
+              <InlineError
+                code={message.errorCode}
+                message={message.errorMessage}
+                onRetry={
+                  message.artifactKind && message.generationRunId
+                    ? onRetryArtifact
+                      ? () => {
+                          const genId = message.generationRunId
+                          if (genId) onRetryArtifact(genId)
+                        }
+                      : undefined
+                    : retryResponse
+                }
+              />
+            ))}
           {normalizedSources.length > 0 && (
             <SourcePreviews sources={normalizedSources} />
           )}

@@ -94,7 +94,11 @@ import {
 } from '@/lib/chat/response-rating-sync'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { artifactKindForSkill, buildArtifactAck } from '@/lib/chat/skills'
-import type { ResponsePart } from '@/lib/generative-ui/parts'
+import {
+  readStreamTerminal,
+  type StreamFailure,
+} from '@/lib/chat/stream-terminal'
+import { hasResponseOutput, type ResponsePart } from '@/lib/generative-ui/parts'
 import {
   appendFallbackPart,
   appendTextPart,
@@ -141,6 +145,13 @@ import { getMessages } from '@/server/functions/messages'
 import { setResponseRatingFn } from '@/server/functions/response-rating'
 import { getCurrentSession } from '@/server/functions/session'
 import type { RouterContext } from '../__root'
+
+type CompareColumn = NonNullable<ChatMessage['compareGenerations']>[number]
+
+const EMPTY_ANSWER_FAILURE: StreamFailure = {
+  code: 'ERR-001',
+  message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
+}
 
 type ChatRouteContext = RouterContext & {
   session?: Awaited<ReturnType<typeof getCurrentSession>>
@@ -266,6 +277,8 @@ function ChatThread() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const activeConversationRef = useRef(conversationId)
   const forceMessageRefreshRef = useRef(false)
+  // Message and generation ids the user stopped on purpose.
+  const userStoppedRef = useRef(new Set<string>())
   const messageQueryKey = conversationMessagesQueryKey(conversationId, user.id)
   const [responseRatingNotice, setResponseRatingNotice] = useState<
     string | null
@@ -1256,10 +1269,21 @@ function ChatThread() {
       content: '',
       modelId,
       streaming: true,
+      liveStream: true,
       activity: activityState,
     }
     setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
+    const resend = () =>
+      void handleSend(
+        content,
+        modelId,
+        skillId,
+        attachmentIds,
+        enableWebSearch,
+        artifactMentions,
+      )
+    let accepted = false
     try {
       const response = (await sendMessage({
         data: {
@@ -1272,6 +1296,7 @@ function ChatThread() {
           artifactMentions,
         },
       })) as Response
+      accepted = true
       markPromptAccepted(userMsg.id)
       const genId = response.headers.get('X-Generation-Id')
       const routerModelId = response.headers.get('X-Router-Model-Id')
@@ -1315,6 +1340,7 @@ function ChatThread() {
                   ...m,
                   content: text,
                   streaming: false,
+                  liveStream: false,
                   activity: finishedActivity,
                 }
               : m,
@@ -1329,7 +1355,8 @@ function ChatThread() {
       let fullText = ''
       let streamParts: ResponsePart[] = []
       let sseBuffer = ''
-      let streamError: { message: string; code: string } | null = null
+      let streamError: StreamFailure | null = null
+      let streamCancelled = false
       let searchState: WebSearchActivityState | undefined
       let sawSearchStatus = false
       const advanceSearchToGenerating = () => {
@@ -1486,14 +1513,23 @@ function ChatThread() {
             )
             return
           }
-          if (parsed.type === 'generation-error') {
-            streamError = {
-              message:
-                typeof parsed.error === 'string'
-                  ? parsed.error
-                  : 'Model gagal merespons.',
-              code: typeof parsed.code === 'string' ? parsed.code : 'ERR-001',
-            }
+          const terminal =
+            parsed && typeof parsed === 'object'
+              ? readStreamTerminal(parsed)
+              : null
+          // A stopped run can still end in an error frame from the provider.
+          if (
+            terminal === 'cancelled' ||
+            (terminal && userStoppedRef.current.has(assistantId))
+          ) {
+            streamCancelled = true
+            activityState =
+              finalizeResponseActivity(activityState, 'cancelled') ??
+              activityState
+            return
+          }
+          if (terminal) {
+            streamError ??= terminal
             activityState =
               finalizeResponseActivity(activityState, 'failed') ?? activityState
             return
@@ -1618,68 +1654,47 @@ function ChatThread() {
         searchState,
         'completed',
       )
-      const hasFinalText =
-        Boolean(fullText && fullText.trim().length > 0) ||
-        streamParts.some((part) => part.kind !== 'text')
-      const terminalError = streamError as {
-        message: string
-        code: string
-      } | null
+      const hasOutput = hasResponseOutput({
+        content: fullText,
+        contentParts: streamParts,
+      })
+      // Stopping is intentional: it never reads as a provider failure.
+      const stopped = streamCancelled || userStoppedRef.current.has(assistantId)
+      const failure = stopped
+        ? null
+        : ((streamError as StreamFailure | null) ??
+          (hasOutput ? null : EMPTY_ANSWER_FAILURE))
       const finalizedActivity = finalizeResponseActivity(
         activityState,
-        hasFinalText && !terminalError ? 'completed' : 'failed',
+        stopped ? 'cancelled' : failure ? 'failed' : 'completed',
       )
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
-            ? hasFinalText
-              ? {
-                  ...m,
-                  content: fullText,
-                  contentParts: streamParts,
-                  streaming: false,
-                  activity: finalizedActivity,
-                  ...(finalizedSearchState
-                    ? { searchState: finalizedSearchState }
-                    : {}),
-                  ...(terminalError
-                    ? {
-                        errorCode: terminalError.code,
-                        errorMessage: terminalError.message,
-                      }
-                    : {}),
-                }
-              : {
-                  ...m,
-                  content: '',
-                  contentParts: undefined,
-                  streaming: false,
-                  activity: finalizedActivity,
-                  ...(finalizedSearchState
-                    ? { searchState: finalizedSearchState }
-                    : {}),
-                  errorCode: terminalError?.code ?? 'ERR-001',
-                  errorMessage:
-                    terminalError?.message ??
-                    'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                  onRetry: () =>
-                    void handleSend(
-                      content,
-                      modelId,
-                      skillId,
-                      attachmentIds,
-                      enableWebSearch,
-                    ),
-                }
+            ? {
+                ...m,
+                content: hasOutput ? fullText : '',
+                contentParts: hasOutput ? streamParts : undefined,
+                streaming: false,
+                liveStream: false,
+                activity: finalizedActivity,
+                ...(finalizedSearchState
+                  ? { searchState: finalizedSearchState }
+                  : {}),
+                ...(stopped ? { cancelled: true } : {}),
+                ...(failure
+                  ? {
+                      errorCode: failure.code,
+                      errorMessage: failure.message,
+                      onRetry: resend,
+                    }
+                  : {}),
+              }
             : m,
         ),
       )
-      // A stream that ended without content has already set a local terminal
-      // error. Refreshing here would overwrite it with an empty hydrated card
-      // when the run is still streaming or was cancelled server-side.
-      if (hasFinalText) {
-        await refreshMessages()
-      }
+      // Without output there is nothing to sync, and the local error is final.
+      if (hasOutput || stopped) await refreshMessages()
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
@@ -1691,40 +1706,57 @@ function ChatThread() {
         return
       }
       const err = e as Error & { status?: number; code?: string }
-      if (err.status === 402 || err.code === 'ERR-019') {
-        setUpgradeOpen(true)
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content:
-                    'Kredit tidak mencukupi. Silakan top up paket untuk lanjut.',
-                  streaming: false,
-                  activity: finalizeResponseActivity(m.activity, 'failed'),
-                }
-              : m,
-          ),
-        )
-      } else {
-        const premiumLocked = err.code === 'ERR-022'
-        const userMessage = premiumLocked
-          ? 'Model ini hanya tersedia untuk paket Pro atau Ultra. Buka halaman harga untuk upgrade.'
-          : humanizeGenerationError(err).userMessage
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: '',
-                  errorCode: err.code,
-                  errorMessage: userMessage,
-                  streaming: false,
-                  activity: finalizeResponseActivity(m.activity, 'failed'),
-                }
-              : m,
-          ),
-        )
+      const stopped = userStoppedRef.current.has(assistantId)
+      const outOfCredits = err.status === 402 || err.code === 'ERR-019'
+      const premiumLocked = err.code === 'ERR-022'
+      if (outOfCredits) setUpgradeOpen(true)
+      const userMessage = premiumLocked
+        ? 'Model ini hanya tersedia untuk paket Pro atau Ultra. Buka halaman harga untuk upgrade.'
+        : humanizeGenerationError(err).userMessage
+      const retry = () => {
+        // A request the server never took leaves no turn to keep.
+        if (!accepted) {
+          setMessages((current) =>
+            current.filter(
+              (item) => item.id !== userMsg.id && item.id !== assistantId,
+            ),
+          )
+        }
+        resend()
+      }
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== assistantId) return m
+          const settled = {
+            ...m,
+            streaming: false,
+            liveStream: false,
+            activity: finalizeResponseActivity(
+              m.activity,
+              stopped ? 'cancelled' : 'failed',
+            ),
+          }
+          if (stopped) return { ...settled, cancelled: true }
+          if (outOfCredits) {
+            return {
+              ...settled,
+              content:
+                'Kredit tidak mencukupi. Silakan top up paket untuk lanjut.',
+            }
+          }
+          // ERR-007: the connection dropped after part of the answer arrived.
+          return {
+            ...settled,
+            errorCode:
+              err.code ?? (hasResponseOutput(m) ? 'ERR-007' : undefined),
+            errorMessage: userMessage,
+            ...(premiumLocked ? {} : { onRetry: retry }),
+          }
+        }),
+      )
+      if (accepted) {
+        await refreshMessages().catch(() => {})
+        void refreshCredits()
       }
     } finally {
       setIsStreaming(false)
@@ -1932,10 +1964,49 @@ function ChatThread() {
       role: 'assistant',
       content: '',
       streaming: true,
+      liveStream: true,
       compareGenerations: initialGens,
     }
     setMessages((prev) => [...prev, userMsg, compareMsg])
     setIsStreaming(true)
+    let accepted = false
+
+    // A column keeps a terminal status it already reached; the rest are judged
+    // by the output they received.
+    const settleColumn = (
+      column: CompareColumn,
+      activity: ResponseActivityState | undefined,
+    ): CompareColumn => {
+      if (column.status === 'failed') {
+        return {
+          ...column,
+          activity: finalizeResponseActivity(activity, 'failed'),
+        }
+      }
+      if (
+        column.status === 'cancelled' ||
+        userStoppedRef.current.has(column.serverGenerationId ?? column.id)
+      ) {
+        return {
+          ...column,
+          status: 'cancelled',
+          activity: finalizeResponseActivity(activity, 'cancelled'),
+        }
+      }
+      if (!hasResponseOutput(column)) {
+        return {
+          ...column,
+          status: 'failed',
+          activity: finalizeResponseActivity(activity, 'failed'),
+          error: EMPTY_ANSWER_FAILURE,
+        }
+      }
+      return {
+        ...column,
+        status: 'completed',
+        activity: finalizeResponseActivity(activity, 'completed'),
+      }
+    }
 
     const updateCompareGen = (
       updater: (
@@ -1963,6 +2034,7 @@ function ChatThread() {
           artifactMentions,
         },
       })) as Response
+      accepted = true
       markPromptAccepted(userMsg.id)
 
       const legacyCompareSearchUnavailable =
@@ -1978,7 +2050,9 @@ function ChatThread() {
         )
         setMessages((prev) =>
           prev.map((m) =>
-            m.id === compareAssistantId ? { ...m, streaming: false } : m,
+            m.id === compareAssistantId
+              ? { ...m, streaming: false, liveStream: false }
+              : m,
           ),
         )
         setIsStreaming(false)
@@ -2331,30 +2405,30 @@ function ChatThread() {
                 updateCompareGen((gens) =>
                   gens.map((g, i) => {
                     if (i !== idx) return g
-                    const hasValidAnswer =
-                      Boolean(g.content && g.content.trim().length > 0) ||
-                      (g.contentParts ?? []).some(
-                        (part) => part.kind !== 'text',
-                      )
-                    const nextActivity = finalizeResponseActivity(
-                      modelActivities[idx],
-                      hasValidAnswer ? 'completed' : 'failed',
-                    )
-                    if (nextActivity) modelActivities[idx] = nextActivity
-                    if (!hasValidAnswer) {
-                      return {
-                        ...g,
-                        status: 'failed',
-                        activity: nextActivity,
-                        error: {
-                          message:
-                            'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                          code: 'ERR-001',
-                        },
-                      }
+                    const settled = settleColumn(g, modelActivities[idx])
+                    if (settled.activity) {
+                      modelActivities[idx] = settled.activity
                     }
-                    return { ...g, status: 'completed', activity: nextActivity }
+                    return settled
                   }),
+                )
+              }
+            } else if (event.type === 'abort') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                const nextActivity = finalizeResponseActivity(
+                  modelActivities[idx],
+                  'cancelled',
+                )
+                if (nextActivity) modelActivities[idx] = nextActivity
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? { ...g, status: 'cancelled', activity: nextActivity }
+                      : g,
+                  ),
                 )
               }
             } else if (event.type === 'generation-error') {
@@ -2423,40 +2497,6 @@ function ChatThread() {
         }
       }
 
-      // Guard: all compare generations must have valid final content or be marked failed
-      updateCompareGen((gens) =>
-        gens.map((g, i) => {
-          if (g.status === 'failed') {
-            return {
-              ...g,
-              activity: finalizeResponseActivity(
-                modelActivities[i] ?? g.activity,
-                'failed',
-              ),
-            }
-          }
-          const hasValidAnswer =
-            Boolean(g.content && g.content.trim().length > 0) ||
-            (g.contentParts ?? []).some((part) => part.kind !== 'text')
-          const nextActivity = finalizeResponseActivity(
-            modelActivities[i] ?? g.activity,
-            hasValidAnswer ? 'completed' : 'failed',
-          )
-          if (!hasValidAnswer) {
-            return {
-              ...g,
-              status: 'failed',
-              activity: nextActivity,
-              error: {
-                message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                code: 'ERR-001',
-              },
-            }
-          }
-          return { ...g, status: 'completed', activity: nextActivity }
-        }),
-      )
-
       if (legacyCompareSearchUnavailable && !sawCompareSearchStatus) {
         setWebSearchToast(true)
         setTimeout(() => setWebSearchToast(false), 3000)
@@ -2472,31 +2512,13 @@ function ChatThread() {
             ? {
                 ...m,
                 streaming: false,
+                liveStream: false,
                 ...(finalizedSharedSearch
                   ? { sharedSearchState: finalizedSharedSearch }
                   : {}),
-                compareGenerations: m.compareGenerations?.map((g, i) => {
-                  if (g.status === 'failed') return g
-                  const hasValidAnswer =
-                    Boolean(g.content && g.content.trim().length > 0) ||
-                    (g.contentParts ?? []).some((part) => part.kind !== 'text')
-                  const nextActivity = finalizeResponseActivity(
-                    modelActivities[i] ?? g.activity,
-                    hasValidAnswer ? 'completed' : 'failed',
-                  )
-                  return hasValidAnswer
-                    ? { ...g, status: 'completed', activity: nextActivity }
-                    : {
-                        ...g,
-                        status: 'failed',
-                        activity: nextActivity,
-                        error: {
-                          message:
-                            'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                          code: 'ERR-001',
-                        },
-                      }
-                }),
+                compareGenerations: m.compareGenerations?.map((g, i) =>
+                  settleColumn(g, modelActivities[i] ?? g.activity),
+                ),
               }
             : m,
         ),
@@ -2533,27 +2555,34 @@ function ChatThread() {
             ? {
                 ...m,
                 streaming: false,
-                compareGenerations: m.compareGenerations?.map((g) =>
-                  g.status === 'streaming'
-                    ? {
-                        ...g,
-                        status: 'failed',
-                        activity: finalizeResponseActivity(
-                          g.activity,
-                          'failed',
-                        ),
-                        content: errorContent,
-                        error: {
-                          message: errorContent,
-                          code: err.code ?? 'ERR-001',
-                        },
-                      }
-                    : g,
-                ),
+                liveStream: false,
+                compareGenerations: m.compareGenerations?.map((g) => {
+                  if (g.status !== 'streaming') return g
+                  if (
+                    userStoppedRef.current.has(g.serverGenerationId ?? g.id)
+                  ) {
+                    return settleColumn(g, g.activity)
+                  }
+                  return {
+                    ...g,
+                    status: 'failed',
+                    activity: finalizeResponseActivity(g.activity, 'failed'),
+                    error: {
+                      message: errorContent,
+                      code:
+                        err.code ??
+                        (hasResponseOutput(g) ? 'ERR-007' : 'ERR-001'),
+                    },
+                  }
+                }),
               }
             : m,
         ),
       )
+      if (accepted) {
+        await refreshMessages().catch(() => {})
+        void refreshCredits()
+      }
     } finally {
       setIsStreaming(false)
     }
@@ -2591,6 +2620,16 @@ function ChatThread() {
   }, [conversationId])
 
   const handleStop = async () => {
+    // Marked before the request: the stream can end while it is in flight.
+    for (const message of messages) {
+      if (!message.streaming) continue
+      userStoppedRef.current.add(message.id)
+      for (const column of message.compareGenerations ?? []) {
+        if (column.serverGenerationId) {
+          userStoppedRef.current.add(column.serverGenerationId)
+        }
+      }
+    }
     const streamingCompareMsg = messages.find(
       (m) =>
         m.streaming && m.compareGenerations && m.compareGenerations.length > 0,
@@ -2631,6 +2670,7 @@ function ChatThread() {
       )
       setIsStreaming(stopResult.hasUnstoppedGeneration)
       await refreshMessages().catch(() => {})
+      void refreshCredits()
       return
     }
 
@@ -2651,6 +2691,7 @@ function ChatThread() {
           ? {
               ...m,
               streaming: false,
+              cancelled: true,
               activity: finalizeResponseActivity(m.activity, 'cancelled'),
               searchState: transitionSearchPhase(m.searchState, 'cancelled'),
               sharedSearchState: transitionSearchPhase(
@@ -2662,6 +2703,7 @@ function ChatThread() {
       ),
     )
     await refreshMessages().catch(() => {})
+    void refreshCredits()
   }
 
   const handleStopPerModel = async (genId: string) => {
@@ -2672,6 +2714,10 @@ function ChatThread() {
           candidate.id === genId || candidate.serverGenerationId === genId,
       )
     if (!generation) return
+    userStoppedRef.current.add(generation.id)
+    if (generation.serverGenerationId) {
+      userStoppedRef.current.add(generation.serverGenerationId)
+    }
     const stopResult = await stopConfirmedCompareGenerations(
       [generation],
       (confirmedGenerationId) =>
@@ -2701,68 +2747,142 @@ function ChatThread() {
       ),
     )
     await refreshMessages().catch(() => {})
+    void refreshCredits()
   }
 
   const handleRetry = async (genId: string) => {
-    const retryMessage = messages.find((message) =>
-      message.compareGenerations?.some(
-        (generation) =>
-          generation.id === genId || generation.serverGenerationId === genId,
-      ),
+    if (isStreaming) return
+    const isTarget = (candidate: CompareColumn) =>
+      candidate.id === genId || candidate.serverGenerationId === genId
+    const compareMessage = messages.find((message) =>
+      message.compareGenerations?.some(isTarget),
     )
-    const targetGeneration = retryMessage?.compareGenerations?.find(
-      (generation) =>
-        generation.id === genId || generation.serverGenerationId === genId,
+    const column = compareMessage?.compareGenerations?.find(isTarget)
+    const single = column
+      ? undefined
+      : messages.find(
+          (message) =>
+            message.role === 'assistant' &&
+            !message.artifactKind &&
+            (message.generationRunId === genId || message.id === genId),
+        )
+    // A request made in this session is resent with its original options.
+    if (single?.onRetry) {
+      single.onRetry()
+      return
+    }
+    const retriedRunId = column ? genId : single?.generationRunId
+    if (!retriedRunId) return
+    // An answer already on screen stays; the retry streams beside it as a new
+    // version.
+    const keepsPrevious = !column || hasResponseOutput(column)
+    const versionId = column && !keepsPrevious ? column.id : crypto.randomUUID()
+    const messageId = compareMessage?.id ?? versionId
+    let activity: ResponseActivityState = createInitialResponseActivity(
+      Date.now(),
     )
-    if (!retryMessage || !targetGeneration) return
-    let retryActivityState: ResponseActivityState =
-      createInitialResponseActivity(Date.now())
     setIsStreaming(true)
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === retryMessage.id && m.compareGenerations
+    setMessages((prev) => {
+      if (!compareMessage || !column) {
+        return [
+          ...prev,
+          {
+            id: versionId,
+            role: 'assistant',
+            content: '',
+            modelId: single?.modelId,
+            streaming: true,
+            liveStream: true,
+            activity,
+          },
+        ]
+      }
+      const fresh: CompareColumn = {
+        id: versionId,
+        modelId: column.modelId,
+        status: 'streaming',
+        content: '',
+        activity,
+      }
+      return prev.map((m) =>
+        m.id === compareMessage.id && m.compareGenerations
           ? {
               ...m,
               streaming: true,
-              compareGenerations: m.compareGenerations.map((g) =>
-                g.id === targetGeneration.id
-                  ? {
-                      ...g,
-                      status: 'streaming',
-                      activity: retryActivityState,
-                      content: '',
-                      contentParts: undefined,
-                      error: undefined,
-                      artifact: undefined,
-                      serverGenerationId: undefined,
-                    }
-                  : g,
-              ),
+              liveStream: true,
+              compareGenerations: keepsPrevious
+                ? [...m.compareGenerations, fresh]
+                : m.compareGenerations.map((g) =>
+                    g.id === column.id ? fresh : g,
+                  ),
             }
           : m,
-      ),
-    )
+      )
+    })
+
+    type VersionPatch = Partial<
+      Pick<
+        CompareColumn,
+        | 'content'
+        | 'contentParts'
+        | 'activity'
+        | 'status'
+        | 'serverGenerationId'
+      >
+    > & { error?: StreamFailure }
+    const patchVersion = (patch: VersionPatch) =>
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m
+          if (compareMessage) {
+            return {
+              ...m,
+              compareGenerations: m.compareGenerations?.map((g) =>
+                g.id === versionId ? { ...g, ...patch } : g,
+              ),
+            }
+          }
+          const { status, error, serverGenerationId, ...output } = patch
+          return {
+            ...m,
+            ...output,
+            ...(serverGenerationId
+              ? { generationRunId: serverGenerationId }
+              : {}),
+            ...(status
+              ? { streaming: false, cancelled: status === 'cancelled' }
+              : {}),
+            ...(error
+              ? { errorCode: error.code, errorMessage: error.message }
+              : {}),
+          }
+        }),
+      )
+
+    let full = ''
+    let retryParts: ResponsePart[] = []
+    let streamError: StreamFailure | null = null
+    let streamCancelled = false
+    let serverGenerationId: string | null = null
     try {
       const response = (await retryGeneration({
-        data: { generationId: genId },
+        data: { generationId: retriedRunId },
       })) as Response
-      if (response.headers.get('X-Artifact-Kind')) {
+      if (compareMessage && response.headers.get('X-Artifact-Kind')) {
         const updateRetriedArtifactGeneration = (
           event: Pick<ArtifactStreamEvent, 'generationId' | 'modelId'>,
-          update: (
-            generation: NonNullable<ChatMessage['compareGenerations']>[number],
-          ) => NonNullable<ChatMessage['compareGenerations']>[number],
+          update: (generation: CompareColumn) => CompareColumn,
         ) => {
           setMessages((current) =>
             current.map((message) =>
-              message.id === retryMessage.id && message.compareGenerations
+              message.id === compareMessage.id && message.compareGenerations
                 ? {
                     ...message,
                     compareGenerations: updateArtifactGenerationFromEvent(
                       message.compareGenerations,
                       event,
                       update,
-                      genId,
+                      versionId,
                     ),
                   }
                 : message,
@@ -2775,49 +2895,19 @@ function ChatThread() {
           (event) =>
             applyCompareArtifactEvent(event, updateRetriedArtifactGeneration),
           async () => {
-            await refreshMessages()
             void queryClient.invalidateQueries({
               queryKey: ['conversation-artifacts', conversationId],
             })
             refreshConversationList()
-            void refreshCredits()
           },
         )
         return
       }
-      const reader = response.body?.getReader()
-      if (!reader) {
-        const text = await response.text()
-        const finishedRetryActivity = finalizeResponseActivity(
-          retryActivityState,
-          text.trim().length > 0 ? 'completed' : 'failed',
-        )
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.compareGenerations
-              ? {
-                  ...m,
-                  compareGenerations: m.compareGenerations.map((g) =>
-                    g.id === genId
-                      ? {
-                          ...g,
-                          content: text,
-                          status: 'completed',
-                          activity: finishedRetryActivity,
-                        }
-                      : g,
-                  ),
-                }
-              : m,
-          ),
-        )
-        await refreshMessages().catch(() => {})
-        return
+      serverGenerationId = response.headers.get('X-Generation-Id')
+      if (serverGenerationId) {
+        patchVersion({ serverGenerationId })
+        setGenerationId(serverGenerationId)
       }
-      const decoder = new TextDecoder()
-      let full = ''
-      let retryParts: ResponsePart[] = []
-      let retryBuffer = ''
       function applyRetryLine(line: string) {
         const data = parseSseDataLine(line)
         if (data === null) return
@@ -2831,58 +2921,33 @@ function ChatThread() {
         } catch {
           parsed = null
         }
+        const terminal = parsed ? readStreamTerminal(parsed) : null
+        if (terminal === 'cancelled') {
+          streamCancelled = true
+          return
+        }
+        if (terminal) {
+          streamError ??= terminal
+          return
+        }
         if (parsed?.type === 'reasoning-status') {
           const event = parseReasoningStatusEvent(parsed)
           if (event) {
-            retryActivityState = applyReasoningStatusEvent(
-              retryActivityState,
-              event,
-            )
-            const nextActivity = retryActivityState
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.compareGenerations
-                  ? {
-                      ...m,
-                      compareGenerations: m.compareGenerations.map((g) =>
-                        g.id === genId ? { ...g, activity: nextActivity } : g,
-                      ),
-                    }
-                  : m,
-              ),
-            )
+            activity = applyReasoningStatusEvent(activity, event)
+            patchVersion({ activity })
           }
           return
         }
         if (parsed?.type === 'tool-status') {
           const event = parseToolStatusEvent(parsed)
           if (event) {
-            retryActivityState = applyToolStatusEvent(retryActivityState, event)
-            const nextActivity = retryActivityState
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.compareGenerations
-                  ? {
-                      ...m,
-                      compareGenerations: m.compareGenerations.map((g) =>
-                        g.id === genId ? { ...g, activity: nextActivity } : g,
-                      ),
-                    }
-                  : m,
-              ),
-            )
+            activity = applyToolStatusEvent(activity, event)
+            patchVersion({ activity })
           }
           return
         }
-        if (parsed?.type === 'generation-error') {
-          retryActivityState =
-            finalizeResponseActivity(retryActivityState, 'failed') ??
-            retryActivityState
-          return
-        }
         if (parsed?.type === 'ui-spec') {
-          retryActivityState =
-            transitionResponseActivityOnContent(retryActivityState)
+          activity = transitionResponseActivityOnContent(activity)
           const validated = validateGenerativeUiSpec(parsed.spec)
           retryParts = validated.ok
             ? appendUiSpecPart(retryParts, validated.spec)
@@ -2890,8 +2955,7 @@ function ChatThread() {
         } else if (parsed?.type === 'ui-fallback') {
           retryParts = appendFallbackPart(retryParts)
         } else if (parsed?.type === 'visual-spec') {
-          retryActivityState =
-            transitionResponseActivityOnContent(retryActivityState)
+          activity = transitionResponseActivityOnContent(activity)
           const validated = validateVisualizationSpec(parsed.spec)
           retryParts = validated.ok
             ? appendVisualSpecPart(retryParts, validated.spec)
@@ -2906,127 +2970,86 @@ function ChatThread() {
                 ? parsed.textDelta
                 : null
           if (delta === null) return
-          retryActivityState =
-            transitionResponseActivityOnContent(retryActivityState)
+          activity = transitionResponseActivityOnContent(activity)
           full += delta
           retryParts = appendTextPart(retryParts, delta)
         } else {
-          retryActivityState =
-            transitionResponseActivityOnContent(retryActivityState)
+          activity = transitionResponseActivityOnContent(activity)
           full += data
           retryParts = appendTextPart(retryParts, data)
         }
-        const nextActivity = retryActivityState
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.compareGenerations
-              ? {
-                  ...m,
-                  compareGenerations: m.compareGenerations.map((g) =>
-                    g.id === genId
-                      ? {
-                          ...g,
-                          content: full,
-                          contentParts: retryParts,
-                          activity: nextActivity,
-                        }
-                      : g,
-                  ),
-                }
-              : m,
-          ),
-        )
+        patchVersion({ content: full, contentParts: retryParts, activity })
       }
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        retryBuffer += decoder.decode(value, { stream: true })
-        const lines = retryBuffer.split('\n')
-        retryBuffer = lines.pop() ?? ''
-        for (const line of lines) applyRetryLine(line)
+      const reader = response.body?.getReader()
+      if (!reader) {
+        full = await response.text()
+        retryParts = appendTextPart([], full)
+      } else {
+        const decoder = new TextDecoder()
+        let retryBuffer = ''
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          retryBuffer += decoder.decode(value, { stream: true })
+          const lines = retryBuffer.split('\n')
+          retryBuffer = lines.pop() ?? ''
+          for (const line of lines) applyRetryLine(line)
+        }
+        retryBuffer += decoder.decode()
+        if (retryBuffer.trim()) {
+          for (const line of retryBuffer.split('\n')) applyRetryLine(line)
+        }
       }
-      retryBuffer += decoder.decode()
-      if (retryBuffer.trim()) {
-        for (const line of retryBuffer.split('\n')) applyRetryLine(line)
-      }
-      const hasRetryContent =
-        Boolean(full && full.trim().length > 0) ||
-        retryParts.some((part) => part.kind !== 'text')
-      const finalizedRetryActivity = finalizeResponseActivity(
-        retryActivityState,
-        hasRetryContent ? 'completed' : 'failed',
-      )
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.compareGenerations
-            ? {
-                ...m,
-                compareGenerations: m.compareGenerations.map((g) =>
-                  g.id === genId
-                    ? hasRetryContent
-                      ? {
-                          ...g,
-                          content: full,
-                          contentParts: retryParts,
-                          status: 'completed',
-                          activity: finalizedRetryActivity,
-                          error: undefined,
-                        }
-                      : {
-                          ...g,
-                          content: '',
-                          contentParts: undefined,
-                          status: 'failed',
-                          activity: finalizedRetryActivity,
-                          error: {
-                            message:
-                              'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                            code: 'ERR-001',
-                          },
-                        }
-                    : g,
-                ),
-              }
-            : m,
-        ),
-      )
-      await refreshMessages().catch(() => {})
+      const hasOutput = hasResponseOutput({
+        content: full,
+        contentParts: retryParts,
+      })
+      const stopped = streamCancelled || userStoppedRef.current.has(versionId)
+      const failure = stopped
+        ? null
+        : ((streamError as StreamFailure | null) ??
+          (hasOutput ? null : EMPTY_ANSWER_FAILURE))
+      const status = stopped ? 'cancelled' : failure ? 'failed' : 'completed'
+      patchVersion({
+        content: hasOutput ? full : '',
+        contentParts: hasOutput ? retryParts : undefined,
+        status,
+        activity: finalizeResponseActivity(activity, status),
+        ...(failure ? { error: failure } : {}),
+      })
     } catch (e) {
-      const err = e as Error
-      const msg = humanizeGenerationError(err).userMessage
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.compareGenerations
-            ? {
-                ...m,
-                compareGenerations: m.compareGenerations.map((g) =>
-                  g.id === genId
-                    ? {
-                        ...g,
-                        status: 'failed',
-                        activity: finalizeResponseActivity(
-                          g.activity,
-                          'failed',
-                        ),
-                        error: { message: msg, code: 'ERR-001' },
-                        content: '',
-                        contentParts: undefined,
-                      }
-                    : g,
-                ),
-              }
-            : m,
-        ),
-      )
+      const err = e as Error & { code?: string }
+      const status = userStoppedRef.current.has(versionId)
+        ? 'cancelled'
+        : 'failed'
+      const received = hasResponseOutput({
+        content: full,
+        contentParts: retryParts,
+      })
+      patchVersion({
+        status,
+        activity: finalizeResponseActivity(activity, status),
+        ...(status === 'failed'
+          ? {
+              error: {
+                message: humanizeGenerationError(err).userMessage,
+                code: err.code ?? (received ? 'ERR-007' : 'ERR-001'),
+              },
+            }
+          : {}),
+      })
     } finally {
       setIsStreaming(false)
+      setGenerationId(null)
       setMessages((current) =>
         current.map((message) =>
-          message.id === retryMessage.id
-            ? { ...message, streaming: false }
+          message.id === messageId
+            ? { ...message, streaming: false, liveStream: false }
             : message,
         ),
       )
+      await refreshMessages().catch(() => {})
+      void refreshCredits()
     }
   }
 
@@ -3275,7 +3298,7 @@ function ChatThread() {
                 ) : (
                   <MessageList
                     messages={messages}
-                    onRetryGeneration={handleRetry}
+                    onRetryGeneration={isStreaming ? undefined : handleRetry}
                     onRateResponse={handleRateResponse}
                     responseRatingPendingIds={responseRatingPendingIds}
                     onStopGeneration={handleStopPerModel}

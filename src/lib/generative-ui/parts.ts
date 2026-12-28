@@ -92,15 +92,21 @@ const persistedPartSchema = z.discriminatedUnion('kind', [
     .strict(),
 ])
 
+/**
+ * Reads persisted parts, isolating bad ones: an invalid spec becomes its
+ * fallback notice and a malformed or duplicate entry is dropped. Null when
+ * nothing is usable, so the caller renders the plain message text instead.
+ */
 export function normalizeResponseParts(raw: unknown): ResponsePart[] | null {
   if (!Array.isArray(raw)) return null
   const parts: ResponsePart[] = []
   const seenIds = new Set<string>()
+  let usable = 0
   for (const item of raw) {
     const parsed = persistedPartSchema.safeParse(item)
-    if (!parsed.success) return null
-    if (seenIds.has(parsed.data.id)) return null
+    if (!parsed.success || seenIds.has(parsed.data.id)) continue
     seenIds.add(parsed.data.id)
+    usable += 1
     if (parsed.data.kind === 'text') {
       parts.push({ kind: 'text', id: parsed.data.id, text: parsed.data.text })
       continue
@@ -115,19 +121,42 @@ export function normalizeResponseParts(raw: unknown): ResponsePart[] | null {
     }
     if (parsed.data.kind === 'visual') {
       const validated = validateVisualizationSpec(parsed.data.spec)
-      if (!validated.ok) return null
-      parts.push({
-        kind: 'visual',
-        id: parsed.data.id,
-        spec: validated.spec,
-      })
+      if (validated.ok) {
+        parts.push({
+          kind: 'visual',
+          id: parsed.data.id,
+          spec: validated.spec,
+        })
+      } else {
+        usable -= 1
+        parts.push({ kind: 'visual-fallback', id: parsed.data.id })
+      }
       continue
     }
     const validated = validateGenerativeUiSpec(parsed.data.spec)
-    if (!validated.ok) return null
-    parts.push({ kind: 'ui', id: parsed.data.id, spec: validated.spec })
+    if (validated.ok) {
+      parts.push({ kind: 'ui', id: parsed.data.id, spec: validated.spec })
+    } else {
+      usable -= 1
+      parts.push({ kind: 'ui-fallback', id: parsed.data.id })
+    }
   }
-  return parts
+  return usable > 0 || raw.length === 0 ? parts : null
+}
+
+/** Whether an answer holds anything the reader has been shown. */
+export function hasResponseOutput(response: {
+  content?: string | null
+  contentParts?: ResponsePart[]
+}): boolean {
+  return (
+    Boolean(response.content?.trim()) ||
+    Boolean(
+      response.contentParts?.some(
+        (part) => part.kind !== 'text' || part.text.trim().length > 0,
+      ),
+    )
+  )
 }
 
 type FenceKind = 'ui' | 'visual'

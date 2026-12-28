@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@/components/chat/MessageList'
+import { hasResponseOutput } from '../generative-ui/parts'
 import {
   NEUTRAL_RESPONSE_RATING,
   type ResponseRatingState,
@@ -227,11 +228,174 @@ function applyPreservedClientKeys(
   })
 }
 
-export function reconcileConversationMessages(
+type CompareColumn = NonNullable<ChatMessage['compareGenerations']>[number]
+
+function isActiveStatus(status: string): boolean {
+  return ACTIVE_GENERATION_STATUSES.includes(
+    status as (typeof ACTIVE_GENERATION_STATUSES)[number],
+  )
+}
+
+/**
+ * The message this client is streaming stands in for its persisted copy: the
+ * server stores no output until a run settles.
+ */
+function keepLiveMessages(
   persisted: ChatMessage[],
   current: ChatMessage[],
 ): ChatMessage[] {
-  if (persisted.length === 0 && hasActiveGeneration(current)) return current
+  const live = current.filter((message) => message.liveStream)
+  if (live.length === 0) return persisted
+  const placed = new Set<ChatMessage>()
+  return persisted.flatMap((message) => {
+    const ids = correlatedGenerationIds(message)
+    const owner = live.find(
+      (candidate) =>
+        candidate.id === message.id ||
+        correlatedGenerationIds(candidate).some((id) => ids.includes(id)),
+    )
+    if (!owner) return [message]
+    if (placed.has(owner)) return []
+    placed.add(owner)
+    return [owner]
+  })
+}
+
+function preserveMessageOutput(
+  persisted: ChatMessage,
+  local: ChatMessage,
+): ChatMessage {
+  if (local.streaming || local.artifactStatus || persisted.artifact) {
+    return persisted
+  }
+  const failed = Boolean(local.errorMessage)
+  const hasLocalOutput = hasResponseOutput(local)
+  const localOutcome = {
+    errorCode: local.errorCode,
+    errorMessage: local.errorMessage,
+    onRetry: local.onRetry,
+  }
+  // The server has not stored its verdict yet: this client's is newer.
+  if (persisted.streaming) {
+    if (!failed && !hasLocalOutput && !local.cancelled) return persisted
+    return {
+      ...persisted,
+      ...localOutcome,
+      streaming: false,
+      cancelled: local.cancelled,
+      content: local.content,
+      contentParts: local.contentParts,
+    }
+  }
+  // A stored verdict without the output means persisting it failed.
+  if (hasLocalOutput && !hasResponseOutput(persisted)) {
+    return {
+      ...persisted,
+      content: local.content,
+      contentParts: local.contentParts,
+      errorCode: local.errorCode ?? persisted.errorCode,
+      errorMessage: local.errorMessage ?? persisted.errorMessage,
+      onRetry: local.onRetry,
+      unsaved: true,
+    }
+  }
+  // A lost connection reads as a stop on the server.
+  if (persisted.cancelled && failed) {
+    return { ...persisted, ...localOutcome, cancelled: false }
+  }
+  if (persisted.errorMessage && local.onRetry) {
+    return { ...persisted, onRetry: local.onRetry }
+  }
+  return persisted
+}
+
+function preserveColumnOutput(
+  persisted: CompareColumn,
+  local: CompareColumn,
+): CompareColumn {
+  if (isActiveStatus(local.status) || persisted.artifact) return persisted
+  if (isActiveStatus(persisted.status)) {
+    return {
+      ...persisted,
+      status: local.status,
+      content: local.content,
+      contentParts: local.contentParts,
+      error: local.error,
+    }
+  }
+  if (hasResponseOutput(local) && !hasResponseOutput(persisted)) {
+    return {
+      ...persisted,
+      status: local.status === 'completed' ? persisted.status : local.status,
+      content: local.content,
+      contentParts: local.contentParts,
+      error: local.error ?? persisted.error,
+      unsaved: true,
+    }
+  }
+  if (persisted.status === 'cancelled' && local.status === 'failed') {
+    return { ...persisted, status: local.status, error: local.error }
+  }
+  return persisted
+}
+
+/**
+ * A snapshot can trail the stream this client already read, or lack output the
+ * server failed to store. Neither may erase what the reader has seen.
+ */
+function keepLocalOutput(
+  persisted: ChatMessage[],
+  current: ChatMessage[],
+): ChatMessage[] {
+  const localByRunId = new Map<string, ChatMessage>()
+  const localColumns = new Map<string, CompareColumn>()
+  for (const message of current) {
+    if (message.role !== 'assistant') continue
+    if (message.generationRunId) {
+      localByRunId.set(message.generationRunId, message)
+    }
+    for (const column of message.compareGenerations ?? []) {
+      if (column.serverGenerationId) {
+        localColumns.set(column.serverGenerationId, column)
+      }
+    }
+  }
+  return persisted.map((message) => {
+    if (message.compareGenerations) {
+      let changed = false
+      const columns = message.compareGenerations.map((column) => {
+        const local = localColumns.get(column.serverGenerationId ?? column.id)
+        if (!local || local === column) return column
+        const kept = preserveColumnOutput(column, local)
+        changed ||= kept !== column
+        return kept
+      })
+      return changed
+        ? {
+            ...message,
+            compareGenerations: columns,
+            streaming: columns.some((column) => isActiveStatus(column.status)),
+          }
+        : message
+    }
+    const local = message.generationRunId
+      ? localByRunId.get(message.generationRunId)
+      : undefined
+    return local && local !== message
+      ? preserveMessageOutput(message, local)
+      : message
+  })
+}
+
+export function reconcileConversationMessages(
+  snapshot: ChatMessage[],
+  current: ChatMessage[],
+): ChatMessage[] {
+  if (snapshot.length === 0 && hasActiveGeneration(current)) return current
+  const persisted = keepLocalOutput(
+    keepLiveMessages(snapshot, current),
+    current,
+  )
   const persistedIds = new Set(persisted.map((message) => message.id))
   const optimistic = current.filter((message) => !persistedIds.has(message.id))
   const optimisticGenerationIds = new Set(
@@ -385,6 +549,7 @@ export function reconcileConversationMessages(
       }
       return (
         message.streaming ||
+        message.liveStream ||
         message.artifactStatus === 'preparing' ||
         Boolean(
           message.compareGenerations?.some((generation) =>

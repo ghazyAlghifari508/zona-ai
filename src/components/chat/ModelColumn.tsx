@@ -35,6 +35,7 @@ import { CopyButton } from './CopyButton'
 import { FileCard } from './FileCard'
 import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
+import { InterruptedResponseNotice } from './InterruptedResponseNotice'
 import { MarkdownContent } from './MarkdownContent'
 import { ReasoningSection } from './ReasoningSection'
 import { ResponseActivityIndicator } from './ResponseActivityIndicator'
@@ -62,6 +63,7 @@ type Generation = {
   artifact?: ArtifactDescriptor
   activity?: ResponseActivityState
   webSources?: CitationSource[]
+  unsaved?: boolean
 }
 
 type Props = {
@@ -154,27 +156,29 @@ export const ModelColumn = memo(function ModelColumn({
   const isWaiting = !suppressWaitingDots && isStreamingOrQueued
   const effectiveSearchPhase = sharedSearchPhase ?? columnSearchState?.phase
 
-  const isFailedOrEmptyCompleted =
-    generation.status === 'failed' ||
-    (generation.status === 'completed' &&
-      !hasVisibleContent &&
-      !generation.artifact)
-
-  const errorToHumanize =
-    generation.error ??
-    (isFailedOrEmptyCompleted
-      ? 'Model tidak menghasilkan jawaban akhir. Coba lagi.'
-      : null)
+  // A failed column with an answer keeps it; the error sits underneath.
+  const isInterrupted = generation.status === 'failed' && hasVisibleContent
+  const isErrorOnly =
+    !isInterrupted &&
+    (generation.status === 'failed' ||
+      (generation.status === 'completed' &&
+        !hasVisibleContent &&
+        !generation.artifact))
 
   const ratableGenerationId = generation.serverGenerationId
-  const displayError = humanizeGenerationError(errorToHumanize)
-  const contentAsError =
-    displayError.technicalDetail === null && generation.content?.trim()
-      ? humanizeGenerationError(generation.content)
-      : null
-  const userMessage = contentAsError?.userMessage ?? displayError.userMessage
-  const technicalDetail =
-    displayError.technicalDetail ?? contentAsError?.technicalDetail ?? null
+  const displayError = humanizeGenerationError(
+    generation.error ??
+      (isErrorOnly
+        ? 'Model tidak menghasilkan jawaban akhir. Coba lagi.'
+        : null),
+  )
+  const errorCode =
+    typeof generation.error === 'object' &&
+    generation.error !== null &&
+    'code' in generation.error &&
+    typeof generation.error.code === 'string'
+      ? generation.error.code
+      : 'ERR-001'
 
   return (
     <div
@@ -232,7 +236,7 @@ export const ModelColumn = memo(function ModelColumn({
               />
             )}
           </div>
-          {generation.status === 'completed' && generation.content && (
+          {!isStreamingOrQueued && generation.content && (
             <CopyButton
               content={getCopyText()}
               onCopied={onCopy}
@@ -273,20 +277,12 @@ export const ModelColumn = memo(function ModelColumn({
               scrollable={isReading}
             />
           )}
-          {isFailedOrEmptyCompleted ? (
+          {isErrorOnly ? (
             <div className="flex min-w-0 flex-col items-center justify-center gap-3 py-8 text-center">
               <InlineError
-                code={
-                  typeof generation.error === 'object' &&
-                  generation.error !== null &&
-                  'code' in generation.error &&
-                  typeof (generation.error as { code?: unknown }).code ===
-                    'string'
-                    ? (generation.error as { code: string }).code
-                    : 'ERR-001'
-                }
-                message={userMessage}
-                technicalDetail={technicalDetail}
+                code={errorCode}
+                message={displayError.userMessage}
+                technicalDetail={displayError.technicalDetail}
                 scrollable={isReading}
               />
               {onRetry && (
@@ -350,6 +346,14 @@ export const ModelColumn = memo(function ModelColumn({
                   onOpen={onOpenArtifact}
                 />
               ) : null}
+              {isInterrupted && (
+                <InterruptedResponseNotice
+                  code={errorCode}
+                  unsaved={generation.unsaved}
+                  onRetry={onRetry ? () => onRetry(generation.id) : undefined}
+                  retryTestId={`retry-${generation.id}`}
+                />
+              )}
             </>
           )}
         </div>
