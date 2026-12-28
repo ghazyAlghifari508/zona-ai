@@ -2074,9 +2074,8 @@ async function sendCompareWithinCapacity(
                       v.type === 'tool-call' &&
                       v.toolName === VISUALIZATION_TOOL_NAME
                     ) {
-                      enqueueActivityEvents(
-                        activityTracker.onToolActivityStart(),
-                      )
+                      // The call arrives once its input is complete.
+                      enqueueActivityEvents(activityTracker.onToolActivityEnd())
                       const visual = readVisualizationToolSpec(v.input)
                       hasUiEvents = true
                       if (!visual.ok) {
@@ -2114,9 +2113,7 @@ async function sendCompareWithinCapacity(
                       v.type === 'tool-call' &&
                       v.toolName === GENERATIVE_UI_TOOL_NAME
                     ) {
-                      enqueueActivityEvents(
-                        activityTracker.onToolActivityStart(),
-                      )
+                      enqueueActivityEvents(activityTracker.onToolActivityEnd())
                       const spec = readGenerativeUiToolSpec(v.input)
                       hasUiEvents = true
                       if (!spec.ok) {

@@ -165,7 +165,8 @@ export function createGenerativeUiSseStream(
           }
           const toolCall = toolCallSchema.safeParse(value)
           if (!toolCall.success) continue
-          for (const event of activityTracker.onToolActivityStart()) send(event)
+          // The call arrives once its input is complete.
+          for (const event of activityTracker.onToolActivityEnd()) send(event)
           if (toolCall.data.toolName === VISUALIZATION_TOOL_NAME) {
             const visual = readVisualizationToolSpec(toolCall.data.input)
             if (
