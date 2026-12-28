@@ -17,5 +17,9 @@ export default defineConfig({
     ],
     globals: false,
     maxWorkers: 6,
+    // Hang detectors, not performance assertions: DB and jsdom cases outlast
+    // the 5s and 10s defaults when the machine is busy with dev servers.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 })

@@ -9,11 +9,22 @@ import {
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { AdminShell } from '../../src/components/admin/AdminShell'
+import { AdminSidebar } from '../../src/components/admin/AdminSidebar'
 import { requireAdminSession } from '../../src/lib/auth/admin-guard'
 import { AppError } from '../../src/lib/utils/errors'
+import * as adminRouteModule from '../../src/routes/admin'
+import { AdminAuditLogView } from '../../src/routes/admin/audit-log'
+import { AdminCreditsView } from '../../src/routes/admin/credits'
+import { AdminFeedbackView } from '../../src/routes/admin/feedback'
+import { AdminDashboardOverview } from '../../src/routes/admin/index'
+import { AdminModelsView } from '../../src/routes/admin/models'
+import { AdminUsersView } from '../../src/routes/admin/users'
 import type { ListAuditLogsResponse } from '../../src/server/core/admin-audit'
+import { verifyAdminAccessCore } from '../../src/server/core/admin-auth'
 import type { AdminDashboardMetrics } from '../../src/server/core/admin-dashboard'
 import { listAuditLogsFn } from '../../src/server/functions/admin-audit'
+import { verifyAdminAccessFn } from '../../src/server/functions/admin-auth'
 import { getAdminDashboardMetricsFn } from '../../src/server/functions/admin-dashboard'
 
 vi.mock('../../src/lib/auth/admin-guard', () => ({
@@ -94,7 +105,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   }
 })
 
-describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
+describe('Admin Route and Shell Integration Suite', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
@@ -105,13 +116,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('verifyAdminAccessFn (admin-auth.ts)', () => {
     it('should export verifyAdminAccessFn as a function and verifyAdminAccessCore returns user for valid admin session', async () => {
-      const { verifyAdminAccessFn } = await import(
-        '../../src/server/functions/admin-auth'
-      )
-      const { verifyAdminAccessCore } = await import(
-        '../../src/server/core/admin-auth'
-      )
-
       expect(typeof verifyAdminAccessFn).toBe('function')
       expect(typeof verifyAdminAccessCore).toBe('function')
 
@@ -144,10 +148,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('should throw redirect to /auth/sign-in when user is unauthenticated', async () => {
-      const { verifyAdminAccessCore } = await import(
-        '../../src/server/core/admin-auth'
-      )
-
       vi.mocked(requireAdminSession).mockRejectedValueOnce(
         new AppError('Sesi autentikasi diperlukan.', 401, 'ERR-003'),
       )
@@ -161,10 +161,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('should throw 403 AppError when user is non-admin', async () => {
-      const { verifyAdminAccessCore } = await import(
-        '../../src/server/core/admin-auth'
-      )
-
       vi.mocked(requireAdminSession).mockRejectedValueOnce(
         new AppError(
           'Akses ditolak. Diperlukan hak akses administrator.',
@@ -181,10 +177,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('should throw redirect to /banned when user is banned', async () => {
-      const { verifyAdminAccessCore } = await import(
-        '../../src/server/core/admin-auth'
-      )
-
       vi.mocked(requireAdminSession).mockRejectedValueOnce(
         new AppError(
           'Akun Anda telah dinonaktifkan: Security violation.',
@@ -204,10 +196,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('AdminSidebar Component', () => {
     it('should render all 6 navigation links and back to workspace without admin branding', async () => {
-      const { AdminSidebar } = await import(
-        '../../src/components/admin/AdminSidebar'
-      )
-
       const { getByTestId, unmount } = render(React.createElement(AdminSidebar))
 
       expect(getByTestId('admin-sidebar')).toBeDefined()
@@ -231,9 +219,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('should trigger onClose callback when nav links are clicked in mobile context', async () => {
-      const { AdminSidebar } = await import(
-        '../../src/components/admin/AdminSidebar'
-      )
       const onClose = vi.fn()
 
       const { getByTestId, unmount } = render(
@@ -249,10 +234,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('AdminShell Component', () => {
     it('should render desktop sidebar and canvas with children', async () => {
-      const { AdminShell } = await import(
-        '../../src/components/admin/AdminShell'
-      )
-
       render(
         React.createElement(
           AdminShell,
@@ -271,10 +252,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('should toggle mobile navigation drawer when mobile menu button is clicked', async () => {
-      const { AdminShell } = await import(
-        '../../src/components/admin/AdminShell'
-      )
-
       render(
         React.createElement(
           AdminShell,
@@ -297,7 +274,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Parent Route (admin.tsx)', () => {
     it('should configure beforeLoad hook to guard access and render AdminShell with Outlet', async () => {
-      const adminRouteModule = await import('../../src/routes/admin')
       const routeConfig = adminRouteModule.Route as {
         options?: {
           beforeLoad?: () => Promise<unknown>
@@ -379,9 +355,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('renders metrics and a fixed five-record activity page with a link to the full audit log', async () => {
-      const { AdminDashboardOverview } = await import(
-        '../../src/routes/admin/index'
-      )
       render(
         React.createElement(AdminDashboardOverview, {
           data: mockData,
@@ -405,9 +378,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('paginates the feed without re-fetching metrics or chart data', async () => {
-      const { AdminDashboardOverview } = await import(
-        '../../src/routes/admin/index'
-      )
       render(
         React.createElement(AdminDashboardOverview, {
           data: mockData,
@@ -432,9 +402,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('keeps the chart period and metrics unchanged while the feed pages', async () => {
-      const { AdminDashboardOverview } = await import(
-        '../../src/routes/admin/index'
-      )
       render(
         React.createElement(AdminDashboardOverview, {
           data: mockData,
@@ -456,9 +423,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('keeps the loaded feed page label while a page request is pending', async () => {
-      const { AdminDashboardOverview } = await import(
-        '../../src/routes/admin/index'
-      )
       const gate = Promise.withResolvers<ListAuditLogsResponse>()
       render(
         React.createElement(AdminDashboardOverview, {
@@ -480,9 +444,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
     })
 
     it('disables impossible navigation on the last page', async () => {
-      const { AdminDashboardOverview } = await import(
-        '../../src/routes/admin/index'
-      )
       render(
         React.createElement(AdminDashboardOverview, {
           data: mockData,
@@ -503,8 +464,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Users Page (admin/users.tsx)', () => {
     it('should render search, filters, user table, and enforce self-ban disablement', async () => {
-      const { AdminUsersView } = await import('../../src/routes/admin/users')
-
       const mockUsers = [
         {
           id: 'admin-self',
@@ -579,8 +538,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Models Page (admin/models.tsx)', () => {
     it('should render model catalog rows and model availability controls', async () => {
-      const { AdminModelsView } = await import('../../src/routes/admin/models')
-
       const mockCatalog = [
         {
           id: 'anthropic/claude-3-5-sonnet',
@@ -668,10 +625,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Feedback Page (admin/feedback.tsx)', () => {
     it('should render feedback inbox table and detail modal trigger', async () => {
-      const { AdminFeedbackView } = await import(
-        '../../src/routes/admin/feedback'
-      )
-
       const mockFeedback = [
         {
           id: 'fb-1',
@@ -718,10 +671,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Credits Page (admin/credits.tsx)', () => {
     it('should render credit balances table and adjust credit dialog', async () => {
-      const { AdminCreditsView } = await import(
-        '../../src/routes/admin/credits'
-      )
-
       const mockUsers = [
         {
           id: 'user-cred-1',
@@ -758,10 +707,6 @@ describe('Admin Route and Shell Integration Suite', { timeout: 30000 }, () => {
 
   describe('Admin Audit Log Page (admin/audit-log.tsx)', () => {
     it('should render audit log table and filters', async () => {
-      const { AdminAuditLogView } = await import(
-        '../../src/routes/admin/audit-log'
-      )
-
       const mockLogs = [
         {
           id: 'log-100',

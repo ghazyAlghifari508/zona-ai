@@ -235,6 +235,7 @@ describe('sendMessage enableWebSearch', () => {
       .select()
       .from(webSources)
       .where(eq(webSources.conversationId, conversationId as string))
+      .orderBy(webSources.position)
     expect(recent.length).toBe(2)
     expect(recent[0].position).toBe(0)
     expect(recent[0].score).toBe(0.95)
