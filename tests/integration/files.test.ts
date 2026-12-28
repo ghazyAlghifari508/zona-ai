@@ -718,7 +718,7 @@ describe('files API', () => {
     })
     const response = (await sendCompareMessageCore({
       data: {
-        modelIds: ['cx/gpt-6.2-sol', 'nvidia/minimaxai/minimax-m3.1-flash'],
+        modelIds: ['cx/gpt-6.2-sol', 'gh/gpt-4.1'],
         content: 'describe image',
         skillId: 'none',
         conversationId: conv.id,
