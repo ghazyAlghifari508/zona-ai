@@ -76,8 +76,23 @@ import {
   recordModelSuccess,
 } from '../../lib/models/provider-health'
 import { retrieveContext } from '../../lib/rag/retrieve'
+import { shouldExecuteWebSearch } from '../../lib/search/adaptive'
+import {
+  WEB_SEARCH_ERROR_MESSAGES,
+  type WebSearchScope,
+  type WebSearchStatusEvent,
+} from '../../lib/search/lifecycle'
+import {
+  type NormalizedWebSource,
+  normalizeWebSources,
+  SEARCH_MAX_QUERY_LENGTH,
+} from '../../lib/search/sources'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
-import { searchProvider } from '../../lib/tavily/client'
+import {
+  isSearchAbortError,
+  isSearchTimeoutError,
+  searchProvider,
+} from '../../lib/tavily/client'
 import {
   RATE_LIMIT_CHAT_PER_MINUTE,
   RATE_LIMIT_COMPARE_PER_MINUTE,
@@ -160,6 +175,120 @@ if (typeof window !== 'undefined') {
 
 export const controllers = new Map<string, AbortController>()
 const cancelledGenerations = new Set<string>()
+
+function buildWebContextPrompt(sources: NormalizedWebSource[]): string {
+  if (sources.length === 0) return ''
+  const lines = sources.map((source) => {
+    const label = source.title ?? source.domain
+    const excerpt = source.snippet ?? ''
+    return excerpt
+      ? `[${source.position + 1}] ${label} - ${source.url}\n${excerpt}`
+      : `[${source.position + 1}] ${label} - ${source.url}`
+  })
+  return `\n\nWeb context (cite as [1], [2]):\n${lines.join('\n\n')}`
+}
+
+async function executeNormalizedWebSearch({
+  query,
+  scope,
+  generationRunIds,
+  conversationId,
+  signal,
+  emit,
+}: {
+  query: string
+  scope: WebSearchScope
+  generationRunIds: string[]
+  conversationId: string
+  signal: AbortSignal
+  emit: (event: WebSearchStatusEvent) => void
+}): Promise<{
+  sources: NormalizedWebSource[]
+  failed: boolean
+  cancelled: boolean
+}> {
+  const safeQuery = query.trim().slice(0, SEARCH_MAX_QUERY_LENGTH)
+  if (!safeQuery) return { sources: [], failed: false, cancelled: false }
+
+  if (signal.aborted) {
+    emit({ type: 'search-status', phase: 'cancelled', scope })
+    return { sources: [], failed: false, cancelled: true }
+  }
+
+  emit({ type: 'search-status', phase: 'started', scope, query: safeQuery })
+
+  let rawResults: Array<{
+    url: string
+    title: string
+    content: string
+    score: number
+    favicon?: string
+    publishedDate?: string
+  }>
+  try {
+    rawResults = await searchProvider.search(safeQuery, {
+      searchDepth: 'basic',
+      maxResults: TAVILY_MAX_RESULTS,
+      signal,
+    })
+  } catch (error) {
+    if (isSearchAbortError(error, signal)) {
+      emit({ type: 'search-status', phase: 'cancelled', scope })
+      return { sources: [], failed: false, cancelled: true }
+    }
+    logServerFailure('search.request_failed')
+    const reason = isSearchTimeoutError(error) ? 'timeout' : 'unavailable'
+    emit({
+      type: 'search-status',
+      phase: 'failed',
+      scope,
+      reason,
+      message: WEB_SEARCH_ERROR_MESSAGES[reason],
+    })
+    return { sources: [], failed: true, cancelled: false }
+  }
+
+  if (signal.aborted) {
+    emit({ type: 'search-status', phase: 'cancelled', scope })
+    return { sources: [], failed: false, cancelled: true }
+  }
+
+  const normalized = normalizeWebSources(rawResults, {
+    maxResults: TAVILY_MAX_RESULTS,
+  })
+  if (normalized.length === 0) {
+    emit({ type: 'search-status', phase: 'empty', scope, query: safeQuery })
+    return { sources: [], failed: false, cancelled: false }
+  }
+
+  try {
+    for (const runId of generationRunIds) {
+      for (const source of normalized) {
+        await db.insert(webSources).values({
+          generationRunId: runId,
+          conversationId,
+          url: source.url,
+          title: source.title ?? '',
+          snippet: source.snippet ?? '',
+          score: source.score ?? 0,
+          position: source.position,
+        })
+      }
+    }
+  } catch {
+    logServerFailure('search.persist_failed')
+  }
+
+  emit({
+    type: 'search-status',
+    phase: 'completed',
+    scope,
+    query: safeQuery,
+    resultCount: normalized.length,
+    sources: normalized,
+  })
+  return { sources: normalized, failed: false, cancelled: false }
+}
 
 async function failChatGeneration({
   genId,
@@ -602,57 +731,14 @@ async function sendMessageWithinCapacity(
     ragSuffix = `\n\nContext from documents:\n${truncated}`
   }
 
-  let webResults: Array<{
-    url: string
-    title: string
-    content: string
-    score: number
-  }> = []
-  let webSearchFailed = false
-  if (input.enableWebSearch) {
-    try {
-      webResults = await searchProvider.search(input.content, {
-        searchDepth: 'basic',
-        maxResults: TAVILY_MAX_RESULTS,
-      })
-    } catch {
-      logServerFailure('search.request_failed')
-      webResults = []
-      webSearchFailed = true
-    }
-    if (webResults.length) {
-      for (let i = 0; i < webResults.length; i++) {
-        const r = webResults[i]
-        await db.insert(webSources).values({
-          generationRunId: genId,
-          conversationId: convId,
-          url: r.url,
-          title: r.title,
-          snippet: r.content.slice(0, 500),
-          score: r.score,
-          position: i,
-        })
-      }
-    }
-  }
-  const hasWeb = webResults.length > 0
-  const webContext = hasWeb
-    ? `\n\nWeb context (cite as [1], [2]):\n${webResults.map((r, i) => `[${i + 1}] ${r.title} - ${r.url}\n${r.content.slice(0, 500)}`).join('\n\n')}`
-    : ''
+  const willSearch = shouldExecuteWebSearch(
+    input.content,
+    Boolean(input.enableWebSearch),
+  )
   const generativeUiStrategy = await resolveGenerativeUiStrategy({
     modelId: input.modelId,
     skillId: input.skillId,
   })
-  const systemPrompt =
-    buildSystemPrompt({
-      skillId: input.skillId,
-      hasWebSources: hasWeb,
-      generativeUi: generativeUiStrategy,
-    }) +
-    ragSuffix +
-    webContext +
-    (catalogContext ? `\n\n${catalogContext}` : '')
-
   const abortController = new AbortController()
   controllers.set(genId, abortController)
   const generationSignal = AbortSignal.any([signal, abortController.signal])
@@ -685,8 +771,17 @@ async function sendMessageWithinCapacity(
     }
   }
 
-  try {
-    signal.throwIfAborted()
+  const startSingleModelStream = (sources: NormalizedWebSource[]) => {
+    const hasWeb = sources.length > 0
+    const systemPrompt =
+      buildSystemPrompt({
+        skillId: input.skillId,
+        hasWebSources: hasWeb,
+        generativeUi: generativeUiStrategy,
+      }) +
+      ragSuffix +
+      buildWebContextPrompt(sources) +
+      (catalogContext ? `\n\n${catalogContext}` : '')
     const useNativeTools = generativeUiStrategy === 'native-tools'
     const result = streamText({
       model: nineRouter(routerModelId),
@@ -860,6 +955,258 @@ async function sendMessageWithinCapacity(
         void error
       },
     })
+    return { result, useNativeTools }
+  }
+
+  if (willSearch) {
+    const encoder = new TextEncoder()
+    const streamHeaders = streamingResponseHeaders(
+      {
+        'Content-Type': 'text/event-stream',
+        'X-Generation-Id': genId,
+        'X-Conversation-Id': convId,
+        'X-Router-Model-Id': routerModelId,
+        ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+      },
+      true,
+    )
+    let sseClosed = false
+    let stopSseKeepalive: (() => void) | null = null
+    let activeReader: ReadableStreamDefaultReader<unknown> | null = null
+    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    const { promise: idleDeadline, resolve: onIdleDeadline } =
+      Promise.withResolvers<'idle'>()
+    const armIdle = () => {
+      if (!(env.GENERATION_TIMEOUT_MS > 0)) return
+      clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => {
+        idleTimer = undefined
+        onIdleDeadline('idle')
+      }, env.GENERATION_TIMEOUT_MS)
+      idleTimer.unref?.()
+    }
+    const disarmIdle = () => {
+      clearTimeout(idleTimer)
+      idleTimer = undefined
+    }
+
+    const sseStream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const write = (chunk: Uint8Array) => {
+          if (sseClosed) return
+          try {
+            controller.enqueue(chunk)
+          } catch {
+            sseClosed = true
+          }
+        }
+        const send = (payload: unknown) => {
+          write(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+        }
+        stopSseKeepalive = startSseKeepalive({ write })
+        try {
+          const searchOutcome = await executeNormalizedWebSearch({
+            query: input.content,
+            scope: 'single',
+            generationRunIds: [genId],
+            conversationId: convId,
+            signal: generationSignal,
+            emit: send,
+          })
+          if (searchOutcome.cancelled || generationSignal.aborted) {
+            await failChatGeneration({
+              genId,
+              userId,
+              modelId: input.modelId,
+              amount: cost,
+              signal: generationSignal,
+              partialText,
+              assistantMessageId: assistantMsg.id,
+            })
+            return
+          }
+
+          const { result, useNativeTools } = startSingleModelStream(
+            searchOutcome.sources,
+          )
+          logServerEvent('inference.stream_started', {
+            generationId: genId,
+            modelId: input.modelId,
+          })
+
+          if (useNativeTools) {
+            const upstream = createGenerativeUiSseStream(result.fullStream, {
+              heartbeatMs: 0,
+            })
+            const reader = upstream.getReader()
+            activeReader = reader
+            let idleTimedOut = false
+            armIdle()
+            try {
+              while (!sseClosed) {
+                const next = await Promise.race([reader.read(), idleDeadline])
+                if (next === 'idle') {
+                  idleTimedOut = true
+                  disarmIdle()
+                  await idleDeadlineOptions.onIdleTimeout()
+                  send(GENERATION_TIMEOUT_EVENT)
+                  break
+                }
+                const { done, value } = next
+                if (done) break
+                armIdle()
+                write(value)
+              }
+            } finally {
+              disarmIdle()
+              activeReader = null
+              if (idleTimedOut) {
+                void reader.cancel().catch(() => {})
+              } else {
+                try {
+                  reader.releaseLock()
+                } catch {}
+              }
+            }
+            return
+          }
+
+          const anyResult = result as {
+            fullStream?: ReadableStream<unknown>
+            textStream?: ReadableStream<string>
+            stream?: ReadableStream<unknown>
+          }
+          const sourceStream = anyResult.fullStream
+            ? anyResult.fullStream
+            : anyResult.textStream
+              ? anyResult.textStream
+              : anyResult.stream
+          if (sourceStream) {
+            const reader = sourceStream.getReader()
+            activeReader = reader
+            let sawTerminal = false
+            let idleTimedOut = false
+            armIdle()
+            try {
+              while (!sseClosed) {
+                const next = await Promise.race([reader.read(), idleDeadline])
+                if (next === 'idle') {
+                  idleTimedOut = true
+                  disarmIdle()
+                  await idleDeadlineOptions.onIdleTimeout()
+                  send(GENERATION_TIMEOUT_EVENT)
+                  sawTerminal = true
+                  break
+                }
+                const { done, value } = next
+                if (done) break
+                armIdle()
+                if (typeof value === 'string') {
+                  if (value) send({ type: 'text-delta', delta: value })
+                } else if (value && typeof value === 'object') {
+                  const v = value as Record<string, unknown>
+                  if (v.type === 'text-delta') {
+                    const delta =
+                      typeof v.text === 'string'
+                        ? v.text
+                        : typeof v.textDelta === 'string'
+                          ? v.textDelta
+                          : ''
+                    if (delta) send({ type: 'text-delta', delta })
+                  } else if (v.type === 'error' || v.type === 'abort') {
+                    sawTerminal = true
+                    send({
+                      type: 'generation-error',
+                      error: 'Model gagal merespons.',
+                      code: 'ERR-001',
+                    })
+                  } else if (v.type === 'finish') {
+                    sawTerminal = true
+                    if (v.finishReason === 'error') {
+                      send({
+                        type: 'generation-error',
+                        error: 'Model gagal merespons.',
+                        code: 'ERR-001',
+                      })
+                    } else {
+                      send({
+                        type: 'generation-finish',
+                        finishReason:
+                          typeof v.finishReason === 'string'
+                            ? v.finishReason
+                            : 'stop',
+                      })
+                    }
+                  }
+                }
+              }
+              if (!idleTimedOut && !sawTerminal && !sseClosed) {
+                send({ type: 'generation-finish', finishReason: 'stop' })
+              }
+            } finally {
+              disarmIdle()
+              activeReader = null
+              if (idleTimedOut) {
+                void reader.cancel().catch(() => {})
+              } else {
+                try {
+                  reader.releaseLock()
+                } catch {}
+              }
+            }
+          }
+        } catch {
+          logServerFailure('inference.single_failed', {
+            stage: 'response_contract',
+            modelId: input.modelId,
+            generationId: genId,
+            category: 'runtime_exception',
+          })
+          await failChatGeneration({
+            genId,
+            userId,
+            modelId: input.modelId,
+            amount: cost,
+            signal: generationSignal,
+            partialText,
+            assistantMessageId: assistantMsg.id,
+          })
+          if (!sseClosed) {
+            send({
+              type: 'generation-error',
+              error: 'Model gagal merespons.',
+              code: 'ERR-001',
+            })
+          }
+        } finally {
+          disarmIdle()
+          stopSseKeepalive?.()
+          stopSseKeepalive = null
+          if (!sseClosed) {
+            sseClosed = true
+            try {
+              controller.close()
+            } catch {}
+          }
+        }
+      },
+      cancel() {
+        sseClosed = true
+        disarmIdle()
+        stopSseKeepalive?.()
+        stopSseKeepalive = null
+        abortController.abort()
+        if (activeReader) {
+          void activeReader.cancel().catch(() => {})
+        }
+      },
+    })
+    return new Response(sseStream, { headers: streamHeaders })
+  }
+
+  try {
+    signal.throwIfAborted()
+    const { result, useNativeTools } = startSingleModelStream([])
 
     if (useNativeTools) {
       logServerEvent('inference.stream_started', {
@@ -886,9 +1233,6 @@ async function sendMessageWithinCapacity(
               'X-Conversation-Id': convId,
               'X-Router-Model-Id': routerModelId,
               ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-              ...(webSearchFailed
-                ? { 'X-Web-Search-Status': 'unavailable' }
-                : {}),
             },
             true,
           ),
@@ -908,7 +1252,6 @@ async function sendMessageWithinCapacity(
       'X-Conversation-Id': convId,
       'X-Router-Model-Id': routerModelId,
       ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-      ...(webSearchFailed ? { 'X-Web-Search-Status': 'unavailable' } : {}),
     }
     let response: Response | undefined
     if (typeof anyResult.toUIMessageStreamResponse === 'function') {
@@ -925,8 +1268,6 @@ async function sendMessageWithinCapacity(
         }),
         headers: streamHeaders,
       })
-    } else if (webSearchFailed && response.headers) {
-      response.headers.set('X-Web-Search-Status', 'unavailable')
     }
 
     logServerEvent('inference.stream_started', {
@@ -1276,59 +1617,25 @@ async function sendCompareWithinCapacity(
     ragSuffix = `\n\nContext from documents:\n${truncated}`
   }
 
-  let webResultsCompare: Array<{
-    url: string
-    title: string
-    content: string
-    score: number
-  }> = []
-  let webSearchFailedCompare = false
-  if (data.enableWebSearch) {
-    try {
-      webResultsCompare = await searchProvider.search(data.content, {
-        maxResults: TAVILY_MAX_RESULTS,
-      })
-    } catch {
-      logServerFailure('search.request_failed')
-      webResultsCompare = []
-      webSearchFailedCompare = true
-    }
-    if (webResultsCompare.length) {
-      for (const genId of genIds) {
-        for (let i = 0; i < webResultsCompare.length; i++) {
-          const r = webResultsCompare[i]
-          await db.insert(webSources).values({
-            generationRunId: genId,
-            conversationId: convId,
-            url: r.url,
-            title: r.title,
-            snippet: r.content.slice(0, 500),
-            score: r.score,
-            position: i,
-          })
-        }
-      }
-    }
-  }
-  const hasWebCompare = webResultsCompare.length > 0
-  const webContextCompare = hasWebCompare
-    ? `\n\nWeb context (cite as [1], [2]):\n${webResultsCompare.map((r, i) => `[${i + 1}] ${r.title} - ${r.url}\n${r.content.slice(0, 500)}`).join('\n\n')}`
-    : ''
+  const willSearchCompare = shouldExecuteWebSearch(
+    data.content,
+    Boolean(data.enableWebSearch),
+  )
   const generativeUiStrategies = await Promise.all(
     data.modelIds.map((modelId) =>
       resolveGenerativeUiStrategy({ modelId, skillId: data.skillId }),
     ),
   )
-  const promptSuffix =
-    ragSuffix +
-    webContextCompare +
-    (catalogContext ? `\n\n${catalogContext}` : '')
-  const systemPromptFor = (index: number) =>
+  const basePromptSuffix =
+    ragSuffix + (catalogContext ? `\n\n${catalogContext}` : '')
+  const makeSystemPromptFor = (index: number, sources: NormalizedWebSource[]) =>
     buildSystemPrompt({
       skillId: data.skillId,
-      hasWebSources: hasWebCompare,
+      hasWebSources: sources.length > 0,
       generativeUi: generativeUiStrategies[index] ?? 'plain-markdown',
-    }) + promptSuffix
+    }) +
+    basePromptSuffix +
+    buildWebContextPrompt(sources)
 
   const aiMessages: ModelMessage[] = history
     .filter((m) => !(m.role === 'assistant' && m.content === ''))
@@ -1363,408 +1670,375 @@ async function sendCompareWithinCapacity(
     }
   }
 
-  const streams: ReadableStream<StreamEvent>[] = []
   const startTimes = new Map<string, number>()
   const firstTokenAts = new Map<string, number>()
+  const columnAbortControllers = data.modelIds.map((_, idx) => {
+    const ac = new AbortController()
+    controllers.set(genIds[idx], ac)
+    return ac
+  })
 
-  for (let i = 0; i < data.modelIds.length; i++) {
-    const genId = genIds[i]
-    const modelId = data.modelIds[i]
-    const routerId = routerModelIds[i]
-    const assistantMsg = assistantMessages[i]
-    const strategy = generativeUiStrategies[i] ?? 'plain-markdown'
-    const useNativeTools = strategy === 'native-tools'
-    const systemPrompt = systemPromptFor(i)
-    const abortController = new AbortController()
-    const generationSignal = AbortSignal.any([signal, abortController.signal])
-    controllers.set(genId, abortController)
-    startTimes.set(genId, Date.now())
+  const buildCompareStreams = (
+    sharedSources: NormalizedWebSource[],
+  ): ReadableStream<StreamEvent>[] => {
+    const built: ReadableStream<StreamEvent>[] = []
+    for (let i = 0; i < data.modelIds.length; i++) {
+      const genId = genIds[i]
+      const modelId = data.modelIds[i]
+      const routerId = routerModelIds[i]
+      const assistantMsg = assistantMessages[i]
+      const strategy = generativeUiStrategies[i] ?? 'plain-markdown'
+      const useNativeTools = strategy === 'native-tools'
+      const systemPrompt = makeSystemPromptFor(i, sharedSources)
+      const abortController = columnAbortControllers[i]
+      const generationSignal = AbortSignal.any([signal, abortController.signal])
+      startTimes.set(genId, Date.now())
 
-    const stream = new ReadableStream<StreamEvent>({
-      async start(controller) {
-        logServerEvent('inference.stream_started', {
-          generationId: genId,
-          modelId,
-        })
-        controller.enqueue({
-          generationId: genId,
-          modelId,
-          type: 'generation-start',
-          timestamp: Date.now(),
-        } as StreamEvent)
-
-        let accumulatedContent = ''
-        let accumulatedReasoning = ''
-        let finishReason = 'stop'
-        let hasUiEvents = false
-        let uiSpecCount = 0
-        const uiSpecIds = new Set<string>()
-        let visualSpecCount = 0
-        const visualSpecIds = new Set<string>()
-        const streamState: { errorMessage?: string } = {}
-        const eventTypes = new Set<string>(['generation-start'])
-        let timedOut = false
-        let terminalSent = false
-        const sendTerminal = (event: CompareTerminalEvent) => {
-          if (terminalSent) return
-          terminalSent = true
-          try {
-            controller.enqueue({
-              generationId: genId,
-              modelId,
-              ...event,
-            } as StreamEvent)
-          } catch {}
-        }
-        // A provider that stalls must never hold this column open forever.
-        // The deadline promise settles the read/wait races even when the
-        // provider ignores the abort signal.
-        const DEADLINE = Symbol('compare-generation-deadline')
-        const { promise: deadline, resolve: onDeadline } =
-          Promise.withResolvers<typeof DEADLINE>()
-        const watchdog = setTimeout(() => {
-          timedOut = true
-          onDeadline(DEADLINE)
-          abortController.abort(
-            new DOMException('Compare generation timed out', 'TimeoutError'),
-          )
-        }, env.GENERATION_TIMEOUT_MS)
-        watchdog.unref?.()
-        const readBeforeDeadline = async <T>(
-          reader: ReadableStreamDefaultReader<T>,
-        ) => {
-          const next = await Promise.race([reader.read(), deadline])
-          if (next === DEADLINE) {
-            // Best-effort cleanup; never await a provider that ignores cancel.
-            void reader.cancel().catch(() => {})
-            throw new DOMException(
-              'Compare generation timed out',
-              'TimeoutError',
-            )
-          }
-          return next
-        }
-
-        try {
-          generationSignal.throwIfAborted()
-          const result = streamText({
-            model: nineRouter(routerId),
-            system: systemPrompt,
-            messages: aiMessages,
-            tools: useNativeTools ? generativeUiTools : undefined,
-            stopWhen: useNativeTools ? isStepCount(4) : undefined,
-            maxRetries: useNativeTools ? 0 : undefined,
-            abortSignal: generationSignal,
-            onAbort: () =>
-              failChatGeneration({
-                genId,
-                userId,
-                modelId,
-                amount: costs[i],
-                signal: generationSignal,
-                partialText: accumulatedContent,
-                assistantMessageId: assistantMsg.id,
-              }),
-            onChunk: () => {
-              if (!firstTokenAts.has(genId)) {
-                firstTokenAts.set(genId, Date.now())
-                logServerEvent('inference.first_byte', {
-                  generationId: genId,
-                  modelId,
-                })
-              }
-            },
-            onFinish: async ({
-              content,
-              text,
-              usage,
-              reasoningText,
-              finishReason: fr,
-            }) => {
-              if (fr) finishReason = fr
-              const latencyMs =
-                Date.now() - (startTimes.get(genId) ?? Date.now())
-              const ttft = firstTokenAts.has(genId)
-                ? (firstTokenAts.get(genId) ?? 0) - (startTimes.get(genId) ?? 0)
-                : null
-              const assembled = buildResponsePartsFromAiContent(
-                content,
-                text || accumulatedContent,
-              )
-              const finalText = assembled.text || accumulatedContent
-              const finalReasoning =
-                reasoningText || accumulatedReasoning || null
-              const settlement = settleGeneration({
-                finalText,
-                finishReason: fr,
-                hasRenderableParts: assembled.hasRenderableParts || hasUiEvents,
-              })
-              const hasFinalAnswer = settlement === 'completed'
-
-              console.info(
-                `[STREAM_METRICS_SERVER] modelId=${modelId} genId=${genId} hasFinalAnswer=${hasFinalAnswer} contentLength=${finalText.length} reasoningLength=${finalReasoning?.length ?? 0} finishReason=${finishReason}`,
-              )
-
-              if (hasFinalAnswer) {
-                recordModelSuccess(routerId)
-              } else {
-                recordModelFailure(routerId)
-              }
-              try {
-                const u = usage as UsageLike
-                if (hasFinalAnswer) {
-                  const completedRows = await db
-                    .update(generationRuns)
-                    .set({
-                      content: finalText,
-                      contentParts:
-                        assembled.parts.length > 0 ? assembled.parts : null,
-                      reasoningContent: finalReasoning,
-                      promptTokens: u?.inputTokens ?? u?.promptTokens ?? null,
-                      completionTokens:
-                        u?.outputTokens ?? u?.completionTokens ?? null,
-                      totalTokens: u?.totalTokens ?? null,
-                      latencyMs,
-                      timeToFirstTokenMs: ttft,
-                      status: 'completed',
-                      completedAt: new Date(),
-                    })
-                    .where(
-                      and(
-                        eq(generationRuns.id, genId),
-                        eq(generationRuns.status, 'streaming'),
-                      ),
-                    )
-                    .returning({ id: generationRuns.id })
-                  if (completedRows.length === 0) return
-                  await db
-                    .update(messages)
-                    .set({ content: finalText })
-                    .where(eq(messages.id, assistantMsg.id))
-                  if (usage) {
-                    await db.insert(usageRecords).values({
-                      userId,
-                      generationRunId: genId,
-                      modelId,
-                      promptTokens: u.inputTokens ?? u.promptTokens ?? 0,
-                      completionTokens:
-                        u.outputTokens ?? u.completionTokens ?? 0,
-                      totalTokens: u.totalTokens ?? 0,
-                    })
-                  }
-                } else {
-                  // Guard: no final answer text, or the provider ended the stream with an error
-                  const failedRows = await db
-                    .update(generationRuns)
-                    .set({
-                      content: '',
-                      reasoningContent: finalReasoning,
-                      status: 'failed',
-                      error: {
-                        message:
-                          'Model tidak menghasilkan jawaban akhir. Coba lagi.',
-                        code: 'ERR-001',
-                      },
-                      latencyMs,
-                      timeToFirstTokenMs: ttft,
-                      completedAt: new Date(),
-                    })
-                    .where(
-                      and(
-                        eq(generationRuns.id, genId),
-                        eq(generationRuns.status, 'streaming'),
-                      ),
-                    )
-                    .returning({ id: generationRuns.id })
-                  if (failedRows.length > 0) {
-                    await refundCredits({
-                      userId,
-                      generationRunId: genId,
-                      modelId,
-                      amount: costs[i],
-                    })
-                  }
-                }
-              } catch {
-                logServerFailure('inference.settlement_failed')
-              } finally {
-                controllers.delete(genId)
-              }
-            },
-            onError: () => {
-              recordModelFailure(routerId)
-              logServerFailure('inference.compare_failed')
-              streamState.errorMessage = getZonaError('ERR-001').message
-            },
+      const stream = new ReadableStream<StreamEvent>({
+        async start(controller) {
+          logServerEvent('inference.stream_started', {
+            generationId: genId,
+            modelId,
           })
+          controller.enqueue({
+            generationId: genId,
+            modelId,
+            type: 'generation-start',
+            timestamp: Date.now(),
+          } as StreamEvent)
 
-          // Consume stream to trigger onChunk/onFinish; produce reasoning-delta and text-delta events
-          const anyResult = result as {
-            toUIMessageStreamResponse?: (opts?: unknown) => Response
-            toTextStreamResponse?: () => Response
-            stream?: ReadableStream
-            textStream?: ReadableStream<string>
-            fullStream?: ReadableStream<unknown>
+          let accumulatedContent = ''
+          let accumulatedReasoning = ''
+          let finishReason = 'stop'
+          let hasUiEvents = false
+          let uiSpecCount = 0
+          const uiSpecIds = new Set<string>()
+          let visualSpecCount = 0
+          const visualSpecIds = new Set<string>()
+          const streamState: { errorMessage?: string } = {}
+          const eventTypes = new Set<string>(['generation-start'])
+          let timedOut = false
+          let terminalSent = false
+          const sendTerminal = (event: CompareTerminalEvent) => {
+            if (terminalSent) return
+            terminalSent = true
+            try {
+              controller.enqueue({
+                generationId: genId,
+                modelId,
+                ...event,
+              } as StreamEvent)
+            } catch {}
+          }
+          // A provider that stalls must never hold this column open forever.
+          // The deadline promise settles the read/wait races even when the
+          // provider ignores the abort signal.
+          const DEADLINE = Symbol('compare-generation-deadline')
+          const { promise: deadline, resolve: onDeadline } =
+            Promise.withResolvers<typeof DEADLINE>()
+          const watchdog = setTimeout(() => {
+            timedOut = true
+            onDeadline(DEADLINE)
+            abortController.abort(
+              new DOMException('Compare generation timed out', 'TimeoutError'),
+            )
+          }, env.GENERATION_TIMEOUT_MS)
+          watchdog.unref?.()
+          const readBeforeDeadline = async <T>(
+            reader: ReadableStreamDefaultReader<T>,
+          ) => {
+            const next = await Promise.race([reader.read(), deadline])
+            if (next === DEADLINE) {
+              // Best-effort cleanup; never await a provider that ignores cancel.
+              void reader.cancel().catch(() => {})
+              throw new DOMException(
+                'Compare generation timed out',
+                'TimeoutError',
+              )
+            }
+            return next
           }
 
-          if (anyResult.fullStream) {
-            const effReader = anyResult.fullStream.getReader()
-            try {
-              while (true) {
-                const { done, value } = await readBeforeDeadline(effReader)
-                if (done) break
-                if (value && typeof value === 'object') {
-                  const v = value as Record<string, unknown>
-                  if (v.type === 'reasoning' || v.type === 'reasoning-delta') {
-                    const rText =
-                      (v.textDelta as string) ?? (v.text as string) ?? ''
-                    if (rText) {
-                      accumulatedReasoning += rText
-                      eventTypes.add('reasoning-delta')
-                      controller.enqueue({
-                        generationId: genId,
+          try {
+            generationSignal.throwIfAborted()
+            const result = streamText({
+              model: nineRouter(routerId),
+              system: systemPrompt,
+              messages: aiMessages,
+              tools: useNativeTools ? generativeUiTools : undefined,
+              stopWhen: useNativeTools ? isStepCount(4) : undefined,
+              maxRetries: useNativeTools ? 0 : undefined,
+              abortSignal: generationSignal,
+              onAbort: () =>
+                failChatGeneration({
+                  genId,
+                  userId,
+                  modelId,
+                  amount: costs[i],
+                  signal: generationSignal,
+                  partialText: accumulatedContent,
+                  assistantMessageId: assistantMsg.id,
+                }),
+              onChunk: () => {
+                if (!firstTokenAts.has(genId)) {
+                  firstTokenAts.set(genId, Date.now())
+                  logServerEvent('inference.first_byte', {
+                    generationId: genId,
+                    modelId,
+                  })
+                }
+              },
+              onFinish: async ({
+                content,
+                text,
+                usage,
+                reasoningText,
+                finishReason: fr,
+              }) => {
+                if (fr) finishReason = fr
+                const latencyMs =
+                  Date.now() - (startTimes.get(genId) ?? Date.now())
+                const ttft = firstTokenAts.has(genId)
+                  ? (firstTokenAts.get(genId) ?? 0) -
+                    (startTimes.get(genId) ?? 0)
+                  : null
+                const assembled = buildResponsePartsFromAiContent(
+                  content,
+                  text || accumulatedContent,
+                )
+                const finalText = assembled.text || accumulatedContent
+                const finalReasoning =
+                  reasoningText || accumulatedReasoning || null
+                const settlement = settleGeneration({
+                  finalText,
+                  finishReason: fr,
+                  hasRenderableParts:
+                    assembled.hasRenderableParts || hasUiEvents,
+                })
+                const hasFinalAnswer = settlement === 'completed'
+
+                console.info(
+                  `[STREAM_METRICS_SERVER] modelId=${modelId} genId=${genId} hasFinalAnswer=${hasFinalAnswer} contentLength=${finalText.length} reasoningLength=${finalReasoning?.length ?? 0} finishReason=${finishReason}`,
+                )
+
+                if (hasFinalAnswer) {
+                  recordModelSuccess(routerId)
+                } else {
+                  recordModelFailure(routerId)
+                }
+                try {
+                  const u = usage as UsageLike
+                  if (hasFinalAnswer) {
+                    const completedRows = await db
+                      .update(generationRuns)
+                      .set({
+                        content: finalText,
+                        contentParts:
+                          assembled.parts.length > 0 ? assembled.parts : null,
+                        reasoningContent: finalReasoning,
+                        promptTokens: u?.inputTokens ?? u?.promptTokens ?? null,
+                        completionTokens:
+                          u?.outputTokens ?? u?.completionTokens ?? null,
+                        totalTokens: u?.totalTokens ?? null,
+                        latencyMs,
+                        timeToFirstTokenMs: ttft,
+                        status: 'completed',
+                        completedAt: new Date(),
+                      })
+                      .where(
+                        and(
+                          eq(generationRuns.id, genId),
+                          eq(generationRuns.status, 'streaming'),
+                        ),
+                      )
+                      .returning({ id: generationRuns.id })
+                    if (completedRows.length === 0) return
+                    await db
+                      .update(messages)
+                      .set({ content: finalText })
+                      .where(eq(messages.id, assistantMsg.id))
+                    if (usage) {
+                      await db.insert(usageRecords).values({
+                        userId,
+                        generationRunId: genId,
                         modelId,
-                        type: 'reasoning-delta',
-                        text: rText,
-                      } as StreamEvent)
-                    }
-                  } else if (v.type === 'text-delta') {
-                    const tText =
-                      (v.textDelta as string) ?? (v.text as string) ?? ''
-                    if (tText) {
-                      accumulatedContent += tText
-                      eventTypes.add('text-delta')
-                      controller.enqueue({
-                        generationId: genId,
-                        modelId,
-                        type: 'text-delta',
-                        text: tText,
-                      } as StreamEvent)
-                    }
-                  } else if (
-                    v.type === 'tool-call' &&
-                    v.toolName === VISUALIZATION_TOOL_NAME
-                  ) {
-                    const visual = readVisualizationToolSpec(v.input)
-                    hasUiEvents = true
-                    if (!visual.ok) {
-                      logServerFailure('generative_ui.spec_rejected', {
-                        stage: 'validation',
-                        modelId,
-                        generationId: genId,
-                        schemaVersion: VISUALIZATION_VERSION,
-                        category: 'schema_rejection',
+                        promptTokens: u.inputTokens ?? u.promptTokens ?? 0,
+                        completionTokens:
+                          u.outputTokens ?? u.completionTokens ?? 0,
+                        totalTokens: u.totalTokens ?? 0,
                       })
                     }
-                    if (
-                      !visual.ok ||
-                      visualSpecCount >=
-                        VISUALIZATION_LIMITS.maxSpecsPerMessage ||
-                      visualSpecIds.has(visual.spec.id)
-                    ) {
-                      controller.enqueue({
-                        generationId: genId,
-                        modelId,
-                        type: 'visual-fallback',
-                      } as StreamEvent)
-                    } else {
-                      visualSpecIds.add(visual.spec.id)
-                      visualSpecCount += 1
-                      eventTypes.add('visual-spec')
-                      controller.enqueue({
-                        generationId: genId,
-                        modelId,
-                        type: 'visual-spec',
-                        spec: visual.spec,
-                      } as StreamEvent)
-                    }
-                  } else if (
-                    v.type === 'tool-call' &&
-                    v.toolName === GENERATIVE_UI_TOOL_NAME
-                  ) {
-                    const spec = readGenerativeUiToolSpec(v.input)
-                    hasUiEvents = true
-                    if (!spec.ok) {
-                      logServerFailure('generative_ui.spec_rejected', {
-                        stage: 'validation',
-                        modelId,
-                        generationId: genId,
-                        schemaVersion: GENERATIVE_UI_VERSION,
-                        category: 'schema_rejection',
+                  } else {
+                    // Guard: no final answer text, or the provider ended the stream with an error
+                    const failedRows = await db
+                      .update(generationRuns)
+                      .set({
+                        content: '',
+                        reasoningContent: finalReasoning,
+                        status: 'failed',
+                        error: {
+                          message:
+                            'Model tidak menghasilkan jawaban akhir. Coba lagi.',
+                          code: 'ERR-001',
+                        },
+                        latencyMs,
+                        timeToFirstTokenMs: ttft,
+                        completedAt: new Date(),
                       })
-                    }
-                    if (
-                      !spec.ok ||
-                      uiSpecCount >= GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||
-                      uiSpecIds.has(spec.spec.id)
-                    ) {
-                      controller.enqueue({
-                        generationId: genId,
+                      .where(
+                        and(
+                          eq(generationRuns.id, genId),
+                          eq(generationRuns.status, 'streaming'),
+                        ),
+                      )
+                      .returning({ id: generationRuns.id })
+                    if (failedRows.length > 0) {
+                      await refundCredits({
+                        userId,
+                        generationRunId: genId,
                         modelId,
-                        type: 'ui-fallback',
-                      } as StreamEvent)
-                    } else {
-                      uiSpecIds.add(spec.spec.id)
-                      uiSpecCount += 1
-                      eventTypes.add('ui-spec')
-                      controller.enqueue({
-                        generationId: genId,
-                        modelId,
-                        type: 'ui-spec',
-                        spec: spec.spec,
-                      } as StreamEvent)
-                    }
-                  } else if (v.type === 'finish') {
-                    if (typeof v.finishReason === 'string') {
-                      finishReason = v.finishReason
+                        amount: costs[i],
+                      })
                     }
                   }
+                } catch {
+                  logServerFailure('inference.settlement_failed')
+                } finally {
+                  controllers.delete(genId)
                 }
-              }
-            } finally {
-              try {
-                effReader.releaseLock()
-              } catch {}
+              },
+              onError: () => {
+                recordModelFailure(routerId)
+                logServerFailure('inference.compare_failed')
+                streamState.errorMessage = getZonaError('ERR-001').message
+              },
+            })
+
+            // Consume stream to trigger onChunk/onFinish; produce reasoning-delta and text-delta events
+            const anyResult = result as {
+              toUIMessageStreamResponse?: (opts?: unknown) => Response
+              toTextStreamResponse?: () => Response
+              stream?: ReadableStream
+              textStream?: ReadableStream<string>
+              fullStream?: ReadableStream<unknown>
             }
-          } else {
-            let effectiveStream: ReadableStream<
-              string | Record<string, unknown>
-            > | null = null
-            if (typeof anyResult.textStream !== 'undefined') {
-              effectiveStream = anyResult.textStream as ReadableStream<
-                string | Record<string, unknown>
-              >
-            } else if (anyResult.stream) {
-              effectiveStream = anyResult.stream as ReadableStream<
-                string | Record<string, unknown>
-              >
-            }
-            if (effectiveStream) {
-              const effReader = effectiveStream.getReader()
+
+            if (anyResult.fullStream) {
+              const effReader = anyResult.fullStream.getReader()
               try {
                 while (true) {
                   const { done, value } = await readBeforeDeadline(effReader)
                   if (done) break
-                  let deltaText: string | null = null
-                  if (typeof value === 'string') deltaText = value
-                  else if (value && typeof value === 'object') {
+                  if (value && typeof value === 'object') {
                     const v = value as Record<string, unknown>
-                    if (typeof v.textDelta === 'string')
-                      deltaText = v.textDelta as string
-                    else if (typeof v.delta === 'string')
-                      deltaText = v.delta as string
-                    else if (typeof v.content === 'string')
-                      deltaText = v.content as string
-                  }
-                  if (deltaText !== null) {
-                    accumulatedContent += deltaText
-                    eventTypes.add('text-delta')
-                    controller.enqueue({
-                      generationId: genId,
-                      modelId,
-                      type: 'text-delta',
-                      text: deltaText,
-                    } as StreamEvent)
+                    if (
+                      v.type === 'reasoning' ||
+                      v.type === 'reasoning-delta'
+                    ) {
+                      const rText =
+                        (v.textDelta as string) ?? (v.text as string) ?? ''
+                      if (rText) {
+                        accumulatedReasoning += rText
+                        eventTypes.add('reasoning-delta')
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'reasoning-delta',
+                          text: rText,
+                        } as StreamEvent)
+                      }
+                    } else if (v.type === 'text-delta') {
+                      const tText =
+                        (v.textDelta as string) ?? (v.text as string) ?? ''
+                      if (tText) {
+                        accumulatedContent += tText
+                        eventTypes.add('text-delta')
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'text-delta',
+                          text: tText,
+                        } as StreamEvent)
+                      }
+                    } else if (
+                      v.type === 'tool-call' &&
+                      v.toolName === VISUALIZATION_TOOL_NAME
+                    ) {
+                      const visual = readVisualizationToolSpec(v.input)
+                      hasUiEvents = true
+                      if (!visual.ok) {
+                        logServerFailure('generative_ui.spec_rejected', {
+                          stage: 'validation',
+                          modelId,
+                          generationId: genId,
+                          schemaVersion: VISUALIZATION_VERSION,
+                          category: 'schema_rejection',
+                        })
+                      }
+                      if (
+                        !visual.ok ||
+                        visualSpecCount >=
+                          VISUALIZATION_LIMITS.maxSpecsPerMessage ||
+                        visualSpecIds.has(visual.spec.id)
+                      ) {
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'visual-fallback',
+                        } as StreamEvent)
+                      } else {
+                        visualSpecIds.add(visual.spec.id)
+                        visualSpecCount += 1
+                        eventTypes.add('visual-spec')
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'visual-spec',
+                          spec: visual.spec,
+                        } as StreamEvent)
+                      }
+                    } else if (
+                      v.type === 'tool-call' &&
+                      v.toolName === GENERATIVE_UI_TOOL_NAME
+                    ) {
+                      const spec = readGenerativeUiToolSpec(v.input)
+                      hasUiEvents = true
+                      if (!spec.ok) {
+                        logServerFailure('generative_ui.spec_rejected', {
+                          stage: 'validation',
+                          modelId,
+                          generationId: genId,
+                          schemaVersion: GENERATIVE_UI_VERSION,
+                          category: 'schema_rejection',
+                        })
+                      }
+                      if (
+                        !spec.ok ||
+                        uiSpecCount >=
+                          GENERATIVE_UI_LIMITS.maxSpecsPerMessage ||
+                        uiSpecIds.has(spec.spec.id)
+                      ) {
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'ui-fallback',
+                        } as StreamEvent)
+                      } else {
+                        uiSpecIds.add(spec.spec.id)
+                        uiSpecCount += 1
+                        eventTypes.add('ui-spec')
+                        controller.enqueue({
+                          generationId: genId,
+                          modelId,
+                          type: 'ui-spec',
+                          spec: spec.spec,
+                        } as StreamEvent)
+                      }
+                    } else if (v.type === 'finish') {
+                      if (typeof v.finishReason === 'string') {
+                        finishReason = v.finishReason
+                      }
+                    }
                   }
                 }
               } finally {
@@ -1772,108 +2046,156 @@ async function sendCompareWithinCapacity(
                   effReader.releaseLock()
                 } catch {}
               }
-            }
-          }
-
-          const sdkFinish = await Promise.race([
-            Promise.all([result.content, result.finishReason]).then(
-              ([content, reason]) => {
-                const assembled = buildResponsePartsFromAiContent(
-                  content,
-                  accumulatedContent,
-                )
-                return {
-                  finalText: assembled.text || accumulatedContent,
-                  finishReason: reason,
-                  hasRenderableParts:
-                    assembled.hasRenderableParts || hasUiEvents,
+            } else {
+              let effectiveStream: ReadableStream<
+                string | Record<string, unknown>
+              > | null = null
+              if (typeof anyResult.textStream !== 'undefined') {
+                effectiveStream = anyResult.textStream as ReadableStream<
+                  string | Record<string, unknown>
+                >
+              } else if (anyResult.stream) {
+                effectiveStream = anyResult.stream as ReadableStream<
+                  string | Record<string, unknown>
+                >
+              }
+              if (effectiveStream) {
+                const effReader = effectiveStream.getReader()
+                try {
+                  while (true) {
+                    const { done, value } = await readBeforeDeadline(effReader)
+                    if (done) break
+                    let deltaText: string | null = null
+                    if (typeof value === 'string') deltaText = value
+                    else if (value && typeof value === 'object') {
+                      const v = value as Record<string, unknown>
+                      if (typeof v.textDelta === 'string')
+                        deltaText = v.textDelta as string
+                      else if (typeof v.delta === 'string')
+                        deltaText = v.delta as string
+                      else if (typeof v.content === 'string')
+                        deltaText = v.content as string
+                    }
+                    if (deltaText !== null) {
+                      accumulatedContent += deltaText
+                      eventTypes.add('text-delta')
+                      controller.enqueue({
+                        generationId: genId,
+                        modelId,
+                        type: 'text-delta',
+                        text: deltaText,
+                      } as StreamEvent)
+                    }
+                  }
+                } finally {
+                  try {
+                    effReader.releaseLock()
+                  } catch {}
                 }
-              },
-              () => null,
-            ),
-            deadline.then(() => null),
-          ])
-          generationSignal.throwIfAborted()
-          const settlement = settleGeneration(sdkFinish)
-
-          console.info(
-            `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} settlement=${settlement} contentLength=${accumulatedContent.length}`,
-          )
-
-          if (settlement === 'failed') {
-            const failure = planCompareFailure({
-              timedOut,
-              finishReason,
-              errorMessage: streamState.errorMessage,
-            })
-            const won = await finalizeTerminalRun({
-              genId,
-              status: 'failed',
-              error: { message: failure.message, code: failure.code },
-            })
-            if (won) {
-              await db
-                .update(generationRuns)
-                .set({ reasoningContent: accumulatedReasoning || null })
-                .where(eq(generationRuns.id, genId))
-              await refundCredits({
-                userId,
-                generationRunId: genId,
-                modelId,
-                amount: costs[i],
-              })
+              }
             }
-          }
 
-          sendTerminal(
-            planCompareTerminal({
-              settlement,
-              timedOut,
-              finishReason,
-              errorMessage: streamState.errorMessage,
-            }),
-          )
-          try {
-            controller.close()
-          } catch {}
-          controllers.delete(genId)
-        } catch {
-          if (!timedOut) {
-            logServerFailure('inference.compare_failed')
+            const sdkFinish = await Promise.race([
+              Promise.all([result.content, result.finishReason]).then(
+                ([content, reason]) => {
+                  const assembled = buildResponsePartsFromAiContent(
+                    content,
+                    accumulatedContent,
+                  )
+                  return {
+                    finalText: assembled.text || accumulatedContent,
+                    finishReason: reason,
+                    hasRenderableParts:
+                      assembled.hasRenderableParts || hasUiEvents,
+                  }
+                },
+                () => null,
+              ),
+              deadline.then(() => null),
+            ])
+            generationSignal.throwIfAborted()
+            const settlement = settleGeneration(sdkFinish)
+
+            console.info(
+              `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} settlement=${settlement} contentLength=${accumulatedContent.length}`,
+            )
+
+            if (settlement === 'failed') {
+              const failure = planCompareFailure({
+                timedOut,
+                finishReason,
+                errorMessage: streamState.errorMessage,
+              })
+              const won = await finalizeTerminalRun({
+                genId,
+                status: 'failed',
+                error: { message: failure.message, code: failure.code },
+              })
+              if (won) {
+                await db
+                  .update(generationRuns)
+                  .set({ reasoningContent: accumulatedReasoning || null })
+                  .where(eq(generationRuns.id, genId))
+                await refundCredits({
+                  userId,
+                  generationRunId: genId,
+                  modelId,
+                  amount: costs[i],
+                })
+              }
+            }
+
+            sendTerminal(
+              planCompareTerminal({
+                settlement,
+                timedOut,
+                finishReason,
+                errorMessage: streamState.errorMessage,
+              }),
+            )
+            try {
+              controller.close()
+            } catch {}
+            controllers.delete(genId)
+          } catch {
+            if (!timedOut) {
+              logServerFailure('inference.compare_failed')
+            }
+            await failChatGeneration({
+              genId,
+              userId,
+              modelId,
+              amount: costs[i],
+              signal: generationSignal,
+            })
+            sendTerminal(
+              planCompareTerminal({
+                settlement: 'failed',
+                timedOut,
+                finishReason,
+                errorMessage: streamState.errorMessage,
+              }),
+            )
+            try {
+              controller.close()
+            } catch {}
+            controllers.delete(genId)
+          } finally {
+            clearTimeout(watchdog)
           }
-          await failChatGeneration({
-            genId,
-            userId,
-            modelId,
-            amount: costs[i],
-            signal: generationSignal,
-          })
-          sendTerminal(
-            planCompareTerminal({
-              settlement: 'failed',
-              timedOut,
-              finishReason,
-              errorMessage: streamState.errorMessage,
-            }),
-          )
-          try {
-            controller.close()
-          } catch {}
-          controllers.delete(genId)
-        } finally {
-          clearTimeout(watchdog)
-        }
-      },
-    })
-    streams.push(stream)
+        },
+      })
+      built.push(stream)
+    }
+    return built
   }
-
-  const multiplexed = createMultiplexStream(streams)
 
   void settleComparisonRunBarrier(compRun.id, genIds).catch(() => {})
 
   const encoder = new TextEncoder()
-  const multiplexReader = multiplexed.getReader()
+  const searchAbortController = new AbortController()
+  let activeMultiplexReader: ReadableStreamDefaultReader<StreamEvent> | null =
+    null
   let sseClosed = false
   let stopSseKeepalive: (() => void) | null = null
   const sseStream = new ReadableStream<Uint8Array>({
@@ -1891,12 +2213,74 @@ async function sendCompareWithinCapacity(
       }
       stopSseKeepalive = startSseKeepalive({ write })
       try {
-        while (true) {
-          const { done, value } = await multiplexReader.read()
-          if (done) break
-          if (sseClosed) break
-          write(encoder.encode(`data: ${JSON.stringify(value)}\n\n`))
-          if (sseClosed) break
+        let sharedSources: NormalizedWebSource[] = []
+        if (willSearchCompare) {
+          let abortedColumns = 0
+          const onColumnAbort = () => {
+            abortedColumns += 1
+            if (abortedColumns >= columnAbortControllers.length) {
+              searchAbortController.abort()
+            }
+          }
+          for (const ac of columnAbortControllers) {
+            ac.signal.addEventListener('abort', onColumnAbort, { once: true })
+          }
+          const searchSignal = AbortSignal.any([
+            signal,
+            searchAbortController.signal,
+          ])
+          const searchOutcome = await executeNormalizedWebSearch({
+            query: data.content,
+            scope: 'shared',
+            generationRunIds: genIds,
+            conversationId: convId,
+            signal: searchSignal,
+            emit: (event) => {
+              send({
+                generationId: compRun.id,
+                modelId: 'shared',
+                ...event,
+              })
+            },
+          })
+          for (const ac of columnAbortControllers) {
+            ac.signal.removeEventListener('abort', onColumnAbort)
+          }
+          if (searchOutcome.cancelled || searchSignal.aborted) {
+            await Promise.allSettled(
+              genIds.map((genId, idx) =>
+                failChatGeneration({
+                  genId,
+                  userId,
+                  modelId: data.modelIds[idx],
+                  amount: costs[idx],
+                  signal: searchSignal,
+                }),
+              ),
+            )
+            return
+          }
+          sharedSources = searchOutcome.sources
+        }
+
+        const multiplexed = createMultiplexStream(
+          buildCompareStreams(sharedSources),
+        )
+        const multiplexReader = multiplexed.getReader()
+        activeMultiplexReader = multiplexReader
+        try {
+          while (true) {
+            const { done, value } = await multiplexReader.read()
+            if (done) break
+            if (sseClosed) break
+            write(encoder.encode(`data: ${JSON.stringify(value)}\n\n`))
+            if (sseClosed) break
+          }
+        } finally {
+          activeMultiplexReader = null
+          try {
+            multiplexReader.releaseLock()
+          } catch {}
         }
       } catch {
         for (let i = 0; i < data.modelIds.length; i++) {
@@ -1917,16 +2301,19 @@ async function sendCompareWithinCapacity(
             controller.close()
           } catch {}
         }
-        try {
-          multiplexReader.releaseLock()
-        } catch {}
       }
     },
     cancel(reason) {
       sseClosed = true
       stopSseKeepalive?.()
       stopSseKeepalive = null
-      return multiplexReader.cancel(reason).catch(() => {})
+      searchAbortController.abort()
+      for (const ac of columnAbortControllers) {
+        ac.abort()
+      }
+      if (activeMultiplexReader) {
+        return activeMultiplexReader.cancel(reason).catch(() => {})
+      }
     },
   })
 
@@ -1936,9 +2323,6 @@ async function sendCompareWithinCapacity(
         'Content-Type': 'text/event-stream',
         'X-Comparison-Id': compRun.id,
         'X-Conversation-Id': convId,
-        ...(webSearchFailedCompare
-          ? { 'X-Web-Search-Status': 'unavailable' }
-          : {}),
       },
       true,
     ),

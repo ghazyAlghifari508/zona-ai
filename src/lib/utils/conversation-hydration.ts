@@ -8,6 +8,29 @@ import type {
 } from '../chat/response-rating'
 import { artifactKindForSkill } from '../chat/skills'
 import { normalizeResponseParts } from '../generative-ui/parts'
+import {
+  type NormalizedWebSource,
+  normalizeWebSources,
+} from '../search/sources'
+
+type PersistedWebSource = {
+  id?: string | null
+  url: string
+  title: string | null
+  snippet: string | null
+  position: number
+  score?: number | null
+  faviconUrl?: string | null
+  publishedDate?: string | null
+}
+
+function hydrateWebSources(
+  rows: PersistedWebSource[] | undefined,
+): NormalizedWebSource[] | undefined {
+  if (!rows || rows.length === 0) return undefined
+  const normalized = normalizeWebSources(rows, { preservePositions: true })
+  return normalized.length > 0 ? normalized : undefined
+}
 
 type PersistedMessage = {
   id: string
@@ -41,13 +64,7 @@ type PersistedMessage = {
     rating?: ResponseRating | null
     ratingReason?: DislikeReason | null
     artifact?: ArtifactDescriptor
-    webSources?: Array<{
-      url: string
-      title: string | null
-      snippet: string | null
-      position: number
-      score?: number | null
-    }>
+    webSources?: PersistedWebSource[]
   }>
 }
 
@@ -68,6 +85,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
 
     if (message.role !== 'assistant') {
       const run = message.generationRuns[0]
+      const hydratedSources = hydrateWebSources(run?.webSources)
       result.push({
         id: message.id,
         role: message.role as ChatMessage['role'],
@@ -79,7 +97,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
           ? {
               modelId: run.modelId,
               routerModelId: run.routerModelId,
-              webSources: run.webSources ?? undefined,
+              ...(hydratedSources ? { webSources: hydratedSources } : {}),
             }
           : {}),
       })
@@ -103,6 +121,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       const responseRating = run ? toResponseRatingState(run) : undefined
       const contentParts =
         normalizeResponseParts(run?.contentParts) ?? undefined
+      const hydratedSources = hydrateWebSources(run?.webSources)
       const rawContent = hasSafeArtifact
         ? (message.content ?? '')
         : (message.content ?? run?.content ?? '')
@@ -119,7 +138,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
           ? {
               modelId: run.modelId,
               routerModelId: run.routerModelId,
-              webSources: run.webSources ?? undefined,
+              ...(hydratedSources ? { webSources: hydratedSources } : {}),
               ...(contentParts ? { contentParts } : {}),
               ...(run.status === 'streaming' ? { streaming: true } : {}),
             }
@@ -194,6 +213,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
 
       const responseRating = toResponseRatingState(r)
       const contentParts = normalizeResponseParts(r.contentParts) ?? undefined
+      const hydratedSources = hydrateWebSources(r.webSources)
       compareGenerations.push({
         id: r.id,
         serverGenerationId: r.id,
@@ -210,7 +230,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
         comparisonRunId: r.comparisonRunId,
         messageId: m.id,
         error: finalError,
-        webSources: r.webSources,
+        ...(hydratedSources ? { webSources: hydratedSources } : {}),
         ...(hasRunArtifact && runArtifact ? { artifact: runArtifact } : {}),
         ...(responseRating ? { responseRating } : {}),
       })

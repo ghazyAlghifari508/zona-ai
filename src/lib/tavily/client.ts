@@ -1,3 +1,4 @@
+import { safeHttpsPublicUrl, safePublishedDate } from '../search/sources'
 import { TAVILY_MAX_RESULTS, TAVILY_TIMEOUT_MS } from '../utils/constants'
 import { AppError } from '../utils/errors'
 
@@ -10,20 +11,42 @@ export type SearchResult = {
   title: string
   content: string
   score: number
+  favicon?: string
+  publishedDate?: string
+}
+
+export type SearchOptions = {
+  searchDepth?: 'basic' | 'advanced'
+  maxResults?: number
+  signal?: AbortSignal
 }
 
 export interface SearchProvider {
-  search(
-    query: string,
-    opts?: { searchDepth?: 'basic' | 'advanced'; maxResults?: number },
-  ): Promise<SearchResult[]>
+  search(query: string, opts?: SearchOptions): Promise<SearchResult[]>
+}
+
+export function isSearchTimeoutError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'TimeoutError') {
+    return true
+  }
+  if (error instanceof Error) {
+    return /timed?\s*out|timeout|etimedout/i.test(error.message)
+  }
+  return false
+}
+
+export function isSearchAbortError(
+  error: unknown,
+  callerSignal?: AbortSignal,
+): boolean {
+  if (!callerSignal?.aborted) return false
+  if (error instanceof DOMException && error.name === 'AbortError') return true
+  if (callerSignal.reason === error) return true
+  return true
 }
 
 export class TavilyProvider implements SearchProvider {
-  async search(
-    query: string,
-    opts?: { searchDepth?: 'basic' | 'advanced'; maxResults?: number },
-  ): Promise<SearchResult[]> {
+  async search(query: string, opts?: SearchOptions): Promise<SearchResult[]> {
     const envKey = ['TAVILY', 'API', 'KEY'].join('_')
     const apiKey = (process.env as Record<string, string | undefined>)[envKey]
     if (!apiKey) {
@@ -33,10 +56,14 @@ export class TavilyProvider implements SearchProvider {
         'ERR-015',
       )
     }
+    const timeoutSignal = AbortSignal.timeout(TAVILY_TIMEOUT_MS)
+    const requestSignal = opts?.signal
+      ? AbortSignal.any([opts.signal, timeoutSignal])
+      : timeoutSignal
     const res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(TAVILY_TIMEOUT_MS),
+      signal: requestSignal,
       body: JSON.stringify({
         api_key: apiKey,
         query,
@@ -66,12 +93,22 @@ export class TavilyProvider implements SearchProvider {
         (r): r is Record<string, unknown> =>
           typeof r === 'object' && r !== null,
       )
-      .map((r) => ({
-        url: typeof r.url === 'string' ? r.url : '',
-        title: typeof r.title === 'string' ? r.title : '',
-        content: typeof r.content === 'string' ? r.content : '',
-        score: typeof r.score === 'number' ? r.score : 0,
-      }))
+      .map((r) => {
+        const favicon = safeHttpsPublicUrl(
+          typeof r.favicon === 'string' ? r.favicon : null,
+        )
+        const publishedDate = safePublishedDate(
+          typeof r.published_date === 'string' ? r.published_date : null,
+        )
+        return {
+          url: typeof r.url === 'string' ? r.url : '',
+          title: typeof r.title === 'string' ? r.title : '',
+          content: typeof r.content === 'string' ? r.content : '',
+          score: typeof r.score === 'number' ? r.score : 0,
+          ...(favicon ? { favicon } : {}),
+          ...(publishedDate ? { publishedDate } : {}),
+        }
+      })
   }
 }
 

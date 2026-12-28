@@ -1,5 +1,9 @@
 import type { GenerativeUiSpec } from '../generative-ui/schema'
 import type { VisualizationSpec } from '../generative-ui/visual-schema'
+import {
+  parseWebSearchStatusEvent,
+  type WebSearchStatusEvent,
+} from '../search/lifecycle'
 
 export type BaseEvent = { generationId: string; modelId: string }
 
@@ -10,6 +14,7 @@ export type StreamEvent =
       resolvedModelId?: string
       routingReason?: string
     })
+  | (BaseEvent & WebSearchStatusEvent)
   | (BaseEvent & { type: 'text-delta'; text: string })
   | (BaseEvent & { type: 'reasoning-start' })
   | (BaseEvent & { type: 'reasoning-delta'; text: string })
@@ -36,6 +41,7 @@ export type StreamEvent =
 
 const validTypes = new Set([
   'generation-start',
+  'search-status',
   'text-delta',
   'reasoning-start',
   'reasoning-delta',
@@ -64,6 +70,17 @@ export function parseStreamEvent(raw: unknown): StreamEvent {
     !validTypes.has(r.type as string)
   )
     throw new Error('Invalid StreamEvent: invalid type')
+  if (r.type === 'search-status') {
+    const validated = parseWebSearchStatusEvent(raw)
+    if (!validated) {
+      throw new Error('Invalid StreamEvent: invalid search-status payload')
+    }
+    return {
+      ...validated,
+      generationId: r.generationId,
+      modelId: r.modelId,
+    }
+  }
   return raw as StreamEvent
 }
 
