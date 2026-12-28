@@ -204,6 +204,13 @@ function MessageListView({
   const shouldVirtualize = messages.length > 50
   const lastMessage = messages.at(-1)
   const [scrollMargin, setScrollMargin] = useState(0)
+  const bottomPaddingFallback = extraBottomPadding
+    ? hasUsedCompareMode
+      ? '18rem'
+      : '16rem'
+    : hasUsedCompareMode
+      ? '13rem'
+      : '11rem'
 
   useLayoutEffect(() => {
     if (!scrollRef) return
@@ -259,6 +266,13 @@ function MessageListView({
       }
     >
       <div
+        style={
+          scrollRef
+            ? {
+                paddingBottom: `var(--chat-composer-clearance, ${bottomPaddingFallback})`,
+              }
+            : undefined
+        }
         className={`mx-auto w-full transition-[max-width,padding] duration-200 ${
           hasUsedCompareMode
             ? `${COMPARE_MAX_WIDTH_CLASS} ${COMPARE_GUTTER_CLASS}`
