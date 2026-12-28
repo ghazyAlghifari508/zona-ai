@@ -1,9 +1,10 @@
+import { layoutDiagram } from './diagram'
 import type {
   GenerativeUiNode,
   GenerativeUiPreviewViewport,
   GenerativeUiSpec,
 } from './schema'
-import type { SvgNode } from './svg'
+import { normalizeSvgViewBox, type SvgNode } from './svg'
 import type { VisualizationSpec } from './visual-schema'
 
 export type PresentationMode = 'inline' | 'compact' | 'expanded'
@@ -51,6 +52,59 @@ export type PresentationPolicy = {
   viewportSelectable: boolean
   title: string
   complexity: number
+}
+
+export const VIEWER_ZOOM = { min: 0.5, max: 3, step: 0.25 } as const
+
+/** Below this, 12px diagram labels stop being readable. */
+const MIN_READABLE_FIT = 0.75
+const MIN_VIEWER_CONTENT_WIDTH = 320
+/** SVG viewBox units are a coordinate space, not pixels, so very large ones are capped. */
+const MAX_SVG_CONTENT_WIDTH = 1200
+
+/**
+ * Width at which the viewer lays out a fixed-geometry visual before scaling it.
+ * Title and animation controls need the minimum even when the drawing is small.
+ */
+export function getViewerContentWidth(spec: VisualizationSpec): number {
+  const natural =
+    spec.kind === 'diagram'
+      ? layoutDiagram(spec.diagram).width
+      : Math.min(
+          MAX_SVG_CONTENT_WIDTH,
+          normalizeSvgViewBox(
+            spec.kind === 'svg' ? spec.svg.viewBox : spec.animation.svg.viewBox,
+          ).width,
+        )
+  return Math.max(MIN_VIEWER_CONTENT_WIDTH, natural)
+}
+
+/**
+ * Initial viewer scale: the whole visual when it stays readable, otherwise fit
+ * the width where possible and scroll. Never enlarges.
+ */
+export function computeFitScale({
+  availableWidth,
+  availableHeight,
+  contentWidth,
+  contentHeight,
+}: {
+  availableWidth: number
+  availableHeight: number
+  contentWidth: number
+  contentHeight: number
+}): number {
+  const measured = [
+    availableWidth,
+    availableHeight,
+    contentWidth,
+    contentHeight,
+  ].every((size) => size > 0)
+  if (!measured) return 1
+  const widthFit = availableWidth / contentWidth
+  const fit = Math.min(widthFit, availableHeight / contentHeight)
+  if (fit >= MIN_READABLE_FIT) return Math.min(fit, 1)
+  return Math.min(Math.max(widthFit, MIN_READABLE_FIT), 1)
 }
 
 type UiAnalysis = {
@@ -143,7 +197,8 @@ function uiPolicy(spec: GenerativeUiSpec, width: number): PresentationPolicy {
     canExpand,
     zoomable: hasSvg,
     viewportSelectable: analysis.hasViewport,
-    title: spec.id,
+    // UI specs carry no title of their own; the id is an internal slug.
+    title: 'Visualisasi',
     complexity: analysis.count,
   }
 }
@@ -160,7 +215,7 @@ function visualPolicy(
       canExpand: true,
       zoomable: true,
       viewportSelectable: false,
-      title: spec.title ?? spec.id,
+      title: spec.title ?? 'Diagram',
       complexity,
     }
   }
@@ -172,9 +227,9 @@ function visualPolicy(
       mode: width > 0 && width < 560 ? 'compact' : 'inline',
       threshold: 560,
       canExpand: true,
-      zoomable: false,
+      zoomable: true,
       viewportSelectable: false,
-      title: spec.title ?? spec.id,
+      title: spec.title ?? 'Animasi',
       complexity,
     }
   }
@@ -187,7 +242,7 @@ function visualPolicy(
     canExpand: complexity > 12 || compact,
     zoomable: true,
     viewportSelectable: false,
-    title: spec.title ?? spec.id,
+    title: spec.title ?? 'Visualisasi',
     complexity,
   }
 }

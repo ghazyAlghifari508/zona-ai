@@ -800,12 +800,16 @@ describe('visualization rendering', () => {
 
   it('recomputes a function plot when coefficients change', () => {
     render(<GenerativeUiPart spec={quadraticPlot} />)
-    const firstPath = document.querySelector('path')?.getAttribute('d')
+    const firstPath = document
+      .querySelector('svg:not(.lucide) path')
+      ?.getAttribute('d')
     expect(firstPath).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Koefisien a'), {
       target: { value: '-1' },
     })
-    const secondPath = document.querySelector('path')?.getAttribute('d')
+    const secondPath = document
+      .querySelector('svg:not(.lucide) path')
+      ?.getAttribute('d')
     expect(secondPath).toBeTruthy()
     expect(secondPath).not.toBe(firstPath)
   })
@@ -1096,7 +1100,7 @@ describe('acceptance scenarios (fixtures)', () => {
   it('D: quadratic plot responds to coefficient input', () => {
     render(<GenerativeUiPart spec={quadraticPlot} />)
     expect(screen.getByText('Fungsi kuadrat')).toBeTruthy()
-    expect(document.querySelector('path')).toBeTruthy()
+    expect(document.querySelector('svg:not(.lucide) path')).toBeTruthy()
   })
 
   it('E: sequence diagram shows request and return direction', () => {

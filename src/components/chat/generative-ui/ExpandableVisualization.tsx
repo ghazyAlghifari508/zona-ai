@@ -1,14 +1,20 @@
+import { Maximize2, Minus, Plus, RotateCcw, Scan, X } from 'lucide-react'
 import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  computeFitScale,
   getPresentationPolicy,
+  getViewerContentWidth,
   type PresentationPolicy,
+  VIEWER_ZOOM,
 } from '@/lib/generative-ui/presentation'
 import type {
   GenerativeUiPreviewViewport,
@@ -18,9 +24,53 @@ import type { VisualizationSpec } from '@/lib/generative-ui/visual-schema'
 import { cn } from '@/lib/utils'
 import { PresentationProvider } from './presentation-context'
 
-const ZOOM_MIN = 0.5
-const ZOOM_MAX = 3
-const ZOOM_STEP = 0.25
+/** Matches the `p-3` padding of the expanded scroll area, both sides. */
+const VIEWPORT_PADDING = 24
+const MAX_UI_CONTENT_WIDTH = 960
+const UNMEASURED_FRAME = { width: 0, height: 0, contentHeight: 0 }
+
+/** Point of the visual under the viewport centre, as fractions of its box. */
+type ZoomAnchor = { x: number; y: number }
+
+function readCenterAnchor(
+  viewport: HTMLElement,
+  visual: HTMLElement,
+): ZoomAnchor {
+  const view = viewport.getBoundingClientRect()
+  const box = visual.getBoundingClientRect()
+  return {
+    x: (view.left + view.width / 2 - box.left) / (box.width || 1),
+    y: (view.top + view.height / 2 - box.top) / (box.height || 1),
+  }
+}
+
+function restoreCenterAnchor(
+  viewport: HTMLElement,
+  visual: HTMLElement,
+  anchor: ZoomAnchor,
+) {
+  const view = viewport.getBoundingClientRect()
+  const box = visual.getBoundingClientRect()
+  viewport.scrollLeft +=
+    box.left + anchor.x * box.width - (view.left + view.width / 2)
+  viewport.scrollTop +=
+    box.top + anchor.y * box.height - (view.top + view.height / 2)
+}
+
+const TOOL_BUTTON_CLASS =
+  'inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-stone transition-colors hover:bg-ink/5 hover:text-ink disabled:pointer-events-none disabled:opacity-40 sm:h-8 sm:w-8'
+const TOOL_ICON = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
+
+/**
+ * Where reading begins: top left, or top centre for a top-down diagram whose
+ * root sits in the middle. A visual that fits is centred by layout instead.
+ */
+function scrollToStart(viewport: HTMLElement, centred: boolean) {
+  viewport.scrollTop = 0
+  viewport.scrollLeft = centred
+    ? (viewport.scrollWidth - viewport.clientWidth) / 2
+    : 0
+}
 
 const VIEWPORT_OPTIONS: Array<{
   value: 'desktop' | 'tablet' | 'mobile'
@@ -64,10 +114,15 @@ export function ExpandableVisualization({
 }) {
   const wrapperRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  // Set by a zoom step; fit and reset start from the top instead.
+  const anchorRef = useRef<ZoomAnchor | null>(null)
   const [width, setWidth] = useState(0)
   const [expanded, setExpanded] = useState(false)
-  const [zoom, setZoom] = useState(1)
+  const [zoom, setZoom] = useState<number | 'fit'>('fit')
+  const [frame, setFrame] = useState(UNMEASURED_FRAME)
   const [viewportOverride, setViewportOverride] = useState<
     GenerativeUiPreviewViewport | undefined
   >(undefined)
@@ -129,9 +184,78 @@ export function ExpandableVisualization({
 
   const close = () => {
     setExpanded(false)
-    setZoom(1)
+    setZoom('fit')
+    anchorRef.current = null
+    setFrame(UNMEASURED_FRAME)
     setViewportOverride(undefined)
   }
+
+  // Fixed-geometry visuals are scaled to fit; UI specs reflow in their width.
+  const fixedWidth = useMemo(
+    () =>
+      kind === 'visual' && 'kind' in spec ? getViewerContentWidth(spec) : null,
+    [kind, spec],
+  )
+  const scale =
+    zoom !== 'fit'
+      ? zoom
+      : fixedWidth === null
+        ? 1
+        : computeFitScale({
+            availableWidth: frame.width,
+            availableHeight: frame.height,
+            contentWidth: fixedWidth,
+            contentHeight: frame.contentHeight,
+          })
+  const contentWidth =
+    fixedWidth ??
+    (frame.width > 0
+      ? policy.viewportSelectable
+        ? frame.width
+        : Math.min(frame.width, MAX_UI_CONTENT_WIDTH)
+      : '100%')
+  const startsCentred =
+    'kind' in spec && spec.kind === 'diagram' && spec.diagram.direction === 'TB'
+
+  // Runs after the effect that moves the host into the body.
+  useEffect(() => {
+    const viewport = viewportRef.current
+    const content = contentRef.current
+    if (!expanded || !host || !viewport || !content) return
+    const measure = () => {
+      const next = {
+        width: viewport.clientWidth - VIEWPORT_PADDING,
+        height: viewport.clientHeight - VIEWPORT_PADDING,
+        // Layout height, unaffected by the zoom applied to the parent.
+        contentHeight: content.offsetHeight,
+      }
+      setFrame((current) =>
+        current.width === next.width &&
+        current.height === next.height &&
+        current.contentHeight === next.contentHeight
+          ? current
+          : next,
+      )
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(viewport)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [expanded, host])
+
+  const appliedScaleRef = useRef(scale)
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current
+    const visual = contentRef.current
+    const rescaled = appliedScaleRef.current !== scale
+    appliedScaleRef.current = scale
+    if (!expanded || !viewport || !visual) return
+    const anchor = anchorRef.current
+    if (!anchor) scrollToStart(viewport, startsCentred)
+    else if (rescaled) restoreCenterAnchor(viewport, visual, anchor)
+  }, [scale, expanded, startsCentred])
 
   useEffect(() => {
     if (expanded) {
@@ -169,7 +293,11 @@ export function ExpandableVisualization({
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     if (!first || !last) return
-    if (event.shiftKey && document.activeElement === first) {
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        document.activeElement === panelRef.current)
+    ) {
       event.preventDefault()
       last.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -179,9 +307,21 @@ export function ExpandableVisualization({
   }
 
   const zoomBy = (delta: number) => {
-    setZoom((current) =>
-      Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, current + delta)),
-    )
+    if (viewportRef.current && contentRef.current) {
+      anchorRef.current = readCenterAnchor(
+        viewportRef.current,
+        contentRef.current,
+      )
+    }
+    setZoom(Math.min(VIEWER_ZOOM.max, Math.max(VIEWER_ZOOM.min, scale + delta)))
+  }
+
+  const showFromStart = (next: number | 'fit') => {
+    anchorRef.current = null
+    setZoom(next)
+    if (viewportRef.current) {
+      scrollToStart(viewportRef.current, startsCentred)
+    }
   }
 
   const mode = expanded ? 'expanded' : policy.mode
@@ -201,14 +341,15 @@ export function ExpandableVisualization({
         onKeyDown={handlePanelKeyDown}
         className={cn(
           'min-w-0',
+          // The dialog itself takes focus on open; its controls show the ring.
           expanded
-            ? 'fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-pure-white sm:inset-6'
+            ? 'fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-pure-white focus-visible:outline-hidden sm:inset-6'
             : undefined,
         )}
       >
         {expanded ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2">
-            <div className="flex min-w-0 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-hairline px-3 py-1.5">
+            <div className="flex min-w-0 flex-1 basis-40 flex-col">
               <span className="min-w-0 truncate text-[13px] font-medium text-ink">
                 {policy.title}
               </span>
@@ -218,7 +359,7 @@ export function ExpandableVisualization({
                 </span>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-0.5">
               {policy.viewportSelectable
                 ? VIEWPORT_OPTIONS.map((option) => (
                     <button
@@ -227,10 +368,10 @@ export function ExpandableVisualization({
                       aria-pressed={viewportOverride === option.value}
                       onClick={() => setViewportOverride(option.value)}
                       className={cn(
-                        'h-7 rounded px-2 text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue',
+                        'h-8 cursor-pointer rounded-md px-2 text-[12px] transition-colors',
                         viewportOverride === option.value
                           ? 'bg-ink/10 font-medium text-ink'
-                          : 'text-stone hover:text-ink',
+                          : 'text-stone hover:bg-ink/5 hover:text-ink',
                       )}
                     >
                       {option.label}
@@ -241,38 +382,65 @@ export function ExpandableVisualization({
                 <>
                   <button
                     type="button"
-                    onClick={() => zoomBy(-ZOOM_STEP)}
-                    disabled={zoom <= ZOOM_MIN}
-                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                    onClick={() => zoomBy(-VIEWER_ZOOM.step)}
+                    disabled={scale <= VIEWER_ZOOM.min}
+                    aria-label="Perkecil"
+                    title="Perkecil"
+                    className={TOOL_BUTTON_CLASS}
                   >
-                    Perkecil
+                    <Minus {...TOOL_ICON} />
                   </button>
-                  <span className="min-w-10 text-center text-[12px] tabular-nums text-stone">
-                    {Math.round(zoom * 100)}%
+                  <span className="min-w-11 text-center text-[12px] tabular-nums text-stone">
+                    {Math.round(scale * 100)}%
                   </span>
                   <button
                     type="button"
-                    onClick={() => zoomBy(ZOOM_STEP)}
-                    disabled={zoom >= ZOOM_MAX}
-                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                    onClick={() => zoomBy(VIEWER_ZOOM.step)}
+                    disabled={scale >= VIEWER_ZOOM.max}
+                    aria-label="Perbesar"
+                    title="Perbesar"
+                    className={TOOL_BUTTON_CLASS}
                   >
-                    Perbesar
+                    <Plus {...TOOL_ICON} />
                   </button>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-4 w-px bg-hairline"
+                  />
+                  {fixedWidth !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => showFromStart('fit')}
+                      aria-label="Sesuaikan ke layar"
+                      title="Sesuaikan ke layar"
+                      className={TOOL_BUTTON_CLASS}
+                    >
+                      <Scan {...TOOL_ICON} />
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    onClick={() => setZoom(1)}
-                    className="h-7 rounded px-2 text-[12px] text-stone hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                    onClick={() => showFromStart(1)}
+                    aria-label="Reset zoom"
+                    title="Ukuran asli (100%)"
+                    className={TOOL_BUTTON_CLASS}
                   >
-                    Reset zoom
+                    <RotateCcw {...TOOL_ICON} />
                   </button>
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 h-4 w-px bg-hairline"
+                  />
                 </>
               ) : null}
               <button
                 type="button"
                 onClick={close}
-                className="h-7 rounded border border-hairline px-2.5 text-[12px] font-medium text-ink hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+                aria-label="Tutup"
+                title="Tutup"
+                className={TOOL_BUTTON_CLASS}
               >
-                Tutup
+                <X {...TOOL_ICON} />
               </button>
             </div>
           </div>
@@ -286,28 +454,31 @@ export function ExpandableVisualization({
               type="button"
               onClick={open}
               aria-haspopup="dialog"
-              className="rounded px-1.5 py-0.5 text-[12px] text-stone transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-notion-blue"
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[12px] text-stone transition-colors hover:bg-ink/5 hover:text-ink"
             >
+              <Maximize2 size={13} strokeWidth={1.75} aria-hidden="true" />
               Perbesar
             </button>
           </div>
         ) : null}
+        {/* Same elements inline and expanded, so visual state never remounts. */}
         <div
-          className={expanded ? 'min-h-0 flex-1 overflow-auto p-3' : 'min-w-0'}
+          ref={viewportRef}
+          className={
+            expanded
+              ? 'flex min-h-0 flex-1 overflow-auto p-3 [scrollbar-gutter:stable_both-edges]'
+              : 'min-w-0'
+          }
         >
           <div
-            className="min-w-0"
-            style={
-              expanded && zoom !== 1
-                ? {
-                    transform: `scale(${zoom})`,
-                    transformOrigin: 'top left',
-                    width: `${100 / zoom}%`,
-                  }
-                : undefined
-            }
+            // Auto margins centre a visual that fits and keep every edge of a
+            // larger one reachable by scrolling.
+            className={expanded ? 'm-auto shrink-0' : 'min-w-0'}
+            style={expanded ? { width: contentWidth, zoom: scale } : undefined}
           >
-            {children}
+            <div ref={contentRef} className="min-w-0">
+              {children}
+            </div>
           </div>
         </div>
       </div>

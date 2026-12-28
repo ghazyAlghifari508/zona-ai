@@ -24,7 +24,8 @@ export function VirtualViewport({
     const inner = innerRef.current
     if (!outer || !inner) return
     const measure = () => {
-      const outerWidth = Math.round(outer.getBoundingClientRect().width)
+      // Local width: the viewer's CSS zoom would otherwise scale it twice.
+      const outerWidth = outer.clientWidth
       const innerHeight = Math.round(inner.scrollHeight)
       setMetrics((current) =>
         Math.abs(current.outerWidth - outerWidth) < 1 &&

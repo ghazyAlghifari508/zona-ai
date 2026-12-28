@@ -1061,7 +1061,7 @@ describe('chart helpers and rendering', () => {
 
   it('shows real values in the tooltip on hover', () => {
     render(<GenerativeUiPart spec={chartSpec} />)
-    const svg = document.querySelector('svg')
+    const svg = document.querySelector('svg:not(.lucide)')
     if (!svg) throw new Error('missing svg')
     svg.getBoundingClientRect = () =>
       ({
@@ -1299,7 +1299,9 @@ describe('acceptance scenarios (fixtures)', () => {
     expect(text).toContain('100 kredit')
     expect(text).toContain('500 kredit')
     expect(text).toContain('—')
-    expect(document.querySelector('svg')?.getAttribute('width')).toBe('100%')
+    expect(
+      document.querySelector('svg:not(.lucide)')?.getAttribute('width'),
+    ).toBe('100%')
   })
 
   it('E: a structured table sorts and filters the supplied rows', () => {

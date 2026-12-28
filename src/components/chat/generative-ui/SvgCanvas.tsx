@@ -18,6 +18,7 @@ import {
 } from '@/lib/generative-ui/svg'
 import type { AnimationOverride } from '@/lib/generative-ui/visual-schema'
 import { cn } from '@/lib/utils'
+import { usePresentation } from './presentation-context'
 
 export type SvgRenderContext = {
   state: GenerativeUiState
@@ -450,6 +451,7 @@ export function SvgCanvas({
   maxHeight?: 240 | 360 | 520
 }) {
   const ids = useMemo(() => collectSvgIds(doc), [doc])
+  const { expanded } = usePresentation()
   const state: RenderState = { ctx, namespace, ids, overrides, animate }
   const { minX, minY, width, height } = normalizeSvgViewBox(doc.viewBox)
   const label = doc.title ?? 'Visualisasi SVG'
@@ -460,9 +462,15 @@ export function SvgCanvas({
       aria-label={label}
       preserveAspectRatio="xMidYMid meet"
       style={{ maxWidth: `${width}px` }}
+      // The expanded viewer centres the drawing and sizes it by zoom instead
+      // of the inline height cap.
       className={cn(
         'h-auto w-full',
-        maxHeight ? MAX_HEIGHT_CLASS[maxHeight] : undefined,
+        expanded
+          ? 'mx-auto block'
+          : maxHeight
+            ? MAX_HEIGHT_CLASS[maxHeight]
+            : undefined,
       )}
     >
       {doc.title ? <title>{doc.title}</title> : null}

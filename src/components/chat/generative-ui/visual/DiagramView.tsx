@@ -222,8 +222,12 @@ export function DiagramView({
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           role="img"
           aria-label={label}
-          className="h-auto w-full"
-          style={{ minWidth: Math.min(layout.width, 520) }}
+          className="mx-auto h-auto w-full"
+          style={{
+            minWidth: Math.min(layout.width, 520),
+            // Never stretched beyond its own geometry in the expanded viewer.
+            maxWidth: expanded ? layout.width : undefined,
+          }}
         >
           <defs>
             <marker
