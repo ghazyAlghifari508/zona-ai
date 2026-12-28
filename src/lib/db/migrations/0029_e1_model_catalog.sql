@@ -1,6 +1,7 @@
--- Phase E1 model catalog integration. Existing deployments receive the verified
--- routes, refreshed capabilities, and discontinuation cleanup. Fresh databases
--- are seeded from model-catalog.bootstrap.json before this migration can see rows.
+-- Phase E1 model catalog integration for databases that already hold a catalog.
+-- The INSERT/UPDATE block only runs when model_catalog has rows; a fresh database
+-- applies this migration before catalog seeding and gets the same routes, status,
+-- capabilities, and credit settings from model-catalog.bootstrap.json instead.
 -- Idempotent on the existing-catalog branch; historical catalog rows are kept.
 
 DO $migration$
