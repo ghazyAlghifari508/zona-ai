@@ -76,8 +76,7 @@ export function ArtifactTabs({
       {summaries.map((summary) => {
         const isActive = summary.artifactId === activeArtifactId
         const displayName =
-          findCatalogEntry(catalog, summary.modelId)?.displayName ??
-          summary.modelId
+          findCatalogEntry(catalog, summary.modelId)?.displayName ?? 'Model AI'
         const accessibleName = `${summary.title} — ${displayName}`
         return (
           <div

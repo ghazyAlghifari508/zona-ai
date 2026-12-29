@@ -70,7 +70,7 @@ export function MobileCompareTabs({ generations, onRetry, onStop }: Props) {
                 : 'border border-transparent text-stone hover:text-ink'
             }`}
           >
-            {findCatalogEntry(catalog, g.modelId)?.displayName ?? g.modelId}
+            {findCatalogEntry(catalog, g.modelId)?.displayName ?? 'Model AI'}
           </button>
         ))}
       </div>

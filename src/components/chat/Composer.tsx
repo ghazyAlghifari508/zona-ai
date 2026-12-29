@@ -529,7 +529,7 @@ export function Composer({
             ? 'Agent Skill'
             : 'Checklist'
       const modelEntry = findCatalogEntry(catalog, artifact.modelId)
-      const modelDisplayName = modelEntry?.displayName ?? artifact.modelId
+      const modelDisplayName = modelEntry?.displayName ?? 'Model AI'
       return {
         artifact,
         kindLabel,

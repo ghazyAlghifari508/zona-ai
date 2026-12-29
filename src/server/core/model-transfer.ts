@@ -187,7 +187,12 @@ function diffRecord(
   if (row.routingProfile !== record.routingProfile) {
     changes.push('Profil routing')
   }
-  if (row.status === 'retired') changes.push('Status arsip')
+  if ((row.status === 'active') !== record.enabled) {
+    changes.push('Status aktif')
+  }
+  if (row.status === 'retired' && record.enabled) {
+    changes.push('Status arsip')
+  }
   return changes
 }
 
@@ -262,9 +267,6 @@ async function buildPreview(
       activatableByConfig
     const willSaveDisabled = record.enabled && !willEnable
     if (willSaveDisabled) blockedActivation += 1
-    if (action === 'update' && current?.status === 'retired') {
-      changes.push('Status arsip')
-    }
     const activationMessage =
       activationBlockers.length > 0
         ? `Belum dapat diaktifkan: ${activationBlockers.join(' ')}`

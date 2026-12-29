@@ -43,7 +43,7 @@ export function ArtifactHeader({
   const [copied, setCopied] = useState(false)
 
   const displayName =
-    findCatalogEntry(catalog, summary.modelId)?.displayName ?? summary.modelId
+    findCatalogEntry(catalog, summary.modelId)?.displayName ?? 'Model AI'
   const selected =
     versions.find((version) => version.versionId === activeVersionId) ?? null
   const download = selected

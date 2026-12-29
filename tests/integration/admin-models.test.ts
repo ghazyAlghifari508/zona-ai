@@ -1196,6 +1196,48 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const importedNew = await catalog.findHistoricalModelLabel('custom/new:free')
     expect(importedNew?.displayName).toBe('New Route Final')
 
+    const disableDoc = JSON.stringify({
+      ...updateDoc,
+      models: [
+        { ...existing, displayName: 'GPT 5.6 Sol Final' },
+        {
+          ...newModel,
+          displayName: 'New Route Final',
+          enabled: false,
+        },
+      ],
+    })
+    const disabledImport = await transferCore.applyModelImportCore(
+      {
+        request,
+        content: disableDoc,
+        mode: 'add_and_update',
+        allowDisabledFallback: false,
+      },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(disabledImport).toMatchObject({ updated: 1 })
+    expect(await catalog.getEligibleModel('custom/new:free')).toBeNull()
+
+    const reenableDoc = JSON.stringify({
+      ...updateDoc,
+      models: [
+        { ...existing, displayName: 'GPT 5.6 Sol Final' },
+        { ...newModel, displayName: 'New Route Final', enabled: true },
+      ],
+    })
+    const reenabledImport = await transferCore.applyModelImportCore(
+      {
+        request,
+        content: reenableDoc,
+        mode: 'add_and_update',
+        allowDisabledFallback: false,
+      },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(reenabledImport).toMatchObject({ updated: 1 })
+    expect(await catalog.getEligibleModel('custom/new:free')).not.toBeNull()
+
     const fallbackContent = JSON.stringify({
       ...document,
       models: [{ ...newModel, upstreamModelId: 'custom/offline:free' }],

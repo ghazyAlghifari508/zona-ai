@@ -135,7 +135,8 @@ function suggestionFor(
     ? (modelId.split('/')[0]?.trim() ?? null)
     : null
   const provider = entry.provider?.trim() || routeProvider || null
-  const label = entry.label?.trim() || null
+  const rawLabel = entry.label?.trim() || null
+  const label = rawLabel && rawLabel !== modelId ? rawLabel : null
   return {
     displayName: label ?? identity.displayName,
     label,

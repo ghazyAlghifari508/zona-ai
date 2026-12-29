@@ -363,7 +363,7 @@ export function ModelSelector({
                     <span
                       key={id}
                       data-testid={`stacked-icon-${id}`}
-                      title={entry?.displayName ?? id}
+                      title={entry?.displayName ?? 'Model AI'}
                       style={{ zIndex: index + 1 }}
                       className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-pure-white bg-paper text-ink ring-1 ring-hairline"
                     >
