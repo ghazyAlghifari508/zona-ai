@@ -5,15 +5,24 @@ import { type DatabaseTransaction, db } from '../../lib/db/index'
 import type * as schema from '../../lib/db/schema'
 import { modelAliases, modelCatalog, modelSettings } from '../../lib/db/schema'
 import {
+  accessModeSchema,
+  classifyModelAccess,
+} from '../../lib/models/access-classification'
+import {
   type AutoCandidate,
   type ResolvedAutoCandidate,
   selectAutoCandidate,
 } from '../../lib/models/auto-policy'
 import {
+  type CatalogCapabilities,
+  capabilitiesFromStatus,
+  capabilityStatusFromRecord,
+  legacyCapabilityStatus,
+} from '../../lib/models/capabilities'
+import {
   type CatalogEntryDto,
   type CatalogHistoryLabelDto,
   type CatalogSeedRow,
-  catalogCapabilitiesSchema,
   catalogEntryDtoSchema,
   catalogHistoryLabelSchema,
   catalogStatusSchema,
@@ -36,6 +45,7 @@ import {
   LEGACY_IDENTITY_ALIASES,
 } from '../../lib/models/legacy-seed'
 import { isModelCoolingDown } from '../../lib/models/provider-health'
+import { isProviderIconKey } from '../../lib/models/provider-icons'
 
 if (typeof window !== 'undefined') {
   throw new Error('src/server/core/model-catalog.ts is server-only')
@@ -72,11 +82,31 @@ export function invalidateCatalogCache(): void {
   pendingSnapshot = null
 }
 
+function safeCapabilities(value: unknown): CatalogCapabilities {
+  const record =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {}
+  return {
+    text: record.text === true,
+    vision: record.vision === true,
+    files: record.files === true,
+    tools: record.tools === true,
+    reasoning: record.reasoning === true,
+    structuredOutput: record.structuredOutput === true,
+  }
+}
+
 export function normalizeCatalogRow(
   row: CatalogRow,
   status: CatalogStatus,
   disabledReason: string | null,
 ): CatalogSeedRow {
+  const capabilities = safeCapabilities(row.capabilities)
+  const visionStatus = visionStatusSchema.parse(row.visionStatus)
+  const capabilityStatus =
+    capabilityStatusFromRecord(row.capabilityStatus) ??
+    legacyCapabilityStatus({ capabilities, visionStatus })
   return {
     id: row.id,
     routerModelId: row.routerModelId,
@@ -84,16 +114,24 @@ export function normalizeCatalogRow(
     provider: row.provider,
     vendor: row.vendor,
     description: row.description,
+    iconKey: isProviderIconKey(row.iconKey) ? row.iconKey : null,
     intelligenceLevel: intelligenceLevelSchema.parse(row.intelligenceLevel),
     intelligenceScore: row.intelligenceScore,
     intelligenceBars: intelligenceLevelSchema.parse(row.intelligenceBars),
+    intelligenceIndex: row.intelligenceIndex,
+    benchmarkSourceUrl: row.benchmarkSourceUrl,
+    benchmarkVersion: row.benchmarkVersion,
+    benchmarkVerifiedAt: row.benchmarkVerifiedAt,
     confidence: confidenceSchema.parse(row.confidence),
     evaluationNotes: row.evaluationNotes,
     lastEvaluated: row.lastEvaluated,
     creditCostMin: row.creditCostMin,
     creditCostMax: row.creditCostMax,
+    creditCostConfigured: row.creditCostConfigured,
     creditTier: creditTierSchema.parse(row.creditTier),
-    capabilities: catalogCapabilitiesSchema.parse(row.capabilities),
+    accessMode: accessModeSchema.parse(row.accessMode),
+    capabilityStatus,
+    capabilities: capabilitiesFromStatus(capabilityStatus),
     searchAliases: z.array(z.string()).parse(row.searchAliases),
     contextWindow: row.contextWindow,
     maxOutput: row.maxOutput,
@@ -107,7 +145,7 @@ export function normalizeCatalogRow(
     evaluationStatus: evaluationStatusSchema.parse(row.evaluationStatus),
     evaluationSuiteVersion: row.evaluationSuiteVersion,
     evidenceRef: row.evidenceRef,
-    visionStatus: visionStatusSchema.parse(row.visionStatus),
+    visionStatus,
     visionEvidence: row.visionEvidence,
     provenance: row.provenance,
     observedAt: row.observedAt?.toISOString() ?? null,
@@ -283,10 +321,12 @@ export async function resolveAutoForInference(
       id: row.id,
       routerModelId: row.routerModelId,
       credit: row.creditCostMax,
-      tier: row.creditTier,
+      tier:
+        classifyModelAccess(row.accessMode, row.intelligenceIndex) ??
+        row.creditTier,
       profile: row.routingProfile,
-      score: row.intelligenceScore,
-      vision: row.visionStatus === 'supported' && row.capabilities.vision,
+      score: row.intelligenceIndex ?? row.intelligenceScore,
+      vision: row.capabilities.vision,
       files: row.capabilities.files,
     }))
   const select = (rows: typeof eligibleRows) =>
@@ -326,15 +366,23 @@ export async function seedModelCatalogFromLegacy(
         provider: row.provider,
         vendor: row.vendor,
         description: row.description,
+        iconKey: row.iconKey,
         intelligenceLevel: row.intelligenceLevel,
         intelligenceScore: row.intelligenceScore,
         intelligenceBars: row.intelligenceBars,
+        intelligenceIndex: row.intelligenceIndex,
+        benchmarkSourceUrl: row.benchmarkSourceUrl,
+        benchmarkVersion: row.benchmarkVersion,
+        benchmarkVerifiedAt: row.benchmarkVerifiedAt,
         confidence: row.confidence,
         evaluationNotes: row.evaluationNotes,
         lastEvaluated: row.lastEvaluated,
         creditCostMin: row.creditCostMin,
         creditCostMax: row.creditCostMax,
+        creditCostConfigured: row.creditCostConfigured,
         creditTier: row.creditTier,
+        accessMode: row.accessMode,
+        capabilityStatus: row.capabilityStatus,
         capabilities: row.capabilities,
         searchAliases: row.searchAliases,
         contextWindow: row.contextWindow,

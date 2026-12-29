@@ -1,3 +1,8 @@
+import {
+  type AccessClass,
+  accessClassLabel,
+  legacyAccessClassFromTier,
+} from './access-classification'
 import type { ModelCatalogEntry } from './types'
 
 export type ModelAvailability = {
@@ -30,8 +35,22 @@ export function formatContextWindowTokens(
 }
 
 export function hasVerifiedVision(entry: ModelCatalogEntry): boolean {
+  if (entry.capabilityStatus) {
+    return entry.capabilityStatus.vision === 'supported'
+  }
   if (entry.visionStatus === undefined) return entry.capabilities.vision
   return entry.visionStatus === 'supported' && entry.capabilities.vision
+}
+
+export function formatAccessClass(entry: {
+  accessClass?: AccessClass | null
+  creditTier?: string
+}): string {
+  const accessClass: AccessClass | null =
+    entry.accessClass !== undefined
+      ? entry.accessClass
+      : legacyAccessClassFromTier(entry.creditTier ?? '')
+  return accessClassLabel(accessClass)
 }
 
 export function getModelAvailability(
@@ -53,23 +72,27 @@ export function getModelAvailability(
       selectable: false,
     }
   }
-  if (entry.evaluationStatus === 'pending') {
+  if (entry.capabilityStatus && entry.capabilityStatus.text !== 'supported') {
     return {
-      state: 'pending',
-      label: 'Belum dievaluasi',
+      state: 'unverified',
+      label: 'Tidak mendukung teks',
       reason: null,
       selectable: false,
     }
   }
-  if (
-    entry.evaluationStatus === 'failed' ||
-    entry.evaluationStatus === 'inconclusive' ||
-    entry.creditCost === null ||
-    entry.creditCost === undefined
-  ) {
+  if (entry.accessMode !== undefined && entry.accessClass === null) {
+    return {
+      state: 'pending',
+      label: 'Klasifikasi belum ditentukan',
+      reason:
+        'Isi Intelligence Index atau pilih klasifikasi Standard atau Premium.',
+      selectable: false,
+    }
+  }
+  if (entry.creditCost === null || entry.creditCost === undefined) {
     return {
       state: 'unverified',
-      label: 'Koneksi belum terverifikasi',
+      label: 'Belum dikonfigurasi',
       reason: null,
       selectable: false,
     }

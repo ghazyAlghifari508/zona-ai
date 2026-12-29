@@ -9,10 +9,15 @@ import {
   retireAdminModelInputSchema,
   updateAdminModelInputSchema,
 } from '../../lib/models/admin-model-input'
+import {
+  modelImportApplyRequestSchema,
+  modelImportRequestSchema,
+} from '../../lib/models/model-transfer'
 import { p3Manifest } from '../../lib/models/p3-manifest'
 import {
   cutoverP3CatalogCore,
   discoverAdminGatewayModelsCore,
+  getAdminModelCore,
   getModelSettingsCore,
   importAdminModelCore,
   listAdminModelsCore,
@@ -23,6 +28,12 @@ import {
   updateAdminModelCore,
   updateModelAvailabilityCore,
 } from '../core/admin-models'
+import { checkModelDiscoveryCore } from '../core/model-discovery'
+import {
+  applyModelImportCore,
+  exportAdminModelsCore,
+  previewModelImportCore,
+} from '../core/model-transfer'
 
 export const updateModelAvailabilitySchema = z.object({
   modelId: z.string().min(1),
@@ -46,12 +57,30 @@ export const getAdminModelsFn = createServerFn({ method: 'GET' })
     return listAdminModelsCore({ request, ...data })
   })
 
+export const getAdminModelFn = createServerFn({ method: 'GET' })
+  .validator((data: unknown) =>
+    z.object({ modelId: z.string().min(1).max(200) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const request = getRequest()
+    return getAdminModelCore({ request, modelId: data.modelId })
+  })
+
 export const discoverAdminGatewayModelsFn = createServerFn({
   method: 'GET',
 }).handler(async () => {
   const request = getRequest()
   return discoverAdminGatewayModelsCore({ request })
 })
+
+export const checkModelDiscoveryFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) =>
+    z.object({ modelId: z.string().max(200) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const request = getRequest()
+    return checkModelDiscoveryCore({ request, modelId: data.modelId })
+  })
 
 export const importAdminModelFn = createServerFn({ method: 'POST' })
   .validator((data: unknown) => createAdminModelInputSchema.parse(data))
@@ -99,6 +128,27 @@ export const publishAdminModelFn = createServerFn({ method: 'POST' })
     const request = getRequest()
     return publishAdminModelCore({ ...data, request })
   })
+
+export const exportAdminModelsFn = createServerFn({ method: 'POST' }).handler(
+  async () => exportAdminModelsCore({ request: getRequest() }),
+)
+
+export const previewModelImportFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => modelImportRequestSchema.parse(data))
+  .handler(async ({ data }) =>
+    previewModelImportCore({ request: getRequest(), content: data.content }),
+  )
+
+export const applyModelImportFn = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => modelImportApplyRequestSchema.parse(data))
+  .handler(async ({ data }) =>
+    applyModelImportCore({
+      request: getRequest(),
+      content: data.content,
+      mode: data.mode,
+      allowDisabledFallback: data.allowDisabledFallback,
+    }),
+  )
 
 export const stageP3CatalogFn = createServerFn({ method: 'POST' }).handler(() =>
   stageP3CatalogCore(getRequest()),

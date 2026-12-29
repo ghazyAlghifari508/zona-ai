@@ -6,16 +6,25 @@ import {
 } from '../../server/core/model-catalog'
 import { db } from '../db/index'
 import { modelAliases, modelCatalog, modelSettings } from '../db/schema'
+import { accessModeSchema } from './access-classification'
+import {
+  capabilitiesFromStatus,
+  capabilityStatusMapSchema,
+  legacyCapabilityStatus,
+} from './capabilities'
 import {
   catalogCapabilitiesSchema,
   catalogStatusSchema,
   confidenceSchema,
   creditTierSchema,
   evaluationStatusSchema,
+  intelligenceBarsValueSchema,
   intelligenceLevelSchema,
   routingProfileSchema,
   visionStatusSchema,
 } from './catalog-contract'
+import { intelligenceIndexSchema } from './intelligence'
+import { providerIconKeySchema, resolveProviderIconKey } from './provider-icons'
 
 const text = z.string().min(1)
 const timestamp = z.iso.datetime().nullable()
@@ -26,14 +35,22 @@ const model = z.strictObject({
   provider: text,
   vendor: text,
   description: z.string(),
+  iconKey: providerIconKeySchema.nullable().optional(),
   intelligenceLevel: intelligenceLevelSchema,
   intelligenceScore: z.number().int().min(0).max(100),
-  intelligenceBars: intelligenceLevelSchema,
+  intelligenceBars: intelligenceBarsValueSchema,
+  intelligenceIndex: intelligenceIndexSchema.optional(),
+  benchmarkSourceUrl: z.string().nullable().optional(),
+  benchmarkVersion: z.string().max(80).nullable().optional(),
+  benchmarkVerifiedAt: z.iso.date().nullable().optional(),
   confidence: confidenceSchema,
   lastEvaluated: z.string().nullable(),
   creditCostMin: z.number().int().nonnegative(),
   creditCostMax: z.number().int().nonnegative(),
+  creditCostConfigured: z.boolean().optional(),
   creditTier: creditTierSchema,
+  accessMode: accessModeSchema.optional(),
+  capabilityStatus: capabilityStatusMapSchema.optional(),
   capabilities: catalogCapabilitiesSchema,
   searchAliases: z.array(z.string()),
   contextWindow: z.number().int().nullable(),
@@ -121,10 +138,48 @@ export async function bootstrapModelCatalog(input: unknown, database = db) {
     if (existing.length > 0) return { initialized: false }
     await tx.insert(modelCatalog).values(
       models.map(
-        ({ status: _status, retiredAt: _retired, observedAt, ...row }) => ({
-          ...row,
-          observedAt: observedAt ? new Date(observedAt) : null,
-        }),
+        ({ status: _status, retiredAt: _retired, observedAt, ...row }) => {
+          const capabilityStatus =
+            row.capabilityStatus ??
+            legacyCapabilityStatus({
+              capabilities: row.capabilities,
+              visionStatus: row.visionStatus,
+            })
+          return {
+            ...row,
+            iconKey:
+              row.iconKey !== undefined
+                ? row.iconKey
+                : resolveProviderIconKey({
+                    vendor: row.vendor,
+                    provider: row.provider,
+                    routerModelId: row.routerModelId,
+                  }),
+            intelligenceLevel:
+              row.intelligenceLevel === 1 ||
+              row.intelligenceLevel === 2 ||
+              row.intelligenceLevel === 3 ||
+              row.intelligenceLevel === 4
+                ? row.intelligenceLevel
+                : 1,
+            intelligenceBars:
+              row.intelligenceBars === 0 ? 1 : (row.intelligenceBars ?? 1),
+            intelligenceIndex: row.intelligenceIndex ?? null,
+            benchmarkSourceUrl: row.benchmarkSourceUrl ?? null,
+            benchmarkVersion: row.benchmarkVersion ?? null,
+            benchmarkVerifiedAt: row.benchmarkVerifiedAt ?? null,
+            creditCostConfigured:
+              row.creditCostConfigured ??
+              (row.evaluationStatus === 'legacy' ||
+                row.evaluationStatus === 'verified'),
+            accessMode:
+              row.accessMode ??
+              (row.creditTier === 'premium' ? 'premium' : 'standard'),
+            capabilityStatus,
+            capabilities: capabilitiesFromStatus(capabilityStatus),
+            observedAt: observedAt ? new Date(observedAt) : null,
+          }
+        },
       ),
     )
     if (aliases.length) await tx.insert(modelAliases).values(aliases)

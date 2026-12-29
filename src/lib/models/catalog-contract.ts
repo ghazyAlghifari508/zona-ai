@@ -1,15 +1,28 @@
 import { z } from 'zod'
+import {
+  type AccessClass,
+  type AccessMode,
+  accessClassSchema,
+  accessModeSchema,
+  classifyModelAccess,
+  legacyAccessClassFromTier,
+} from './access-classification'
+import {
+  type CapabilityStatusMap,
+  type CatalogCapabilities,
+  capabilitiesFromStatus,
+  capabilityStatusMapSchema,
+  catalogCapabilitiesSchema,
+  legacyCapabilityStatus,
+} from './capabilities'
+import {
+  calculateIntelligenceBars,
+  intelligenceIndexSchema,
+} from './intelligence'
+import { type ProviderIconKey, providerIconKeySchema } from './provider-icons'
 
-export const catalogCapabilitiesSchema = z
-  .object({
-    text: z.boolean(),
-    vision: z.boolean(),
-    files: z.boolean(),
-    tools: z.boolean(),
-    reasoning: z.boolean(),
-    structuredOutput: z.boolean(),
-  })
-  .strict()
+export type { CapabilityStatusMap, CatalogCapabilities } from './capabilities'
+export { catalogCapabilitiesSchema }
 
 export const catalogStatusSchema = z.enum(['active', 'inactive', 'retired'])
 export const evaluationStatusSchema = z.enum([
@@ -46,6 +59,15 @@ export const intelligenceLevelSchema = z.union([
   z.literal(3),
   z.literal(4),
 ])
+export const intelligenceBarsValueSchema = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+])
+
 const creditCostSchema = z.union([
   z.number().int().nonnegative(),
   z
@@ -56,6 +78,7 @@ const creditCostSchema = z.union([
     .strict(),
   z.null(),
 ])
+
 export const catalogMetadataSchema = z
   .object({
     contextWindow: z.number().int().nullable(),
@@ -72,6 +95,14 @@ export const catalogMetadataSchema = z
   })
   .strict()
 
+export const benchmarkMetadataDtoSchema = z
+  .object({
+    sourceUrl: z.string().nullable(),
+    version: z.string().nullable(),
+    verifiedAt: z.string().nullable(),
+  })
+  .strict()
+
 export const catalogEntryDtoSchema = z
   .object({
     id: z.string().min(1),
@@ -80,13 +111,19 @@ export const catalogEntryDtoSchema = z
     provider: z.string().min(1),
     vendor: z.string().min(1),
     description: z.string(),
+    iconKey: providerIconKeySchema.nullable(),
     intelligenceLevel: intelligenceLevelSchema,
     intelligenceScore: z.number().int(),
-    intelligenceBars: intelligenceLevelSchema,
+    intelligenceIndex: intelligenceIndexSchema,
+    intelligenceBars: intelligenceBarsValueSchema.nullable(),
     confidence: confidenceSchema,
+    benchmark: benchmarkMetadataDtoSchema,
+    accessMode: accessModeSchema,
+    accessClass: accessClassSchema.nullable(),
     creditCost: creditCostSchema,
     creditTier: creditTierSchema,
     capabilities: catalogCapabilitiesSchema,
+    capabilityStatus: capabilityStatusMapSchema,
     searchAliases: z.array(z.string()),
     aliasIds: z.array(z.string()),
     evaluationStatus: evaluationStatusSchema,
@@ -127,7 +164,6 @@ export type CatalogListQuery = z.infer<typeof catalogListQuerySchema>
 export type CatalogListPage = z.infer<typeof catalogListPageSchema>
 export type CatalogEntryDto = z.infer<typeof catalogEntryDtoSchema>
 export type CatalogHistoryLabelDto = z.infer<typeof catalogHistoryLabelSchema>
-export type CatalogCapabilities = z.infer<typeof catalogCapabilitiesSchema>
 
 export interface CatalogSeedRow {
   id: string
@@ -136,15 +172,23 @@ export interface CatalogSeedRow {
   provider: string
   vendor: string
   description: string
+  iconKey: ProviderIconKey | null
   intelligenceLevel: 1 | 2 | 3 | 4
   intelligenceScore: number
   intelligenceBars: 1 | 2 | 3 | 4
+  intelligenceIndex: number | null
+  benchmarkSourceUrl: string | null
+  benchmarkVersion: string | null
+  benchmarkVerifiedAt: string | null
   confidence: 'high' | 'medium' | 'low'
   evaluationNotes: string | null
   lastEvaluated: string | null
   creditCostMin: number
   creditCostMax: number
+  creditCostConfigured: boolean
   creditTier: 'economy' | 'balanced' | 'premium' | 'adaptive'
+  accessMode: AccessMode
+  capabilityStatus: CapabilityStatusMap
   capabilities: CatalogCapabilities
   searchAliases: string[]
   contextWindow: number | null
@@ -183,6 +227,20 @@ export function toCatalogEntryDto(
   aliasIds: readonly string[] = [],
 ): CatalogEntryDto {
   const hasPricing = row.pricingInput !== null || row.pricingOutput !== null
+  const capabilityStatus =
+    row.capabilityStatus ??
+    legacyCapabilityStatus({
+      capabilities: row.capabilities,
+      visionStatus: row.visionStatus,
+    })
+  const accessMode: AccessMode =
+    row.accessMode ?? (row.creditTier === 'premium' ? 'premium' : 'standard')
+  const intelligenceIndex = row.intelligenceIndex ?? null
+  const accessClass: AccessClass | null = classifyModelAccess(
+    accessMode,
+    intelligenceIndex,
+  )
+  const creditCostConfigured = row.creditCostConfigured ?? true
   return {
     id: row.id,
     routerModelId: row.routerModelId,
@@ -190,21 +248,27 @@ export function toCatalogEntryDto(
     provider: row.provider,
     vendor: row.vendor,
     description: row.description,
+    iconKey: row.iconKey ?? null,
     intelligenceLevel: row.intelligenceLevel,
     intelligenceScore: row.intelligenceScore,
-    intelligenceBars: row.intelligenceBars,
+    intelligenceIndex,
+    intelligenceBars: calculateIntelligenceBars(intelligenceIndex),
     confidence: confidenceSchema.parse(row.confidence),
-    creditCost:
-      row.evaluationStatus === 'legacy' || row.evaluationStatus === 'verified'
-        ? row.creditCostMin === row.creditCostMax
-          ? row.creditCostMin
-          : { min: row.creditCostMin, max: row.creditCostMax }
-        : null,
-    creditTier: row.creditTier,
-    capabilities: {
-      ...row.capabilities,
-      vision: row.visionStatus === 'supported' && row.capabilities.vision,
+    benchmark: {
+      sourceUrl: row.benchmarkSourceUrl ?? null,
+      version: row.benchmarkVersion ?? null,
+      verifiedAt: row.benchmarkVerifiedAt ?? null,
     },
+    accessMode,
+    accessClass,
+    creditCost: creditCostConfigured
+      ? row.creditCostMin === row.creditCostMax
+        ? row.creditCostMin
+        : { min: row.creditCostMin, max: row.creditCostMax }
+      : null,
+    creditTier: row.creditTier,
+    capabilities: capabilitiesFromStatus(capabilityStatus),
+    capabilityStatus,
     searchAliases: row.searchAliases,
     aliasIds: [...aliasIds],
     evaluationStatus: row.evaluationStatus,
@@ -226,4 +290,10 @@ export function toCatalogEntryDto(
       speedClass: row.speedClass,
     },
   }
+}
+
+export function accessClassOfDto(
+  entry: Pick<CatalogEntryDto, 'accessClass' | 'creditTier'>,
+): AccessClass {
+  return entry.accessClass ?? legacyAccessClassFromTier(entry.creditTier)
 }

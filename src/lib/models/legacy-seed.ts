@@ -1,4 +1,6 @@
-import type { CatalogSeedRow } from './catalog-contract'
+import { capabilitiesFromStatus, legacyCapabilityStatus } from './capabilities'
+import { type CatalogSeedRow, creditTierSchema } from './catalog-contract'
+import { resolveProviderIconKey } from './provider-icons'
 import { modelRegistry } from './registry'
 
 export const LEGACY_IDENTITY_ALIASES: Readonly<Record<string, string>> = {
@@ -102,6 +104,14 @@ export function buildLegacyCatalogSeed(): CatalogSeedRow[] {
               : 'general'
 
     const canonicalId = entry.id === 'auto' ? 'auto' : entry.routerModelId
+    const visionStatus: CatalogSeedRow['visionStatus'] = entry.capabilities
+      .vision
+      ? 'unverified'
+      : 'unsupported'
+    const capabilityStatus = legacyCapabilityStatus({
+      capabilities: entry.capabilities,
+      visionStatus,
+    })
     return {
       id: canonicalId,
       routerModelId: entry.routerModelId,
@@ -109,16 +119,28 @@ export function buildLegacyCatalogSeed(): CatalogSeedRow[] {
       provider: entry.provider,
       vendor: entry.vendor,
       description: entry.description,
+      iconKey: resolveProviderIconKey({
+        vendor: entry.vendor,
+        provider: entry.provider,
+        routerModelId: entry.routerModelId,
+      }),
       intelligenceLevel: entry.intelligenceLevel,
       intelligenceScore: entry.intelligenceScore,
       intelligenceBars: entry.intelligenceBars,
+      intelligenceIndex: null,
+      benchmarkSourceUrl: null,
+      benchmarkVersion: null,
+      benchmarkVerifiedAt: null,
       confidence: entry.confidence,
       evaluationNotes: entry.evaluationNotes ?? null,
       lastEvaluated: entry.lastEvaluated ?? null,
       creditCostMin: cost.min,
       creditCostMax: cost.max,
-      creditTier: entry.creditTier,
-      capabilities: entry.capabilities,
+      creditCostConfigured: true,
+      creditTier: creditTierSchema.parse(entry.creditTier),
+      accessMode: entry.creditTier === 'premium' ? 'premium' : 'standard',
+      capabilityStatus,
+      capabilities: capabilitiesFromStatus(capabilityStatus),
       searchAliases: collectSearchAliases(
         entry.id,
         entry.routerModelId,
@@ -136,7 +158,7 @@ export function buildLegacyCatalogSeed(): CatalogSeedRow[] {
       evaluationStatus: 'legacy',
       evaluationSuiteVersion: null,
       evidenceRef: null,
-      visionStatus: entry.capabilities.vision ? 'unverified' : 'unsupported',
+      visionStatus,
       visionEvidence: entry.capabilities.vision
         ? 'legacy-registry-claim'
         : null,

@@ -26,6 +26,7 @@ import {
   type ResponseRating,
 } from '../chat/response-rating'
 import type { ResponsePart } from '../generative-ui/parts'
+import type { CapabilityStatusMap } from '../models/capabilities'
 import type { CatalogCapabilities } from '../models/catalog-contract'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
@@ -785,15 +786,27 @@ export const modelCatalog = pgTable(
     provider: text('provider').notNull(),
     vendor: text('vendor').notNull(),
     description: text('description').notNull(),
+    iconKey: text('icon_key'),
     intelligenceLevel: integer('intelligence_level').notNull(),
     intelligenceScore: integer('intelligence_score').notNull(),
     intelligenceBars: integer('intelligence_bars').notNull(),
+    intelligenceIndex: real('intelligence_index'),
+    benchmarkSourceUrl: text('benchmark_source_url'),
+    benchmarkVersion: text('benchmark_version'),
+    benchmarkVerifiedAt: text('benchmark_verified_at'),
     confidence: text('confidence').notNull(),
     evaluationNotes: text('evaluation_notes'),
     lastEvaluated: text('last_evaluated'),
     creditCostMin: integer('credit_cost_min').notNull(),
     creditCostMax: integer('credit_cost_max').notNull(),
+    creditCostConfigured: boolean('credit_cost_configured')
+      .notNull()
+      .default(true),
     creditTier: text('credit_tier').notNull(),
+    accessMode: text('access_mode').notNull().default('standard'),
+    capabilityStatus: jsonb('capability_status')
+      .$type<CapabilityStatusMap>()
+      .notNull(),
     capabilities: jsonb('capabilities').$type<CatalogCapabilities>().notNull(),
     searchAliases: jsonb('search_aliases').$type<string[]>().notNull(),
     contextWindow: integer('context_window'),
@@ -829,6 +842,18 @@ export const modelCatalog = pgTable(
     check(
       'model_catalog_vision_status_check',
       sql`${table.visionStatus} in ('supported','unsupported','unverified','inconclusive','not-tested')`,
+    ),
+    check(
+      'model_catalog_access_mode_check',
+      sql`${table.accessMode} in ('auto','standard','premium')`,
+    ),
+    check(
+      'model_catalog_intelligence_index_check',
+      sql`${table.intelligenceIndex} is null or ${table.intelligenceIndex} >= 0`,
+    ),
+    check(
+      'model_catalog_credit_range_check',
+      sql`${table.creditCostMin} <= ${table.creditCostMax}`,
     ),
   ],
 )

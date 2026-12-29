@@ -1,3 +1,6 @@
+import { type AccessMode, classifyModelAccess } from './access-classification'
+import type { CapabilityStatusMap } from './capabilities'
+
 export type CatalogStatus = 'active' | 'inactive' | 'retired'
 
 export type CatalogEvaluationStatus =
@@ -19,6 +22,10 @@ export interface CatalogIdentityRow {
     vision: boolean
     files: boolean
   }
+  intelligenceIndex?: number | null
+  accessMode?: AccessMode
+  creditCostConfigured?: boolean
+  capabilityStatus?: CapabilityStatusMap
 }
 
 const AUTO_MODEL_ID = 'auto'
@@ -62,7 +69,25 @@ export function isCatalogEntryEvaluated(
 export function isCatalogEntryEligible(
   entry: CatalogIdentityRow | null | undefined,
 ): entry is CatalogIdentityRow {
-  return isCatalogEntryEvaluated(entry) && entry.status === 'active'
+  if (!entry || entry.isVirtual) return false
+  if (entry.status !== 'active') return false
+  if (entry.capabilityStatus) {
+    if (entry.capabilityStatus.text !== 'supported') return false
+  } else if (!entry.capabilities.text) {
+    return false
+  }
+  if (entry.creditCostConfigured === false) return false
+  if (entry.accessMode !== undefined) {
+    if (
+      classifyModelAccess(entry.accessMode, entry.intelligenceIndex ?? null) ===
+      null
+    ) {
+      return false
+    }
+  } else if (!isCatalogEntryEvaluated(entry)) {
+    return false
+  }
+  return true
 }
 
 export function reconcileModelPreference(

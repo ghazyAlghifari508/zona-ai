@@ -14,7 +14,7 @@ export interface ModelRegistryEntry {
   enabled: boolean
   isDefault?: boolean
   creditCost: number | { min: number; max: number }
-  creditTier: 'economy' | 'balanced' | 'premium' | 'adaptive'
+  creditTier: string
   capabilities: {
     text: boolean
     vision: boolean
@@ -42,13 +42,30 @@ export interface ModelCatalogEntry {
   displayName: string
   provider: string
   vendor: string
+  description: string
+  iconKey?: string | null
   intelligenceLevel: ModelRegistryEntry['intelligenceLevel']
   intelligenceScore: number
-  intelligenceBars: ModelRegistryEntry['intelligenceBars']
+  intelligenceIndex?: number | null
+  intelligenceBars?: 0 | 1 | 2 | 3 | 4 | 5 | null
   confidence: ModelRegistryEntry['confidence']
-  description: string
+  benchmark?: {
+    sourceUrl: string | null
+    version: string | null
+    verifiedAt: string | null
+  }
+  accessMode?: 'auto' | 'standard' | 'premium'
+  accessClass?: 'standard' | 'premium' | null
+  capabilityStatus?: {
+    text: 'supported' | 'unsupported' | 'unknown'
+    vision: 'supported' | 'unsupported' | 'unknown'
+    reasoning: 'supported' | 'unsupported' | 'unknown'
+    tools: 'supported' | 'unsupported' | 'unknown'
+    structuredOutput: 'supported' | 'unsupported' | 'unknown'
+    files: 'supported' | 'unsupported' | 'unknown'
+  }
   isDefault: boolean
-  creditTier: ModelRegistryEntry['creditTier']
+  creditTier: string
   creditCost: ModelRegistryEntry['creditCost'] | null
   capabilities: ModelRegistryEntry['capabilities']
   isActive?: boolean

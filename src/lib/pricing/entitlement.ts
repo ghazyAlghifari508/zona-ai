@@ -1,10 +1,14 @@
+import {
+  type AccessClass,
+  legacyAccessClassFromTier,
+} from '../models/access-classification'
 import { ZonaApiError } from '../utils/errors'
 import { hasPremiumAccess, type PlanId } from './plans'
 
 /**
  * Minimal shape shared by the public catalog DTO and the chat catalog entry.
- * Premium access is a package entitlement; the model's `creditTier` is the
- * canonical classification produced by the evaluation pipeline (P1/P3).
+ * Premium access is a package entitlement; the effective access class comes
+ * from the canonical registry classification.
  */
 export interface EntitlementModel {
   id: string
@@ -12,40 +16,45 @@ export interface EntitlementModel {
   vendor: string
   provider: string
   creditTier: string
+  accessClass?: AccessClass | null
+  iconKey?: string | null
+  isDefault?: boolean
   isActive?: boolean
   status?: 'active' | 'inactive' | 'retired'
-  evaluationStatus?:
-    | 'legacy'
-    | 'pending'
-    | 'verified'
-    | 'failed'
-    | 'inconclusive'
   creditCost?: number | { min: number; max: number } | null
+  capabilities?: { text: boolean; vision: boolean; files: boolean }
 }
 
-export function isPremiumModel(entry: { creditTier: string }): boolean {
-  return entry.creditTier === 'premium'
+function accessClassOf(entry: {
+  accessClass?: AccessClass | null
+  creditTier?: string
+}): AccessClass | null {
+  if (entry.accessClass !== undefined) return entry.accessClass
+  if (entry.creditTier === undefined) return null
+  return legacyAccessClassFromTier(entry.creditTier)
+}
+
+export function isPremiumModel(entry: {
+  accessClass?: AccessClass | null
+  creditTier?: string
+}): boolean {
+  return accessClassOf(entry) === 'premium'
 }
 
 /** A premium model that is actually purchasable/usable, not merely listed. */
 export function isShowcaseModel(entry: EntitlementModel): boolean {
+  if (entry.isDefault === true) return false
   if (!isPremiumModel(entry)) return false
   if (entry.isActive === false) return false
   if (entry.status !== undefined && entry.status !== 'active') return false
-  if (
-    entry.evaluationStatus === 'pending' ||
-    entry.evaluationStatus === 'failed' ||
-    entry.evaluationStatus === 'inconclusive'
-  ) {
-    return false
-  }
   if (entry.creditCost === null) return false
+  if (entry.capabilities && !entry.capabilities.text) return false
   return true
 }
 
 export function isEntitledToModel(
   planId: PlanId,
-  entry: { creditTier: string },
+  entry: { accessClass?: AccessClass | null; creditTier?: string },
 ): boolean {
   return !isPremiumModel(entry) || hasPremiumAccess(planId)
 }
@@ -57,7 +66,11 @@ export function isEntitledToModel(
  */
 export function assertModelEntitlement(
   planId: PlanId,
-  model: { creditTier: string; displayName?: string },
+  model: {
+    accessClass?: AccessClass | null
+    creditTier?: string
+    displayName?: string
+  },
 ): void {
   if (isEntitledToModel(planId, model)) return
   throw new ZonaApiError(
@@ -73,7 +86,8 @@ export function assertModelEntitlement(
 export interface PremiumModelGroup {
   vendor: string
   provider: string
-  models: Array<{ id: string; displayName: string }>
+  iconKey?: string | null
+  models: Array<{ id: string; displayName: string; iconKey: string | null }>
 }
 
 export interface PremiumShowcase {
@@ -105,9 +119,14 @@ export function buildPremiumShowcase(
     const group = groups.get(key) ?? {
       vendor,
       provider: entry.provider,
+      iconKey: entry.iconKey ?? null,
       models: [],
     }
-    group.models.push({ id: entry.id, displayName: entry.displayName })
+    group.models.push({
+      id: entry.id,
+      displayName: entry.displayName,
+      iconKey: entry.iconKey ?? null,
+    })
     groups.set(key, group)
   }
 

@@ -45,12 +45,16 @@ export async function resolveInferenceModel(
     if (!resolved) {
       throw new AppError('Model Auto tidak tersedia', 400, 'ERR-003')
     }
-    assertModelEntitlement(input.planId, { creditTier: resolved.tier })
+    const resolvedAccess = resolved.tier === 'premium' ? 'premium' : 'standard'
+    assertModelEntitlement(input.planId, {
+      accessClass: resolvedAccess,
+      creditTier: resolved.tier,
+    })
     return {
       modelId: resolved.id,
       routerModelId: resolved.routerModelId,
       cost: resolved.cost,
-      creditTier: resolved.tier,
+      creditTier: resolvedAccess,
       reason: resolved.reason,
     }
   }
@@ -65,6 +69,7 @@ export async function resolveInferenceModel(
   }
 
   assertModelEntitlement(input.planId, {
+    accessClass: entry.accessClass,
     creditTier: entry.creditTier,
     displayName: entry.displayName,
   })
@@ -81,7 +86,7 @@ export async function resolveInferenceModel(
     modelId: entry.id,
     routerModelId: entry.routerModelId,
     cost,
-    creditTier: entry.creditTier,
+    creditTier: entry.accessClass ?? entry.creditTier,
   }
 }
 
@@ -90,7 +95,12 @@ export async function requireVisionCapable(
   database?: CatalogDatabase,
 ): Promise<void> {
   const entry = await getEligibleModel(modelId, database)
-  if (entry?.visionStatus !== 'supported' || !entry.capabilities.vision) {
+  const visionSupported =
+    entry !== null &&
+    (entry.capabilityStatus
+      ? entry.capabilityStatus.vision === 'supported'
+      : entry.visionStatus === 'supported' && entry.capabilities.vision)
+  if (!visionSupported) {
     throw new AppError('Model tidak mendukung gambar', 400, 'ERR-003')
   }
 }

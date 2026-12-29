@@ -20,12 +20,28 @@ function readPositiveEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
 }
 
+const gatewayCapabilitiesSchema = z.object({
+  vision: z.boolean().optional(),
+  tools: z.boolean().optional(),
+  reasoning: z.boolean().optional(),
+  search: z.boolean().optional(),
+  pdf: z.boolean().optional(),
+  contextWindow: z.number().int().positive().nullable().optional(),
+  maxOutput: z.number().int().positive().nullable().optional(),
+})
+
 const gatewayModelSchema = z.object({
-  id: z.string().min(1),
+  id: z
+    .string()
+    .transform((value) => value.trim())
+    .pipe(z.string().min(1)),
   name: z.string().nullable().optional(),
+  owned_by: z.string().nullable().optional(),
+  context_length: z.number().int().positive().nullable().optional(),
+  max_completion_tokens: z.number().int().positive().nullable().optional(),
   context_window: z.number().int().positive().nullable().optional(),
   max_output: z.number().int().positive().nullable().optional(),
-  owned_by: z.string().nullable().optional(),
+  capabilities: gatewayCapabilitiesSchema.optional(),
 })
 
 const gatewayModelListSchema = z.object({ data: z.array(gatewayModelSchema) })
@@ -49,6 +65,30 @@ export const gatewayModelSchemaOut = z.object({
 })
 
 export type GatewayModelDiscovery = z.infer<typeof gatewayModelSchemaOut>
+
+export const catalogFetchFailureKindSchema = z.enum([
+  'connection_unavailable',
+  'auth_failure',
+  'timeout',
+  'invalid_response',
+  'discovery_unavailable',
+])
+
+export type CatalogFetchFailureKind = z.infer<
+  typeof catalogFetchFailureKindSchema
+>
+
+export type GatewayCatalogFetchResult =
+  | {
+      ok: true
+      models: GatewayModelDiscovery[]
+      httpStatus: number
+    }
+  | {
+      ok: false
+      kind: CatalogFetchFailureKind
+      httpStatus: number | null
+    }
 
 export const probeOutcomeSchema = z.enum([
   'valid',
@@ -155,29 +195,105 @@ async function parseJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function discoverGatewayModels(
+function isTimeoutError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'AbortError' || error.name === 'TimeoutError')
+  )
+}
+
+function catalogFailureForStatus(status: number): CatalogFetchFailureKind {
+  if (status === 401 || status === 403) return 'auth_failure'
+  return 'discovery_unavailable'
+}
+
+function mapGatewayModel(
+  model: z.infer<typeof gatewayModelSchema>,
+): GatewayModelDiscovery {
+  return {
+    id: model.id,
+    label: model.name?.trim() ? model.name.trim() : null,
+    contextWindow:
+      model.context_length ??
+      model.context_window ??
+      model.capabilities?.contextWindow ??
+      null,
+    maxOutput:
+      model.max_completion_tokens ??
+      model.max_output ??
+      model.capabilities?.maxOutput ??
+      null,
+    provider: model.owned_by?.trim() ? model.owned_by.trim() : null,
+  }
+}
+
+export async function fetchGatewayCatalog(
   overrides: ProbeConfigOverrides = {},
-): Promise<GatewayModelDiscovery[]> {
-  const config = { ...getGatewayProbeConfig(), ...overrides }
+): Promise<GatewayCatalogFetchResult> {
+  let config: GatewayProbeConfig
+  try {
+    config = { ...getGatewayProbeConfig(), ...overrides }
+  } catch {
+    return {
+      ok: false,
+      kind: 'discovery_unavailable',
+      httpStatus: null,
+    }
+  }
+
+  let endpoint: string
+  try {
+    endpoint = resolveGatewayEndpoint(config.baseUrl, '/models')
+  } catch {
+    return {
+      ok: false,
+      kind: 'discovery_unavailable',
+      httpStatus: null,
+    }
+  }
+
   const { signal, cleanup } = withTimeout(config)
   try {
-    const response = await config.fetchImpl(
-      resolveGatewayEndpoint(config.baseUrl, '/models'),
-      { headers: authHeaders(config), signal },
-    )
-    if (!response.ok) return []
+    const response = await config.fetchImpl(endpoint, {
+      headers: authHeaders(config),
+      signal,
+    })
+    if (!response.ok) {
+      return {
+        ok: false,
+        kind: catalogFailureForStatus(response.status),
+        httpStatus: response.status,
+      }
+    }
     const parsed = gatewayModelListSchema.safeParse(await parseJson(response))
-    if (!parsed.success) return []
-    return parsed.data.data.map((model) => ({
-      id: model.id,
-      label: model.name?.trim() ? model.name.trim() : null,
-      contextWindow: model.context_window ?? null,
-      maxOutput: model.max_output ?? null,
-      provider: model.owned_by?.trim() ? model.owned_by.trim() : null,
-    }))
+    if (!parsed.success) {
+      return {
+        ok: false,
+        kind: 'invalid_response',
+        httpStatus: response.status,
+      }
+    }
+    return {
+      ok: true,
+      models: parsed.data.data.map(mapGatewayModel),
+      httpStatus: response.status,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      kind: isTimeoutError(error) ? 'timeout' : 'connection_unavailable',
+      httpStatus: null,
+    }
   } finally {
     cleanup()
   }
+}
+
+export async function discoverGatewayModels(
+  overrides: ProbeConfigOverrides = {},
+): Promise<GatewayModelDiscovery[]> {
+  const result = await fetchGatewayCatalog(overrides)
+  return result.ok ? result.models : []
 }
 
 function classifyHttpStatus(status: number): ProbeOutcome {
@@ -228,8 +344,11 @@ export async function probeModelConnection(
 ): Promise<ConnectionProbe> {
   const config = { ...getGatewayProbeConfig(), ...overrides }
   const started = Date.now()
-  const listing =
-    overrides.listing ?? (await discoverGatewayModels(config).catch(() => []))
+  const listing: readonly GatewayModelDiscovery[] =
+    overrides.listing ??
+    (await fetchGatewayCatalog(config).then((result) =>
+      result.ok ? result.models : [],
+    ))
   const listed = listing.some((model) => model.id === modelId)
   const discovered = listing.find((model) => model.id === modelId)
 
@@ -289,10 +408,7 @@ export async function probeModelConnection(
       outcome = 'valid'
       break
     } catch (error) {
-      outcome =
-        error instanceof Error && error.name === 'AbortError'
-          ? 'timeout'
-          : 'upstream_error'
+      outcome = isTimeoutError(error) ? 'timeout' : 'upstream_error'
       break
     } finally {
       cleanup()

@@ -1,3 +1,4 @@
+import type { CapabilityStatusMap } from './capabilities'
 import type { CatalogCapabilities } from './catalog-contract'
 import {
   evidenceRef,
@@ -7,6 +8,7 @@ import {
   routeMetadata,
 } from './p1-evidence'
 import { p1SuiteVersion, p1TaskCategories } from './p1-suite'
+import { type ProviderIconKey, resolveProviderIconKey } from './provider-icons'
 
 export type P1CatalogTier = 'premium' | 'standard' | 'unpublished'
 
@@ -22,13 +24,21 @@ export interface P1CatalogEntryPlan {
     provider: string
     vendor: string
     description: string
+    iconKey: ProviderIconKey | null
     intelligenceLevel: 1 | 2 | 3 | 4
     intelligenceScore: number
     intelligenceBars: 1 | 2 | 3 | 4
+    intelligenceIndex: number | null
+    benchmarkSourceUrl: string | null
+    benchmarkVersion: string | null
+    benchmarkVerifiedAt: string | null
     confidence: 'high' | 'medium' | 'low'
     creditCostMin: number
     creditCostMax: number
+    creditCostConfigured: boolean
     creditTier: 'economy' | 'balanced' | 'premium' | 'adaptive'
+    accessMode: 'auto' | 'standard' | 'premium'
+    capabilityStatus: CapabilityStatusMap
     capabilities: CatalogCapabilities
     searchAliases: string[]
     contextWindow: number | null
@@ -190,6 +200,22 @@ export function planP1Integration(input: unknown): P1CatalogEntryPlan[] {
     const credit = evaluated ? (row.credit ?? 0) : 0
     const reason = unavailableReason(row)
     const capabilities = capabilitiesOf(row)
+    const visionStatus = visionStatusOf(row)
+    const capabilityStatus: CapabilityStatusMap = {
+      text: capabilities.text ? 'supported' : 'unsupported',
+      vision:
+        visionStatus === 'supported'
+          ? 'supported'
+          : visionStatus === 'unverified' || visionStatus === 'inconclusive'
+            ? 'unknown'
+            : 'unsupported',
+      reasoning: capabilities.reasoning ? 'supported' : 'unsupported',
+      tools: capabilities.tools ? 'supported' : 'unsupported',
+      structuredOutput: capabilities.structuredOutput
+        ? 'supported'
+        : 'unsupported',
+      files: capabilities.files ? 'supported' : 'unsupported',
+    }
     const aliases = Array.from(
       new Set([
         row.displayName,
@@ -216,13 +242,25 @@ export function planP1Integration(input: unknown): P1CatalogEntryPlan[] {
           provider: row.provider,
           vendor: metadata.developer,
           description: metadata.description,
+          iconKey: resolveProviderIconKey({
+            vendor: metadata.developer,
+            provider: row.provider,
+            routerModelId: row.route,
+          }),
           intelligenceLevel: bars,
           intelligenceScore: evaluated ? Math.round(row.weightedScore ?? 0) : 0,
           intelligenceBars: bars,
+          intelligenceIndex: null,
+          benchmarkSourceUrl: null,
+          benchmarkVersion: null,
+          benchmarkVerifiedAt: null,
           confidence: evaluated ? 'medium' : 'low',
           creditCostMin: credit,
           creditCostMax: credit,
+          creditCostConfigured: true,
           creditTier: creditTierOf(bars),
+          accessMode: tier === 'premium' ? 'premium' : 'standard',
+          capabilityStatus,
           capabilities,
           searchAliases: aliases,
           contextWindow: row.capabilities?.contextAdvertisedTokens ?? null,
@@ -236,7 +274,7 @@ export function planP1Integration(input: unknown): P1CatalogEntryPlan[] {
           evaluationStatus: evaluated ? 'verified' : 'inconclusive',
           evaluationSuiteVersion: p1SuiteVersion,
           evidenceRef: ref,
-          visionStatus: visionStatusOf(row),
+          visionStatus,
           visionEvidence: visionEvidenceOf(row),
           provenance: 'zona-p1-benchmark',
           observedAt: new Date(report.generatedAt),

@@ -28,6 +28,7 @@ export const listAdminModelsSchema = z
     search: optionalFilter,
     provider: optionalFilter,
     status: z.enum(['active', 'inactive']).optional(),
+    accessClass: z.enum(['standard', 'premium']).optional(),
   })
   .strict()
 

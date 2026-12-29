@@ -19,33 +19,18 @@ export type GenerativeUiCapabilityEvidence = {
   confidence: 'high' | 'medium' | 'low'
 }
 
-// Evidence from docs/model-capability-probe.md: gateway capabilities.tools under-reports.
-const PROBE_TOOL_MODELS = new Set([
-  'cx/gpt-6-luna',
-  'cx/gpt-6.1-sol',
-  'cx/gpt-6.1-terra',
-  'cx/gpt-6.2-sol',
-  'gcli/grok-4.7',
-  'gh/gpt-4.1',
-  'gh/gpt-4o',
-  'zro-prod/zro/deepseek-v4.1-flash',
-])
-
 export function selectGenerativeUiStrategy(
   entry: GenerativeUiCapabilityEvidence | null | undefined,
 ): GenerativeUiStrategy {
   if (!entry) return 'plain-markdown'
   if (!entry.capabilities.text) return 'plain-markdown'
-  if (entry.evaluationStatus === 'failed' || entry.confidence === 'low') {
+  if (
+    entry.evaluationStatus === 'failed' ||
+    (entry.confidence === 'low' && entry.evaluationStatus !== 'pending')
+  ) {
     return 'plain-markdown'
   }
   if (entry.capabilities.tools) return 'native-tools'
-  if (entry.modelId && PROBE_TOOL_MODELS.has(entry.modelId)) {
-    return 'native-tools'
-  }
   if (entry.capabilities.structuredOutput) return 'structured-text'
-  if (entry.modelId && PROBE_TOOL_MODELS.has(entry.modelId)) {
-    return 'structured-text'
-  }
   return 'plain-markdown'
 }

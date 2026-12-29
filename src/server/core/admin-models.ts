@@ -17,6 +17,7 @@ import {
   sanitizeAuditText,
 } from '../../lib/admin/audit-metadata'
 import {
+  type AdminModelListItem,
   type AdminModelListResponse,
   adminModelListResponseSchema,
   type ListAdminModelsInput,
@@ -32,7 +33,16 @@ import {
   modelSettings,
 } from '../../lib/db/schema'
 import {
+  type AccessMode,
+  accessModeSchema,
+} from '../../lib/models/access-classification'
+import {
+  type ModelActivationConfig,
+  modelActivationBlockers,
+} from '../../lib/models/activation'
+import {
   adminModelIdSchema,
+  type BenchmarkInput,
   type CreateAdminModelInput,
   createAdminModelInputSchema,
   type PublishAdminModelInput,
@@ -42,9 +52,19 @@ import {
   updateAdminModelInputSchema,
 } from '../../lib/models/admin-model-input'
 import {
+  type CapabilityStatusMap,
+  capabilitiesFromStatus,
+  capabilityStatusFromRecord,
+  defaultCapabilityStatus,
+  legacyCapabilityStatus,
+  mergeCapabilityStatus,
+} from '../../lib/models/capabilities'
+import {
+  type CatalogHistoryLabelDto,
   catalogStatusSchema,
   toCatalogEntryDto,
 } from '../../lib/models/catalog-contract'
+import { creditTierForCost } from '../../lib/models/credit-tier'
 import {
   type ConnectionProbe,
   discoverGatewayModels,
@@ -55,15 +75,59 @@ import {
 import { planP3Cutover } from '../../lib/models/p3-cutover'
 import { loadEvaluation } from '../../lib/models/p3-evidence.server'
 import { inspectP3Scope, p3Manifest } from '../../lib/models/p3-manifest'
+import { resolveProviderIconKey } from '../../lib/models/provider-icons'
 import { checkRateLimit } from '../../lib/security/rate-limit'
 import { AppError } from '../../lib/utils/errors'
 import {
   findHistoricalModelLabel,
   invalidateCatalogCache,
-  isCatalogModelEvaluated,
   loadCatalogSnapshot,
   normalizeCatalogRow,
 } from './model-catalog'
+import {
+  evaluateModelDiscovery,
+  MODEL_DISCOVERY_MESSAGES,
+  type ModelDiscoveryDeps,
+  type ModelDiscoveryOutcome,
+} from './model-discovery'
+
+if (typeof window !== 'undefined') {
+  throw new Error('src/server/core/admin-models.ts is server-only')
+}
+
+type CatalogRow = typeof modelCatalog.$inferSelect
+type SettingRow = typeof modelSettings.$inferSelect
+
+type AdminMutationResult = {
+  success: true
+  modelId: string
+  status: string
+  evaluationStatus: string
+}
+
+interface ModelRecord {
+  row: CatalogRow
+  setting: SettingRow | null
+  label: CatalogHistoryLabelDto
+}
+
+const MODEL_CONFIG_FIELDS = {
+  intelligenceLevel: 1,
+  intelligenceScore: 0,
+  intelligenceBars: 1,
+  confidence: 'low',
+  creditCostMin: 0,
+  creditCostMax: 0,
+  creditTier: 'adaptive',
+  category: 'general',
+  speedClass: 'unknown',
+  routingProfile: 'general',
+  routingPriority: 0,
+  isVirtual: false,
+  evaluationStatus: 'pending',
+  visionStatus: 'not-tested',
+  provenance: 'admin-config',
+} as const
 
 function modelAuditMetadata(
   session: AuthSession,
@@ -80,16 +144,226 @@ function modelAuditMetadata(
   })
 }
 
-export async function stageP3CatalogCore(request: Request) {
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === '23505'
+  )
+}
+
+function capabilityStatusOfRow(
+  row: Pick<CatalogRow, 'capabilities' | 'capabilityStatus' | 'visionStatus'>,
+): CapabilityStatusMap {
+  return (
+    capabilityStatusFromRecord(row.capabilityStatus) ??
+    legacyCapabilityStatus({
+      capabilities: row.capabilities,
+      visionStatus: row.visionStatus,
+    })
+  )
+}
+
+function assertModelActivatable(input: ModelActivationConfig): void {
+  const blockers = modelActivationBlockers(input)
+  if (blockers.length > 0) {
+    throw new AppError(
+      `Model belum dapat diaktifkan: ${blockers.join(' ')}`,
+      400,
+      'ERR-MODEL-CONFIG',
+    )
+  }
+}
+
+function discoveryFailureError(
+  outcome: ModelDiscoveryOutcome,
+  modelId: string,
+): AppError {
+  const message = MODEL_DISCOVERY_MESSAGES[outcome]
+  switch (outcome) {
+    case 'not_found':
+      return new AppError(message, 422, 'ERR-MODEL-NOT-FOUND')
+    case 'invalid_model_id':
+      return new AppError(message, 400, 'ERR-MODEL-INVALID-ID')
+    case 'auth_failure':
+      return new AppError(message, 502, 'ERR-MODEL-DISCOVERY-AUTH')
+    case 'timeout':
+      return new AppError(message, 504, 'ERR-MODEL-DISCOVERY-TIMEOUT')
+    case 'invalid_response':
+      return new AppError(message, 502, 'ERR-MODEL-DISCOVERY-RESPONSE')
+    case 'connection_unavailable':
+    case 'discovery_unavailable':
+      return new AppError(message, 503, 'ERR-MODEL-DISCOVERY-UNAVAILABLE')
+    case 'already_registered':
+      return new AppError(message, 409, 'ERR-MODEL-DUPLICATE')
+    case 'found':
+      return new AppError(
+        `Model ${modelId} ditemukan di 9Router.`,
+        409,
+        'ERR-MODEL-DUPLICATE',
+      )
+  }
+}
+
+async function findModelRecord(
+  modelId: string,
+  database: typeof db = db,
+): Promise<ModelRecord | null> {
+  const label = await findHistoricalModelLabel(modelId)
+  if (!label) {
+    const [exact] = await database
+      .select()
+      .from(modelCatalog)
+      .where(
+        or(
+          eq(modelCatalog.routerModelId, modelId),
+          eq(modelCatalog.id, modelId),
+        ),
+      )
+      .limit(1)
+    if (!exact) return null
+    const [setting] = await database
+      .select()
+      .from(modelSettings)
+      .where(eq(modelSettings.modelId, exact.id))
+      .limit(1)
+    return {
+      row: exact,
+      setting: setting ?? null,
+      label: {
+        id: exact.id,
+        displayName: exact.displayName,
+        routerModelId: exact.routerModelId,
+        status: catalogStatusSchema.parse(setting?.status ?? 'active'),
+      },
+    }
+  }
+  const [row] = await database
+    .select()
+    .from(modelCatalog)
+    .where(eq(modelCatalog.id, label.id))
+    .limit(1)
+  if (!row) return null
+  const [setting] = await database
+    .select()
+    .from(modelSettings)
+    .where(eq(modelSettings.modelId, label.id))
+    .limit(1)
+  return { row, setting: setting ?? null, label }
+}
+
+function benchmarkValues(input: BenchmarkInput | undefined): {
+  sourceUrl: string | null
+  version: string | null
+  verifiedAt: string | null
+} {
+  return {
+    sourceUrl: input?.sourceUrl ?? null,
+    version: input?.version ?? null,
+    verifiedAt: input?.verifiedAt ?? null,
+  }
+}
+
+function mergedBenchmark(
+  row: CatalogRow,
+  input: BenchmarkInput | undefined,
+): {
+  sourceUrl: string | null
+  version: string | null
+  verifiedAt: string | null
+} {
+  if (!input) {
+    return {
+      sourceUrl: row.benchmarkSourceUrl,
+      version: row.benchmarkVersion,
+      verifiedAt: row.benchmarkVerifiedAt,
+    }
+  }
+  return {
+    sourceUrl:
+      input.sourceUrl !== undefined ? input.sourceUrl : row.benchmarkSourceUrl,
+    version: input.version !== undefined ? input.version : row.benchmarkVersion,
+    verifiedAt:
+      input.verifiedAt !== undefined
+        ? input.verifiedAt
+        : row.benchmarkVerifiedAt,
+  }
+}
+
+function auditConfig(input: {
+  displayName: string
+  vendor: string
+  provider: string
+  description: string
+  iconKey: string | null
+  intelligenceIndex: number | null
+  accessMode: AccessMode
+  capabilityStatus: CapabilityStatusMap
+  creditCost: number
+  benchmarkSourceUrl: string | null
+  benchmarkVersion: string | null
+  benchmarkVerifiedAt: string | null
+}): Record<string, AuditLogValue> {
+  return {
+    displayName: input.displayName,
+    vendor: input.vendor,
+    provider: input.provider,
+    description: input.description,
+    iconKey: input.iconKey,
+    intelligenceIndex: input.intelligenceIndex,
+    accessMode: input.accessMode,
+    capabilityStatus: input.capabilityStatus,
+    creditCost: input.creditCost,
+    benchmarkSourceUrl: input.benchmarkSourceUrl,
+    benchmarkVersion: input.benchmarkVersion,
+    benchmarkVerifiedAt: input.benchmarkVerifiedAt,
+  }
+}
+
+function auditRowConfig(row: CatalogRow): Record<string, AuditLogValue> {
+  return auditConfig({
+    displayName: row.displayName,
+    vendor: row.vendor,
+    provider: row.provider,
+    description: row.description,
+    iconKey: row.iconKey,
+    intelligenceIndex: row.intelligenceIndex,
+    accessMode: accessModeSchema.parse(row.accessMode),
+    capabilityStatus: capabilityStatusOfRow(row),
+    creditCost: row.creditCostMax,
+    benchmarkSourceUrl: row.benchmarkSourceUrl,
+    benchmarkVersion: row.benchmarkVersion,
+    benchmarkVerifiedAt: row.benchmarkVerifiedAt,
+  })
+}
+
+export async function stageP3CatalogCore(
+  request: Request,
+  injectedDeps?: ModelDiscoveryDeps,
+) {
   await requireAdminSession(request)
   const { rows } = await loadCatalogSnapshot()
-  const discovery = await discoverGatewayModels().catch(() => [])
+  const discovery = injectedDeps?.fetchCatalog
+    ? await injectedDeps
+        .fetchCatalog()
+        .then((result) => (result.ok ? result.models : []))
+    : await discoverGatewayModels().catch(() => [])
+  const discoveryDeps: ModelDiscoveryDeps = {
+    fetchCatalog: async () => ({
+      ok: true,
+      models: discovery,
+      httpStatus: 200,
+    }),
+    lookupExisting: async () => null,
+  }
   for (const entry of p3Manifest.added) {
     if (rows.some((row) => row.routerModelId === entry.routerModelId)) continue
     const metadata = discovery.find((row) => row.id === entry.routerModelId)
     const provider = entry.routerModelId.split('/')[0]
     await importAdminModelCore({
       request,
+      deps: discoveryDeps,
       input: {
         modelId: entry.routerModelId,
         displayName: metadata?.label ?? entry.suggestedLabel,
@@ -97,7 +371,22 @@ export async function stageP3CatalogCore(request: Request) {
         provider,
         description: '',
         searchAliases: [],
-        contextWindow: metadata?.contextWindow,
+        iconKey: resolveProviderIconKey({
+          provider,
+          routerModelId: entry.routerModelId,
+        }),
+        contextWindow: metadata?.contextWindow ?? null,
+        maxOutput: metadata?.maxOutput ?? null,
+        accessMode: 'standard',
+        creditCost: 0,
+        isActive: false,
+        capabilities: {
+          text: 'supported',
+          vision: 'unknown',
+          reasoning: 'unknown',
+          tools: 'unknown',
+          structuredOutput: 'unknown',
+        },
       },
     })
   }
@@ -171,81 +460,13 @@ export async function cutoverP3CatalogCore(request: Request, version: unknown) {
   return result
 }
 
-// Enforces admin authentication via requireAdminSession (delegates to getAuthSession)
-if (typeof window !== 'undefined') {
-  throw new Error('src/server/core/admin-models.ts is server-only')
-}
-
-const UNEVALUATED_CATALOG_VALUES = {
-  intelligenceLevel: 1,
-  intelligenceScore: 0,
-  intelligenceBars: 1,
-  confidence: 'low',
-  creditCostMin: 0,
-  creditCostMax: 0,
-  creditTier: 'adaptive',
-  capabilities: {
-    text: true,
-    vision: false,
-    files: false,
-    tools: false,
-    reasoning: false,
-    structuredOutput: false,
-  },
-  category: 'general',
-  speedClass: 'unknown',
-  routingProfile: 'general',
-  routingPriority: 0,
-  isVirtual: false,
-  evaluationStatus: 'pending',
-  visionStatus: 'not-tested',
-  provenance: 'admin-import',
-} as const
-
-type AdminMutationResult = {
-  success: true
-  modelId: string
-  status: string
-  evaluationStatus: string
-}
-
-type CatalogRow = typeof modelCatalog.$inferSelect
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === '23505'
-  )
-}
-
-function editableSnapshot(
-  row: Pick<CatalogRow, keyof EditableFields>,
-): EditableFields {
-  return {
-    displayName: row.displayName,
-    vendor: row.vendor,
-    provider: row.provider,
-    description: row.description,
-    searchAliases: row.searchAliases,
-  }
-}
-
-type EditableFields = Pick<
-  CreateAdminModelInput,
-  'displayName' | 'vendor' | 'provider' | 'description' | 'searchAliases'
->
-function auditEditableFields(
-  fields: EditableFields,
-): Record<string, AuditLogValue> {
-  return {
-    displayName: fields.displayName,
-    vendor: fields.vendor,
-    provider: fields.provider,
-    description: fields.description,
-    searchAliases: [...fields.searchAliases],
-  }
+export async function discoverAdminGatewayModelsCore({
+  request,
+}: {
+  request: Request
+}): Promise<GatewayModelDiscovery[]> {
+  await requireAdminSession(request)
+  return discoverGatewayModels()
 }
 
 export async function getModelSettingsCore({
@@ -274,6 +495,54 @@ function buildModelSearchCondition(search: string) {
   )
 }
 
+function buildAccessClassCondition(accessClass: 'standard' | 'premium') {
+  if (accessClass === 'premium') {
+    return or(
+      eq(modelCatalog.accessMode, 'premium'),
+      and(
+        eq(modelCatalog.accessMode, 'auto'),
+        sql`${modelCatalog.intelligenceIndex} > 40`,
+      ),
+    )
+  }
+  return or(
+    eq(modelCatalog.accessMode, 'standard'),
+    and(
+      eq(modelCatalog.accessMode, 'auto'),
+      sql`${modelCatalog.intelligenceIndex} <= 40`,
+    ),
+  )
+}
+
+export async function getAdminModelCore({
+  request,
+  modelId,
+}: {
+  request: Request
+  modelId: string
+}): Promise<AdminModelListItem | null> {
+  await requireAdminSession(request)
+  const parsed = z.string().trim().min(1).max(200).parse(modelId)
+  const existing = await findModelRecord(parsed)
+  if (!existing) return null
+  const aliases = await db
+    .select({ alias: modelAliases.alias })
+    .from(modelAliases)
+    .where(eq(modelAliases.modelId, existing.row.id))
+  const dto = toCatalogEntryDto(
+    normalizeCatalogRow(
+      existing.row,
+      catalogStatusSchema.parse(existing.label.status),
+      existing.setting?.disabledReason ?? null,
+    ),
+    aliases.map((row) => row.alias),
+  )
+  return {
+    ...dto,
+    lastCheckedAt: existing.setting?.lastCheckedAt?.toISOString() ?? null,
+  }
+}
+
 export async function listAdminModelsCore({
   request,
   ...input
@@ -287,6 +556,7 @@ export async function listAdminModelsCore({
     search,
     provider,
     status,
+    accessClass,
   } = listAdminModelsSchema.parse(input)
 
   const activeFilter = or(
@@ -304,6 +574,7 @@ export async function listAdminModelsCore({
     )
   }
   if (status) filters.push(eq(modelSettings.status, status))
+  if (accessClass) filters.push(buildAccessClassCondition(accessClass))
   const where = and(...filters)
 
   const [countRows, providerRows] = await Promise.all([
@@ -385,34 +656,29 @@ export async function listAdminModelsCore({
   })
 }
 
-export async function discoverAdminGatewayModelsCore({
-  request,
-}: {
-  request: Request
-}): Promise<GatewayModelDiscovery[]> {
-  await requireAdminSession(request)
-  return discoverGatewayModels()
-}
-
 export async function importAdminModelCore({
   request,
   input,
+  deps,
 }: {
   request: Request
   input: CreateAdminModelInput
+  deps?: ModelDiscoveryDeps
 }): Promise<AdminMutationResult> {
   const session = await requireAdminSession(request)
   const data = createAdminModelInputSchema.parse(input)
   const modelId = data.modelId
 
-  const label = await findHistoricalModelLabel(modelId)
-  const [existing] = await db
-    .select()
-    .from(modelCatalog)
-    .where(eq(modelCatalog.routerModelId, modelId))
-    .limit(1)
-
-  if (existing && (label?.status !== 'retired' || !data.reimport)) {
+  const existing = await findModelRecord(modelId)
+  if (existing && existing.label.routerModelId !== modelId) {
+    throw new AppError(
+      'Route model sudah terdaftar',
+      409,
+      'ERR-MODEL-DUPLICATE',
+    )
+  }
+  const existingStatus = existing?.setting?.status ?? existing?.label.status
+  if (existing && existingStatus !== 'retired' && !data.reimport) {
     throw new AppError(
       'Route model sudah terdaftar',
       409,
@@ -420,34 +686,92 @@ export async function importAdminModelCore({
     )
   }
 
+  const discovery = await evaluateModelDiscovery(modelId, {
+    ...deps,
+    lookupExisting: async () => null,
+  })
+  if (discovery.outcome !== 'found') {
+    throw discoveryFailureError(discovery.outcome, modelId)
+  }
+  const suggestion = discovery.suggestion
+
+  const capabilityStatus = mergeCapabilityStatus(
+    defaultCapabilityStatus(),
+    data.capabilities,
+  )
+  const capabilities = capabilitiesFromStatus(capabilityStatus)
+  const accessMode: AccessMode = data.accessMode ?? 'auto'
+  const intelligenceIndex = data.intelligenceIndex ?? null
+  const benchmark = benchmarkValues(data.benchmark)
+  const creditCost = data.creditCost ?? 0
+  const creditCostConfigured = true
+  const blockers = modelActivationBlockers({
+    capabilityStatus,
+    accessMode,
+    intelligenceIndex,
+    creditCostConfigured,
+  })
+  if (data.isActive === true) {
+    assertModelActivatable({
+      capabilityStatus,
+      accessMode,
+      intelligenceIndex,
+      creditCostConfigured,
+    })
+  }
+  const active =
+    data.isActive === undefined ? blockers.length === 0 : data.isActive
+
+  const config = {
+    displayName: data.displayName,
+    vendor: data.vendor,
+    provider: data.provider,
+    description: data.description,
+    iconKey:
+      data.iconKey !== undefined ? data.iconKey : (suggestion?.iconKey ?? null),
+    intelligenceIndex,
+    benchmarkSourceUrl: benchmark.sourceUrl,
+    benchmarkVersion: benchmark.version,
+    benchmarkVerifiedAt: benchmark.verifiedAt,
+    accessMode,
+    capabilityStatus,
+    capabilities,
+    creditCostMin: creditCost,
+    creditCostMax: creditCost,
+    creditCostConfigured,
+    creditTier: creditTierForCost(creditCost),
+    searchAliases: data.searchAliases,
+    contextWindow:
+      data.contextWindow !== undefined
+        ? data.contextWindow
+        : (suggestion?.contextWindow ?? null),
+    maxOutput:
+      data.maxOutput !== undefined
+        ? data.maxOutput
+        : (suggestion?.maxOutput ?? null),
+    routingPriority: data.routingPriority ?? 0,
+    routingProfile: data.routingProfile ?? 'general',
+    evaluationStatus: 'pending',
+    provenance: 'admin-config',
+  } as const
+
   const now = new Date()
   try {
     await db.transaction(async (tx) => {
+      let targetId: string
       if (existing) {
+        targetId = existing.row.id
         await tx
           .update(modelCatalog)
-          .set({
-            displayName: data.displayName,
-            vendor: data.vendor,
-            provider: data.provider,
-            description: data.description,
-            searchAliases: data.searchAliases,
-            contextWindow: data.contextWindow ?? null,
-            evaluationStatus: 'pending',
-            updatedAt: now,
-          })
-          .where(eq(modelCatalog.id, existing.id))
+          .set({ ...config, updatedAt: now })
+          .where(eq(modelCatalog.id, targetId))
       } else {
+        targetId = modelId
         await tx.insert(modelCatalog).values({
           id: modelId,
           routerModelId: modelId,
-          displayName: data.displayName,
-          vendor: data.vendor,
-          provider: data.provider,
-          description: data.description,
-          searchAliases: data.searchAliases,
-          contextWindow: data.contextWindow ?? null,
-          ...UNEVALUATED_CATALOG_VALUES,
+          ...MODEL_CONFIG_FIELDS,
+          ...config,
           createdAt: now,
           updatedAt: now,
         })
@@ -456,9 +780,9 @@ export async function importAdminModelCore({
       await tx
         .insert(modelSettings)
         .values({
-          modelId: existing?.id ?? modelId,
-          isActive: true,
-          status: 'active',
+          modelId: targetId,
+          isActive: active,
+          status: active ? 'active' : 'inactive',
           disabledReason: null,
           updatedBy: session.user.id,
           createdAt: now,
@@ -467,9 +791,10 @@ export async function importAdminModelCore({
         .onConflictDoUpdate({
           target: modelSettings.modelId,
           set: {
-            isActive: true,
-            status: 'active',
+            isActive: active,
+            status: active ? 'active' : 'inactive',
             disabledReason: null,
+            retiredAt: null,
             updatedBy: session.user.id,
             updatedAt: now,
           },
@@ -479,16 +804,30 @@ export async function importAdminModelCore({
         adminId: session.user.id,
         adminEmail: session.user.email,
         action: 'model.create',
-        targetId: existing?.id ?? modelId,
+        targetId,
         targetType: 'model',
         metadata: modelAuditMetadata(
           session,
-          { id: existing?.id ?? modelId, displayName: data.displayName },
+          { id: targetId, displayName: data.displayName },
           {
             modelId,
             reimport: existing !== undefined,
             evaluationStatus: 'pending',
-            status: 'active',
+            status: active ? 'active' : 'inactive',
+            config: auditConfig({
+              displayName: config.displayName,
+              vendor: config.vendor,
+              provider: config.provider,
+              description: config.description,
+              iconKey: config.iconKey,
+              intelligenceIndex,
+              accessMode,
+              capabilityStatus,
+              creditCost,
+              benchmarkSourceUrl: benchmark.sourceUrl,
+              benchmarkVersion: benchmark.version,
+              benchmarkVerifiedAt: benchmark.verifiedAt,
+            }),
           },
         ),
         createdAt: now,
@@ -509,7 +848,7 @@ export async function importAdminModelCore({
   return {
     success: true,
     modelId,
-    status: 'active',
+    status: active ? 'active' : 'inactive',
     evaluationStatus: 'pending',
   }
 }
@@ -524,55 +863,142 @@ export async function updateAdminModelCore({
   const session = await requireAdminSession(request)
   const data = updateAdminModelInputSchema.parse(input)
 
-  const [existing] = await db
-    .select()
-    .from(modelCatalog)
-    .where(eq(modelCatalog.routerModelId, data.modelId))
-    .limit(1)
-  const label = await findHistoricalModelLabel(data.modelId)
-  if (!existing || label?.status === 'retired') {
+  const existing = await findModelRecord(data.modelId)
+  if (!existing || existing.label.status === 'retired') {
     throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
   }
+  const row = existing.row
+  const before = auditRowConfig(row)
 
-  const before = editableSnapshot(existing)
-  const after: EditableFields = {
-    displayName: data.displayName,
-    vendor: data.vendor,
-    provider: data.provider,
-    description: data.description,
-    searchAliases: data.searchAliases,
+  const nextCapabilityStatus = mergeCapabilityStatus(
+    capabilityStatusOfRow(row),
+    data.capabilities,
+  )
+  const nextIntelligenceIndex =
+    data.intelligenceIndex !== undefined
+      ? data.intelligenceIndex
+      : row.intelligenceIndex
+  const nextAccessMode: AccessMode =
+    data.accessMode ?? accessModeSchema.parse(row.accessMode)
+  const nextBenchmark = mergedBenchmark(row, data.benchmark)
+  const nextCreditCost =
+    data.creditCost !== undefined ? data.creditCost : row.creditCostMax
+  const nextCreditCostConfigured =
+    data.creditCost !== undefined ? true : row.creditCostConfigured
+  const nextCreditTier =
+    data.creditCost !== undefined
+      ? creditTierForCost(nextCreditCost)
+      : row.creditTier
+  const existingActive =
+    existing.setting?.status === 'active' || existing.label.status === 'active'
+  const nextActive =
+    data.isActive !== undefined ? data.isActive : existingActive
+
+  if (nextActive) {
+    assertModelActivatable({
+      capabilityStatus: nextCapabilityStatus,
+      accessMode: nextAccessMode,
+      intelligenceIndex: nextIntelligenceIndex,
+      creditCostConfigured: nextCreditCostConfigured,
+    })
   }
 
+  const next = {
+    displayName: data.displayName ?? row.displayName,
+    vendor: data.vendor ?? row.vendor,
+    provider: data.provider ?? row.provider,
+    description: data.description ?? row.description,
+    iconKey: data.iconKey !== undefined ? data.iconKey : row.iconKey,
+    intelligenceIndex: nextIntelligenceIndex,
+    benchmarkSourceUrl: nextBenchmark.sourceUrl,
+    benchmarkVersion: nextBenchmark.version,
+    benchmarkVerifiedAt: nextBenchmark.verifiedAt,
+    accessMode: nextAccessMode,
+    capabilityStatus: nextCapabilityStatus,
+    capabilities: capabilitiesFromStatus(nextCapabilityStatus),
+    creditCostMin: nextCreditCost,
+    creditCostMax: nextCreditCost,
+    creditCostConfigured: nextCreditCostConfigured,
+    creditTier: nextCreditTier,
+    searchAliases: data.searchAliases ?? row.searchAliases,
+    contextWindow:
+      data.contextWindow !== undefined ? data.contextWindow : row.contextWindow,
+    maxOutput: data.maxOutput !== undefined ? data.maxOutput : row.maxOutput,
+    routingPriority: data.routingPriority ?? row.routingPriority,
+    routingProfile: data.routingProfile ?? row.routingProfile,
+  }
+
+  const now = new Date()
   await db.transaction(async (tx) => {
     await tx
       .update(modelCatalog)
-      .set({ ...after, updatedAt: new Date() })
-      .where(eq(modelCatalog.id, existing.id))
+      .set({ ...next, updatedAt: now })
+      .where(eq(modelCatalog.id, row.id))
+    const status = nextActive ? 'active' : 'inactive'
+    const disabledReason = nextActive
+      ? null
+      : (existing.setting?.disabledReason ?? null)
+    await tx
+      .insert(modelSettings)
+      .values({
+        modelId: row.id,
+        isActive: nextActive,
+        status,
+        disabledReason,
+        updatedBy: session.user.id,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: modelSettings.modelId,
+        set: {
+          isActive: nextActive,
+          status,
+          disabledReason,
+          updatedBy: session.user.id,
+          updatedAt: now,
+        },
+      })
     await tx.insert(auditLogs).values({
       adminId: session.user.id,
       adminEmail: session.user.email,
       action: 'model.update',
-      targetId: existing.id,
+      targetId: row.id,
       targetType: 'model',
       metadata: modelAuditMetadata(
         session,
-        { id: existing.id, displayName: after.displayName },
+        { id: row.id, displayName: next.displayName },
         {
-          modelId: data.modelId,
-          before: auditEditableFields(before),
-          after: auditEditableFields(after),
+          modelId: row.routerModelId,
+          before,
+          after: auditConfig({
+            displayName: next.displayName,
+            vendor: next.vendor,
+            provider: next.provider,
+            description: next.description,
+            iconKey: next.iconKey,
+            intelligenceIndex: next.intelligenceIndex,
+            accessMode: next.accessMode,
+            capabilityStatus: next.capabilityStatus,
+            creditCost: next.creditCostMax,
+            benchmarkSourceUrl: next.benchmarkSourceUrl,
+            benchmarkVersion: next.benchmarkVersion,
+            benchmarkVerifiedAt: next.benchmarkVerifiedAt,
+          }),
+          previousStatus: existing.label.status,
+          status,
         },
       ),
-      createdAt: new Date(),
+      createdAt: now,
     })
   })
 
   invalidateCatalogCache()
   return {
     success: true,
-    modelId: existing.routerModelId,
-    status: label?.status ?? 'active',
-    evaluationStatus: existing.evaluationStatus,
+    modelId: row.routerModelId,
+    status: nextActive ? 'active' : 'inactive',
+    evaluationStatus: row.evaluationStatus,
   }
 }
 
@@ -588,14 +1014,8 @@ export async function retireAdminModelCore({
     throw new AppError('Auto tidak dapat dihapus', 400, 'ERR-MODEL-RESERVED')
   }
   const modelId = adminModelIdSchema.parse(rawModelId)
-
-  const label = await findHistoricalModelLabel(modelId)
-  const [existing] = await db
-    .select()
-    .from(modelCatalog)
-    .where(eq(modelCatalog.routerModelId, modelId))
-    .limit(1)
-  if (!existing || label?.status === 'retired') {
+  const existing = await findModelRecord(modelId)
+  if (!existing || existing.label.status === 'retired') {
     throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
   }
 
@@ -604,14 +1024,15 @@ export async function retireAdminModelCore({
     await tx
       .update(modelCatalog)
       .set({ updatedAt: now })
-      .where(eq(modelCatalog.id, existing.id))
+      .where(eq(modelCatalog.id, existing.row.id))
     await tx
       .insert(modelSettings)
       .values({
-        modelId: existing.id,
+        modelId: existing.row.id,
         isActive: false,
         status: 'retired',
         disabledReason: null,
+        retiredAt: now,
         updatedBy: session.user.id,
         createdAt: now,
         updatedAt: now,
@@ -622,6 +1043,7 @@ export async function retireAdminModelCore({
           isActive: false,
           status: 'retired',
           disabledReason: null,
+          retiredAt: now,
           updatedBy: session.user.id,
           updatedAt: now,
         },
@@ -630,15 +1052,18 @@ export async function retireAdminModelCore({
       adminId: session.user.id,
       adminEmail: session.user.email,
       action: 'model.delete',
-      targetId: existing.id,
+      targetId: existing.row.id,
       targetType: 'model',
       metadata: modelAuditMetadata(
         session,
-        { id: existing.id, displayName: existing.displayName },
         {
-          modelId,
-          evaluationStatus: existing.evaluationStatus,
-          previousStatus: label?.status ?? 'active',
+          id: existing.row.id,
+          displayName: existing.row.displayName,
+        },
+        {
+          modelId: existing.row.routerModelId,
+          evaluationStatus: existing.row.evaluationStatus,
+          previousStatus: existing.label.status,
           status: 'retired',
         },
       ),
@@ -649,9 +1074,9 @@ export async function retireAdminModelCore({
   invalidateCatalogCache()
   return {
     success: true,
-    modelId: existing.routerModelId,
+    modelId: existing.row.routerModelId,
     status: 'retired',
-    evaluationStatus: existing.evaluationStatus,
+    evaluationStatus: existing.row.evaluationStatus,
   }
 }
 
@@ -690,12 +1115,11 @@ export async function publishAdminModelCore({
       : []
     if (!existing || existing.isVirtual || setting?.status === 'retired')
       throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
-    const status = setting?.status ?? 'active'
     if (existing.evidenceRef === evidenceRef)
       return {
         success: true,
         modelId: input.modelId,
-        status,
+        status: setting?.status ?? 'active',
         evaluationStatus: 'verified',
       } as const
     if (
@@ -707,6 +1131,14 @@ export async function publishAdminModelCore({
     const groups = evidence.categories
     const core = groups.find((g) => g.category === 'coding')?.score ?? 0
     const reason = groups.find((g) => g.category === 'reasoning')?.score ?? 0
+    const capabilityStatus: CapabilityStatusMap = {
+      text: 'supported',
+      vision: evidence.vision === 'supported' ? 'supported' : 'unsupported',
+      files: existing.capabilities.files ? 'supported' : 'unsupported',
+      tools: 'unsupported',
+      reasoning: 'unsupported',
+      structuredOutput: 'unsupported',
+    }
     await tx
       .update(modelCatalog)
       .set({
@@ -716,15 +1148,11 @@ export async function publishAdminModelCore({
         confidence: 'medium',
         creditCostMin: evidence.credit,
         creditCostMax: evidence.credit,
+        creditCostConfigured: true,
         creditTier: evidence.tier,
-        capabilities: {
-          text: true,
-          vision: evidence.vision === 'supported',
-          files: false,
-          tools: false,
-          reasoning: false,
-          structuredOutput: false,
-        },
+        accessMode: evidence.tier === 'premium' ? 'premium' : 'standard',
+        capabilityStatus,
+        capabilities: capabilitiesFromStatus(capabilityStatus),
         routingProfile:
           evidence.bars === 2
             ? 'lightweight'
@@ -751,6 +1179,27 @@ export async function publishAdminModelCore({
         updatedAt: now,
       })
       .where(eq(modelCatalog.id, existing.id))
+    await tx
+      .insert(modelSettings)
+      .values({
+        modelId: existing.id,
+        isActive: true,
+        status: 'active',
+        disabledReason: null,
+        updatedBy: session.user.id,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: modelSettings.modelId,
+        set: {
+          isActive: true,
+          status: 'active',
+          disabledReason: null,
+          updatedBy: session.user.id,
+          updatedAt: now,
+        },
+      })
     await tx.insert(auditLogs).values({
       adminId: session.user.id,
       adminEmail: session.user.email,
@@ -765,6 +1214,7 @@ export async function publishAdminModelCore({
           evidenceRef,
           previousCredit: existing.creditCostMax,
           credit: evidence.credit,
+          accessMode: evidence.tier === 'premium' ? 'premium' : 'standard',
         },
       ),
       createdAt: now,
@@ -772,7 +1222,7 @@ export async function publishAdminModelCore({
     return {
       success: true,
       modelId: input.modelId,
-      status,
+      status: 'active',
       evaluationStatus: 'verified',
     } as const
   })
@@ -799,40 +1249,31 @@ export async function probeAdminModelCore({
     throw new AppError('Terlalu banyak uji koneksi', 429, 'ERR-017')
   }
 
-  const label = await findHistoricalModelLabel(modelId)
-  if (label?.status === 'retired') {
-    throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
-  }
-
+  const existing = await findModelRecord(modelId)
   const result = await probeModelConnection(modelId, getGatewayProbeConfig())
-  if (!label && !result.listed) {
-    throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
-  }
-
-  const targetId = label?.id ?? modelId
+  const targetId = existing?.row.id ?? modelId
   await db.transaction(async (tx) => {
     const now = new Date()
-    if (label) {
+    if (existing) {
       await tx
-        .insert(modelSettings)
-        .values({
-          modelId: label.id,
-          isActive: true,
-          status: 'active',
-          disabledReason: null,
-          updatedBy: session.user.id,
-          lastCheckedAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: modelSettings.modelId,
-          set: {
-            lastCheckedAt: now,
+        .update(modelSettings)
+        .set({ lastCheckedAt: now, updatedBy: session.user.id, updatedAt: now })
+        .where(eq(modelSettings.modelId, existing.row.id))
+      if (!existing.setting) {
+        await tx
+          .insert(modelSettings)
+          .values({
+            modelId: existing.row.id,
+            isActive: existing.label.status === 'active',
+            status: existing.label.status,
+            disabledReason: null,
             updatedBy: session.user.id,
+            lastCheckedAt: now,
+            createdAt: now,
             updatedAt: now,
-          },
-        })
+          })
+          .onConflictDoNothing({ target: modelSettings.modelId })
+      }
     }
     await tx.insert(auditLogs).values({
       adminId: session.user.id,
@@ -842,7 +1283,10 @@ export async function probeAdminModelCore({
       targetType: 'model',
       metadata: modelAuditMetadata(
         session,
-        { id: targetId, displayName: label?.displayName ?? modelId },
+        {
+          id: targetId,
+          displayName: existing?.row.displayName ?? modelId,
+        },
         {
           modelId,
           outcome: result.outcome,
@@ -881,16 +1325,18 @@ export async function updateModelAvailabilityCore(params: {
       'ERR-MODEL-RESERVED',
     )
   }
-  const label = await findHistoricalModelLabel(params.modelId)
-  if (!label || label.status === 'retired') {
+  const existing = await findModelRecord(params.modelId)
+  if (!existing || existing.label.status === 'retired') {
     throw new AppError('Model tidak ditemukan', 404, 'ERR-003')
   }
-  if (params.isActive && !(await isCatalogModelEvaluated(params.modelId))) {
-    throw new AppError(
-      'Model belum dievaluasi dan tidak dapat diaktifkan',
-      400,
-      'ERR-MODEL-UNVERIFIED',
-    )
+  const capabilityStatus = capabilityStatusOfRow(existing.row)
+  if (params.isActive) {
+    assertModelActivatable({
+      capabilityStatus,
+      accessMode: accessModeSchema.parse(existing.row.accessMode),
+      intelligenceIndex: existing.row.intelligenceIndex,
+      creditCostConfigured: existing.row.creditCostConfigured,
+    })
   }
 
   const now = new Date()
@@ -898,15 +1344,11 @@ export async function updateModelAvailabilityCore(params: {
   const status = params.isActive ? ('active' as const) : ('inactive' as const)
 
   await db.transaction(async (tx) => {
-    const [previous] = await tx
-      .select()
-      .from(modelSettings)
-      .where(eq(modelSettings.modelId, label.id))
-
+    const previous = existing.setting
     await tx
       .insert(modelSettings)
       .values({
-        modelId: label.id,
+        modelId: existing.row.id,
         isActive: params.isActive,
         status,
         disabledReason,
@@ -929,13 +1371,14 @@ export async function updateModelAvailabilityCore(params: {
       adminId: session.user.id,
       adminEmail: session.user.email,
       action: params.isActive ? 'model.enable' : 'model.disable',
-      targetId: label.id,
+      targetId: existing.row.id,
       targetType: 'model',
       metadata: modelAuditMetadata(
         session,
-        { id: label.id, displayName: label.displayName },
+        { id: existing.row.id, displayName: existing.row.displayName },
         {
-          previousStatus: previous?.status ?? label.status,
+          modelId: existing.row.routerModelId,
+          previousStatus: previous?.status ?? existing.label.status,
           status,
           reason: sanitizeAuditText(disabledReason),
           disabledReason: sanitizeAuditText(disabledReason),
@@ -950,7 +1393,7 @@ export async function updateModelAvailabilityCore(params: {
 
   return {
     success: true,
-    modelId: label.id,
+    modelId: existing.row.id,
     isActive: params.isActive,
     disabledReason,
   }
