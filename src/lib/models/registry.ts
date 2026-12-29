@@ -1,4 +1,4 @@
-import { CREDIT_COST_BY_BARS } from '../utils/constants'
+import { MODEL_TIER_POLICY } from './model-policy'
 import type { ModelCatalogEntry, ModelRegistryEntry } from './types'
 
 export const modelRegistry: ModelRegistryEntry[] = [
@@ -58,7 +58,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "OpenAI's flagship frontier reasoning model with 400k context",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -91,7 +91,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "OpenAI's fast high-tier reasoning and coding model",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -124,7 +124,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: "OpenAI's high-tier flagship model",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -157,7 +157,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "OpenAI's balanced multimodal frontier model",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -190,7 +190,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: 'High-efficiency GPT-5 series model with reasoning and vision',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -223,7 +223,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: 'Upgraded GPT-4 architecture with 1M context and vision',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[2],
+    creditCost: MODEL_TIER_POLICY.standard.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -256,7 +256,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "OpenAI's versatile multimodal model",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[2],
+    creditCost: MODEL_TIER_POLICY.standard.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -290,7 +290,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "Google's latest hybrid reasoning model with 1M context",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -323,7 +323,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: "Google's next-gen hybrid reasoning model with 1M context",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -389,7 +389,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "Google's fast thinking model with 1M context and vision",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -422,7 +422,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: 'Google model optimized for tool use and long context',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[2],
+    creditCost: MODEL_TIER_POLICY.standard.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -456,7 +456,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "Anthropic's premier reasoning model for deep analysis",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -489,7 +489,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "Anthropic's high-speed reasoning model with 1M context",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -523,7 +523,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "xAI's flagship reasoning model with 500k context",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -556,7 +556,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-09',
     description: "xAI's high-efficiency reasoning model with vision",
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -590,7 +590,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: 'Fast multilingual model with Qwen thinking',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[2],
+    creditCost: MODEL_TIER_POLICY.standard.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -623,7 +623,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: 'High-speed multimodal model with vision and 1M context',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[2],
+    creditCost: MODEL_TIER_POLICY.standard.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -656,7 +656,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: 'Tencent Hunyuan 3 reasoning model',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -689,7 +689,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-09-05',
     description: 'Fast reasoning and multimodal model by Zhipu AI',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -724,7 +724,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     description:
       'Shanghai AI Lab 744B MoE agentic model with vision and deep reasoning',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -759,7 +759,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     description:
       'xAI flagship reasoning model with 256k context and multimodal vision',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -794,7 +794,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     description:
       'Meta 1M context multimodal model with vision and tool calling',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,
@@ -828,7 +828,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     description:
       'Meta flagship multimodal reasoning model with 1M context window',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[4],
+    creditCost: MODEL_TIER_POLICY.premium.creditCost,
     creditTier: 'premium',
     capabilities: {
       text: true,
@@ -862,7 +862,7 @@ export const modelRegistry: ModelRegistryEntry[] = [
     lastEvaluated: '2026-10-02',
     description: 'High-speed 1M context reasoning model with vision support',
     enabled: true,
-    creditCost: CREDIT_COST_BY_BARS[3],
+    creditCost: MODEL_TIER_POLICY.advanced.creditCost,
     creditTier: 'balanced',
     capabilities: {
       text: true,

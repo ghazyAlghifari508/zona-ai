@@ -1,5 +1,6 @@
-import { type AccessMode, classifyModelAccess } from './access-classification'
+import type { AccessMode } from './access-classification'
 import type { CapabilityStatusMap } from './capabilities'
+import { isValidIntelligenceIndex } from './model-policy'
 
 export type CatalogStatus = 'active' | 'inactive' | 'retired'
 
@@ -76,18 +77,12 @@ export function isCatalogEntryEligible(
   } else if (!entry.capabilities.text) {
     return false
   }
-  if (entry.creditCostConfigured === false) return false
-  if (entry.accessMode !== undefined) {
-    if (
-      classifyModelAccess(entry.accessMode, entry.intelligenceIndex ?? null) ===
-      null
-    ) {
-      return false
-    }
-  } else if (!isCatalogEntryEvaluated(entry)) {
-    return false
+  if (isValidIntelligenceIndex(entry.intelligenceIndex)) return true
+  if (entry.accessMode === 'auto') return false
+  if (entry.accessMode === 'standard' || entry.accessMode === 'premium') {
+    return entry.creditCostConfigured !== false
   }
-  return true
+  return isCatalogEntryEvaluated(entry)
 }
 
 export function reconcileModelPreference(

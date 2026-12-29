@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { accessModeSchema } from './access-classification'
 import { capabilityConfigurationSchema } from './capabilities'
 import { intelligenceIndexSchema } from './intelligence'
 import { providerIconKeySchema } from './provider-icons'
@@ -74,9 +73,7 @@ const canonicalConfigurationFields = {
   iconKey: providerIconKeySchema.nullable().optional(),
   intelligenceIndex: intelligenceIndexSchema.optional(),
   benchmark: benchmarkInputSchema.optional(),
-  accessMode: accessModeSchema.optional(),
   capabilities: capabilityConfigurationSchema.optional(),
-  creditCost: modelCreditCostSchema.optional(),
   isActive: z.boolean().optional(),
   contextWindow: z
     .number()

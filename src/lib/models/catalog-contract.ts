@@ -4,7 +4,6 @@ import {
   type AccessMode,
   accessClassSchema,
   accessModeSchema,
-  classifyModelAccess,
   legacyAccessClassFromTier,
 } from './access-classification'
 import {
@@ -15,10 +14,12 @@ import {
   catalogCapabilitiesSchema,
   legacyCapabilityStatus,
 } from './capabilities'
+import { intelligenceIndexSchema } from './intelligence'
 import {
-  calculateIntelligenceBars,
-  intelligenceIndexSchema,
-} from './intelligence'
+  creditTierForModelTier,
+  MODEL_TIERS,
+  resolveModelPolicy,
+} from './model-policy'
 import { type ProviderIconKey, providerIconKeySchema } from './provider-icons'
 
 export type { CapabilityStatusMap, CatalogCapabilities } from './capabilities'
@@ -67,6 +68,13 @@ export const intelligenceBarsValueSchema = z.union([
   z.literal(4),
   z.literal(5),
 ])
+export const modelIntelligenceBarsSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+])
+export const modelTierSchema = z.enum(MODEL_TIERS)
 
 const creditCostSchema = z.union([
   z.number().int().nonnegative(),
@@ -115,7 +123,8 @@ export const catalogEntryDtoSchema = z
     intelligenceLevel: intelligenceLevelSchema,
     intelligenceScore: z.number().int(),
     intelligenceIndex: intelligenceIndexSchema,
-    intelligenceBars: intelligenceBarsValueSchema.nullable(),
+    intelligenceBars: modelIntelligenceBarsSchema.nullable(),
+    modelTier: modelTierSchema.nullable(),
     confidence: confidenceSchema,
     benchmark: benchmarkMetadataDtoSchema,
     accessMode: accessModeSchema,
@@ -236,11 +245,15 @@ export function toCatalogEntryDto(
   const accessMode: AccessMode =
     row.accessMode ?? (row.creditTier === 'premium' ? 'premium' : 'standard')
   const intelligenceIndex = row.intelligenceIndex ?? null
-  const accessClass: AccessClass | null = classifyModelAccess(
-    accessMode,
+  const resolved = resolveModelPolicy({
     intelligenceIndex,
-  )
-  const creditCostConfigured = row.creditCostConfigured ?? true
+    accessMode,
+    creditCostConfigured: row.creditCostConfigured ?? true,
+    creditCostMin: row.creditCostMin,
+    creditCostMax: row.creditCostMax,
+    creditTier: row.creditTier,
+  })
+  const accessClass: AccessClass | null = resolved.accessClass
   return {
     id: row.id,
     routerModelId: row.routerModelId,
@@ -252,21 +265,20 @@ export function toCatalogEntryDto(
     intelligenceLevel: row.intelligenceLevel,
     intelligenceScore: row.intelligenceScore,
     intelligenceIndex,
-    intelligenceBars: calculateIntelligenceBars(intelligenceIndex),
+    intelligenceBars: resolved.bars,
+    modelTier: resolved.tier,
     confidence: confidenceSchema.parse(row.confidence),
     benchmark: {
       sourceUrl: row.benchmarkSourceUrl ?? null,
       version: row.benchmarkVersion ?? null,
       verifiedAt: row.benchmarkVerifiedAt ?? null,
     },
-    accessMode,
+    accessMode: 'auto',
     accessClass,
-    creditCost: creditCostConfigured
-      ? row.creditCostMin === row.creditCostMax
-        ? row.creditCostMin
-        : { min: row.creditCostMin, max: row.creditCostMax }
-      : null,
-    creditTier: row.creditTier,
+    creditCost: resolved.creditCost,
+    creditTier: resolved.policy
+      ? creditTierForModelTier(resolved.policy.id)
+      : row.creditTier,
     capabilities: capabilitiesFromStatus(capabilityStatus),
     capabilityStatus,
     searchAliases: row.searchAliases,

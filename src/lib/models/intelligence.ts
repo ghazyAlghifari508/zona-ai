@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { barsForIntelligenceIndex } from './model-policy'
 
-export const INTELLIGENCE_BARS_MAX = 5
+export const INTELLIGENCE_BARS_MAX = 4
 
 export const intelligenceIndexSchema = z
   .number()
@@ -8,23 +9,12 @@ export const intelligenceIndexSchema = z
   .refine((value) => value >= 0, 'Intelligence Index tidak boleh negatif.')
   .nullable()
 
-export type IntelligenceBars = 0 | 1 | 2 | 3 | 4 | 5
+export type IntelligenceBars = 1 | 2 | 3 | 4
 
 export function calculateIntelligenceBars(
   intelligenceIndex: number | null | undefined,
 ): IntelligenceBars | null {
-  if (
-    intelligenceIndex === null ||
-    intelligenceIndex === undefined ||
-    !Number.isFinite(intelligenceIndex) ||
-    intelligenceIndex < 0
-  ) {
-    return null
-  }
-  return Math.min(
-    INTELLIGENCE_BARS_MAX,
-    Math.floor(intelligenceIndex / 10),
-  ) as IntelligenceBars
+  return barsForIntelligenceIndex(intelligenceIndex)
 }
 
 export function formatIntelligenceBars(

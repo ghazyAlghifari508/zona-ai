@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CREDIT_COST_BY_BARS } from '../utils/constants'
+import { MODEL_TIER_POLICY } from './model-policy'
 
 export const suiteVersion = 'zona-p3-v1'
 export const defaultSeed = 32026
@@ -349,7 +349,13 @@ export function classifyScore(raw: number) {
   const bars =
     raw >= tierThresholds.premium ? 4 : raw >= tierThresholds.balanced ? 3 : 2
   const tier = bars === 4 ? 'premium' : bars === 3 ? 'balanced' : 'economy'
-  return { bars, credit: CREDIT_COST_BY_BARS[bars], tier } as const
+  const credit =
+    bars === 4
+      ? MODEL_TIER_POLICY.premium.creditCost
+      : bars === 3
+        ? MODEL_TIER_POLICY.advanced.creditCost
+        : MODEL_TIER_POLICY.standard.creditCost
+  return { bars, credit, tier } as const
 }
 
 export function summarizeText(

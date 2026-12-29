@@ -1,3 +1,5 @@
+import type { ModelTier } from './model-policy'
+
 export interface ModelRegistryEntry {
   id: string
   routerModelId: string
@@ -47,7 +49,8 @@ export interface ModelCatalogEntry {
   intelligenceLevel: ModelRegistryEntry['intelligenceLevel']
   intelligenceScore: number
   intelligenceIndex?: number | null
-  intelligenceBars?: 0 | 1 | 2 | 3 | 4 | 5 | null
+  intelligenceBars?: 1 | 2 | 3 | 4 | null
+  modelTier?: ModelTier | null
   confidence: ModelRegistryEntry['confidence']
   benchmark?: {
     sourceUrl: string | null

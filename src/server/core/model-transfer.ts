@@ -4,7 +4,6 @@ import { requireAdminSession } from '../../lib/auth/admin-guard'
 import type { AuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
 import { auditLogs, modelCatalog, modelSettings } from '../../lib/db/schema'
-import { accessModeSchema } from '../../lib/models/access-classification'
 import { modelActivationBlockers } from '../../lib/models/activation'
 import {
   type CapabilityStatusMap,
@@ -16,7 +15,10 @@ import {
   type CatalogSeedRow,
   routingProfileSchema,
 } from '../../lib/models/catalog-contract'
-import { creditTierForCost } from '../../lib/models/credit-tier'
+import {
+  creditTierForModelTier,
+  modelTierPolicyForIndex,
+} from '../../lib/models/model-policy'
 import {
   type CatalogFetchFailureKind,
   fetchGatewayCatalog,
@@ -61,7 +63,9 @@ const NEW_MODEL_DEFAULTS = {
   confidence: 'low',
   creditCostMin: 0,
   creditCostMax: 0,
-  creditCostConfigured: true,
+  creditCostConfigured: false,
+  creditTier: 'adaptive',
+  accessMode: 'auto',
   category: 'general',
   speedClass: 'unknown',
   routingPriority: 0,
@@ -71,6 +75,32 @@ const NEW_MODEL_DEFAULTS = {
   visionStatus: 'not-tested',
   provenance: 'admin-config',
 } as const
+
+function policyColumns(intelligenceIndex: number | null) {
+  const policy = modelTierPolicyForIndex(intelligenceIndex)
+  if (!policy) {
+    return {
+      intelligenceLevel: 1,
+      intelligenceBars: 1,
+      creditCostMin: 0,
+      creditCostMax: 0,
+      creditCostConfigured: false,
+      creditTier: 'adaptive' as const,
+      accessMode: 'auto' as const,
+    }
+  }
+  return {
+    intelligenceLevel: policy.bars,
+    intelligenceBars: policy.bars,
+    creditCostMin: policy.creditCost,
+    creditCostMax: policy.creditCost,
+    creditCostConfigured: true,
+    creditTier: creditTierForModelTier(policy.id),
+    accessMode: (policy.premiumOnly ? 'premium' : 'standard') as
+      | 'premium'
+      | 'standard',
+  }
+}
 
 const FAILURE_OUTCOME: Record<CatalogFetchFailureKind, ModelDiscoveryOutcome> =
   {
@@ -267,14 +297,12 @@ function diffRecord(
   ) {
     changes.push('Metadata benchmark')
   }
-  if (row.accessMode !== record.accessMode) changes.push('Klasifikasi akses')
   if (
     JSON.stringify(rowCapabilityStatus(row)) !==
     JSON.stringify(record.capabilities)
   ) {
     changes.push('Kapabilitas')
   }
-  if (row.creditCostMax !== record.creditCost) changes.push('Biaya kredit')
   if ((row.contextWindow ?? null) !== record.contextWindow) {
     changes.push('Konteks')
   }
@@ -361,9 +389,7 @@ async function buildPreview(
     if (availability.availability !== 'available') unavailable += 1
     const activationBlockers = modelActivationBlockers({
       capabilityStatus: record.capabilities,
-      accessMode: record.accessMode,
       intelligenceIndex: record.intelligenceIndex,
-      creditCostConfigured: true,
     })
     const activatableByConfig = activationBlockers.length === 0
     const willEnable =
@@ -435,10 +461,8 @@ function portableConfigFromRow(
       version: row.benchmarkVersion,
       verifiedAt: row.benchmarkVerifiedAt,
     },
-    accessMode: accessModeSchema.parse(row.accessMode),
     capabilities: rowCapabilityStatus(row),
     enabled: status === 'active',
-    creditCost: row.creditCostMax,
     contextWindow: row.contextWindow,
     maxOutput: row.maxOutput,
     routingPriority: row.routingPriority,
@@ -585,9 +609,12 @@ export async function applyModelImportCore(
 
       const capabilityStatus = record.capabilities
       const capabilities = capabilitiesFromStatus(capabilityStatus)
-      const creditTier = creditTierForCost(record.creditCost)
+      const derivedColumns = policyColumns(record.intelligenceIndex)
       const disabledReason = recordSavedDisabled
-        ? 'Tidak tersedia di katalog 9Router tujuan.'
+        ? previewRecord.availability !== 'available'
+          ? 'Tidak tersedia di katalog 9Router tujuan.'
+          : (previewRecord.availabilityMessage ??
+            'Model belum dapat diaktifkan.')
         : null
       const preserveRetired = existing?.status === 'retired' && !record.enabled
 
@@ -605,13 +632,9 @@ export async function applyModelImportCore(
             benchmarkSourceUrl: record.benchmark.sourceUrl,
             benchmarkVersion: record.benchmark.version,
             benchmarkVerifiedAt: record.benchmark.verifiedAt,
-            accessMode: record.accessMode,
+            ...derivedColumns,
             capabilityStatus,
             capabilities,
-            creditCostMin: record.creditCost,
-            creditCostMax: record.creditCost,
-            creditCostConfigured: true,
-            creditTier,
             contextWindow: record.contextWindow,
             maxOutput: record.maxOutput,
             routingPriority: record.routingPriority,
@@ -686,12 +709,9 @@ export async function applyModelImportCore(
           benchmarkVersion: record.benchmark.version,
           benchmarkVerifiedAt: record.benchmark.verifiedAt,
           ...NEW_MODEL_DEFAULTS,
-          accessMode: record.accessMode,
+          ...derivedColumns,
           capabilityStatus,
           capabilities,
-          creditCostMin: record.creditCost,
-          creditCostMax: record.creditCost,
-          creditTier,
           contextWindow: record.contextWindow,
           maxOutput: record.maxOutput,
           routingPriority: record.routingPriority,

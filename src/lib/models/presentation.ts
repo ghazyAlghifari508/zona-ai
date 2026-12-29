@@ -3,6 +3,7 @@ import {
   accessClassLabel,
   legacyAccessClassFromTier,
 } from './access-classification'
+import { modelTierLabel } from './model-policy'
 import type { ModelCatalogEntry } from './types'
 
 export type ModelAvailability = {
@@ -42,15 +43,25 @@ export function hasVerifiedVision(entry: ModelCatalogEntry): boolean {
   return entry.visionStatus === 'supported' && entry.capabilities.vision
 }
 
-export function formatAccessClass(entry: {
+export function formatModelTier(entry: {
+  modelTier?: ModelCatalogEntry['modelTier']
   accessClass?: AccessClass | null
   creditTier?: string
 }): string {
+  if (entry.modelTier !== undefined) return modelTierLabel(entry.modelTier)
   const accessClass: AccessClass | null =
     entry.accessClass !== undefined
       ? entry.accessClass
       : legacyAccessClassFromTier(entry.creditTier ?? '')
   return accessClassLabel(accessClass)
+}
+
+export function formatAccessClass(entry: {
+  modelTier?: ModelCatalogEntry['modelTier']
+  accessClass?: AccessClass | null
+  creditTier?: string
+}): string {
+  return formatModelTier(entry)
 }
 
 export function getModelAvailability(
@@ -80,23 +91,30 @@ export function getModelAvailability(
       selectable: false,
     }
   }
-  if (entry.accessMode !== undefined && entry.accessClass === null) {
+  if (entry.modelTier === null && entry.creditCost === null) {
     return {
       state: 'pending',
-      label: 'Klasifikasi belum ditentukan',
-      reason:
-        'Isi Intelligence Index atau pilih klasifikasi Standard atau Premium.',
+      label: 'Belum dinilai',
+      reason: 'Isi Intelligence Index untuk menentukan tier dan biaya kredit.',
       selectable: false,
     }
   }
-  const hasCanonicalConfiguration =
-    entry.capabilityStatus !== undefined || entry.accessMode !== undefined
-  if (!hasCanonicalConfiguration) {
+  if (entry.modelTier === undefined) {
+    if (entry.accessMode !== undefined && entry.accessClass === null) {
+      return {
+        state: 'pending',
+        label: 'Belum dinilai',
+        reason:
+          'Isi Intelligence Index untuk menentukan tier dan biaya kredit.',
+        selectable: false,
+      }
+    }
     if (entry.evaluationStatus === 'pending') {
       return {
         state: 'pending',
-        label: 'Belum dievaluasi',
-        reason: null,
+        label: 'Belum dinilai',
+        reason:
+          'Isi Intelligence Index untuk menentukan tier dan biaya kredit.',
         selectable: false,
       }
     }

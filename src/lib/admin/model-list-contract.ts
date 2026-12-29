@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import type { CatalogEntryDto } from '../models/catalog-contract'
-import { catalogEntryDtoSchema } from '../models/catalog-contract'
+import {
+  catalogEntryDtoSchema,
+  modelTierSchema,
+} from '../models/catalog-contract'
 import {
   ADMIN_MODEL_DEFAULT_PAGE_SIZE,
   ADMIN_MODEL_FILTER_MAX_LENGTH,
@@ -28,7 +31,7 @@ export const listAdminModelsSchema = z
     search: optionalFilter,
     provider: optionalFilter,
     status: z.enum(['active', 'inactive']).optional(),
-    accessClass: z.enum(['standard', 'premium']).optional(),
+    tier: modelTierSchema.optional(),
   })
   .strict()
 

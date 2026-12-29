@@ -838,6 +838,7 @@ export const modelCatalog = pgTable(
       table.routingPriority,
     ),
     index('model_catalog_evaluation_status_idx').on(table.evaluationStatus),
+    index('model_catalog_intelligence_index_idx').on(table.intelligenceIndex),
     check(
       'model_catalog_status_check',
       sql`${table.evaluationStatus} in ('legacy','pending','verified','failed','inconclusive')`,

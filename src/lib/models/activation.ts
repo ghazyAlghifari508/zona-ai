@@ -1,11 +1,15 @@
-import { type AccessMode, classifyModelAccess } from './access-classification'
+import type { AccessMode } from './access-classification'
 import type { CapabilityStatusMap } from './capabilities'
+import { isValidIntelligenceIndex } from './model-policy'
 
 export interface ModelActivationConfig {
   capabilityStatus: CapabilityStatusMap
-  accessMode: AccessMode
   intelligenceIndex: number | null
-  creditCostConfigured: boolean
+  allowLegacyMissingIndex?: boolean
+  /** Legacy field kept for call-site compatibility; not used for activation. */
+  accessMode?: AccessMode
+  /** Legacy field kept for call-site compatibility; not used for activation. */
+  creditCostConfigured?: boolean
 }
 
 export function modelActivationBlockers(
@@ -13,15 +17,15 @@ export function modelActivationBlockers(
 ): string[] {
   const blockers: string[] = []
   if (input.capabilityStatus.text !== 'supported') {
-    blockers.push('Text generation harus berstatus didukung.')
+    blockers.push('Text generation harus didukung.')
   }
-  if (classifyModelAccess(input.accessMode, input.intelligenceIndex) === null) {
+  if (
+    !isValidIntelligenceIndex(input.intelligenceIndex) &&
+    input.allowLegacyMissingIndex !== true
+  ) {
     blockers.push(
-      'Tentukan klasifikasi akses Standard atau Premium karena Intelligence Index belum diisi.',
+      'Isi Intelligence Index untuk menentukan tier dan biaya kredit.',
     )
-  }
-  if (!input.creditCostConfigured) {
-    blockers.push('Biaya kredit belum dikonfigurasi.')
   }
   return blockers
 }

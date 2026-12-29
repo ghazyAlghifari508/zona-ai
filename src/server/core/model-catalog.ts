@@ -4,10 +4,7 @@ import { z } from 'zod'
 import { type DatabaseTransaction, db } from '../../lib/db/index'
 import type * as schema from '../../lib/db/schema'
 import { modelAliases, modelCatalog, modelSettings } from '../../lib/db/schema'
-import {
-  accessModeSchema,
-  classifyModelAccess,
-} from '../../lib/models/access-classification'
+import { accessModeSchema } from '../../lib/models/access-classification'
 import {
   type AutoCandidate,
   type ResolvedAutoCandidate,
@@ -44,6 +41,10 @@ import {
   buildLegacyCatalogSeed,
   LEGACY_IDENTITY_ALIASES,
 } from '../../lib/models/legacy-seed'
+import {
+  numericCreditCost,
+  resolveModelPolicy,
+} from '../../lib/models/model-policy'
 import { isModelCoolingDown } from '../../lib/models/provider-health'
 import { isProviderIconKey } from '../../lib/models/provider-icons'
 
@@ -317,18 +318,31 @@ export async function resolveAutoForInference(
     (row) => !isModelCoolingDown(row.routerModelId),
   )
   const candidatesFor = (rows: typeof eligibleRows): AutoCandidate[] =>
-    rows.map((row) => ({
-      id: row.id,
-      routerModelId: row.routerModelId,
-      credit: row.creditCostMax,
-      tier:
-        classifyModelAccess(row.accessMode, row.intelligenceIndex) ??
-        row.creditTier,
-      profile: row.routingProfile,
-      score: row.intelligenceIndex ?? row.intelligenceScore,
-      vision: row.capabilities.vision,
-      files: row.capabilities.files,
-    }))
+    rows.flatMap((row) => {
+      const resolved = resolveModelPolicy({
+        intelligenceIndex: row.intelligenceIndex,
+        accessMode: row.accessMode,
+        creditCostConfigured: row.creditCostConfigured,
+        creditCostMin: row.creditCostMin,
+        creditCostMax: row.creditCostMax,
+        creditTier: row.creditTier,
+      })
+      const credit = numericCreditCost(resolved.creditCost)
+      if (credit === null) return []
+      return [
+        {
+          id: row.id,
+          routerModelId: row.routerModelId,
+          credit,
+          tier:
+            resolved.tier ?? (resolved.premiumOnly ? 'premium' : 'standard'),
+          profile: row.routingProfile,
+          score: row.intelligenceIndex ?? row.intelligenceScore,
+          vision: row.capabilities.vision,
+          files: row.capabilities.files,
+        },
+      ]
+    })
   const select = (rows: typeof eligibleRows) =>
     selectAutoCandidate({
       prompt: input.prompt,

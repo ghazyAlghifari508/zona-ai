@@ -2,6 +2,11 @@ import {
   type AccessClass,
   legacyAccessClassFromTier,
 } from '../models/access-classification'
+import {
+  type ModelTier,
+  modelTierAllowsPlan,
+  modelTierForIndex,
+} from '../models/model-policy'
 import { ZonaApiError } from '../utils/errors'
 import { hasPremiumAccess, type PlanId } from './plans'
 
@@ -16,6 +21,8 @@ export interface EntitlementModel {
   vendor: string
   provider: string
   creditTier: string
+  modelTier?: ModelTier | null
+  intelligenceIndex?: number | null
   accessClass?: AccessClass | null
   iconKey?: string | null
   isDefault?: boolean
@@ -34,10 +41,23 @@ function accessClassOf(entry: {
   return legacyAccessClassFromTier(entry.creditTier)
 }
 
+function modelTierOf(entry: {
+  modelTier?: ModelTier | null
+  intelligenceIndex?: number | null
+}): ModelTier | null {
+  if (entry.modelTier !== undefined) return entry.modelTier
+  return modelTierForIndex(entry.intelligenceIndex)
+}
+
 export function isPremiumModel(entry: {
+  modelTier?: ModelTier | null
+  intelligenceIndex?: number | null
   accessClass?: AccessClass | null
   creditTier?: string
 }): boolean {
+  const tier = modelTierOf(entry)
+  if (tier !== null) return tier === 'premium'
+  if (entry.modelTier !== undefined) return accessClassOf(entry) === 'premium'
   return accessClassOf(entry) === 'premium'
 }
 
@@ -54,8 +74,16 @@ export function isShowcaseModel(entry: EntitlementModel): boolean {
 
 export function isEntitledToModel(
   planId: PlanId,
-  entry: { accessClass?: AccessClass | null; creditTier?: string },
+  entry: {
+    modelTier?: ModelTier | null
+    intelligenceIndex?: number | null
+    accessClass?: AccessClass | null
+    creditTier?: string
+  },
 ): boolean {
+  const tier = modelTierOf(entry)
+  if (tier !== null) return modelTierAllowsPlan(tier, planId)
+  if (entry.modelTier === null && entry.accessClass === null) return false
   return !isPremiumModel(entry) || hasPremiumAccess(planId)
 }
 
@@ -67,6 +95,8 @@ export function isEntitledToModel(
 export function assertModelEntitlement(
   planId: PlanId,
   model: {
+    modelTier?: ModelTier | null
+    intelligenceIndex?: number | null
     accessClass?: AccessClass | null
     creditTier?: string
     displayName?: string

@@ -253,6 +253,13 @@
       "when": 1798515496945,
       "tag": "0035_rollback_safe_capability_default",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798576493211,
+      "tag": "0036_p3_automatic_model_policy",
+      "breakpoints": true
     }
   ]
 }

@@ -3,9 +3,14 @@ import {
   asc,
   count,
   eq,
+  gt,
+  gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
+  lt,
+  lte,
   ne,
   or,
   sql,
@@ -32,10 +37,6 @@ import {
   modelCatalog,
   modelSettings,
 } from '../../lib/db/schema'
-import {
-  type AccessMode,
-  accessModeSchema,
-} from '../../lib/models/access-classification'
 import {
   type ModelActivationConfig,
   modelActivationBlockers,
@@ -64,7 +65,14 @@ import {
   catalogStatusSchema,
   toCatalogEntryDto,
 } from '../../lib/models/catalog-contract'
-import { creditTierForCost } from '../../lib/models/credit-tier'
+import {
+  creditTierForModelTier,
+  MODEL_TIER_THRESHOLDS,
+  type ModelTier,
+  modelTierPolicyForIndex,
+  numericCreditCost,
+  resolveModelPolicy,
+} from '../../lib/models/model-policy'
 import {
   type ConnectionProbe,
   discoverGatewayModels,
@@ -117,7 +125,9 @@ const MODEL_CONFIG_FIELDS = {
   confidence: 'low',
   creditCostMin: 0,
   creditCostMax: 0,
+  creditCostConfigured: false,
   creditTier: 'adaptive',
+  accessMode: 'auto',
   category: 'general',
   speedClass: 'unknown',
   routingProfile: 'general',
@@ -127,6 +137,56 @@ const MODEL_CONFIG_FIELDS = {
   visionStatus: 'not-tested',
   provenance: 'admin-config',
 } as const
+
+function rowPolicy(
+  row: Pick<
+    CatalogRow,
+    | 'intelligenceIndex'
+    | 'accessMode'
+    | 'creditCostConfigured'
+    | 'creditCostMin'
+    | 'creditCostMax'
+    | 'creditTier'
+  >,
+) {
+  return resolveModelPolicy({
+    intelligenceIndex: row.intelligenceIndex,
+    accessMode: row.accessMode,
+    creditCostConfigured: row.creditCostConfigured,
+    creditCostMin: row.creditCostMin,
+    creditCostMax: row.creditCostMax,
+    creditTier: row.creditTier,
+  })
+}
+
+function policyColumns(policy: ReturnType<typeof modelTierPolicyForIndex>) {
+  if (!policy) {
+    return {
+      intelligenceLevel: 1,
+      intelligenceBars: 1,
+      creditCostMin: 0,
+      creditCostMax: 0,
+      creditCostConfigured: false,
+      creditTier: 'adaptive' as const,
+      accessMode: 'auto' as const,
+    }
+  }
+  return {
+    intelligenceLevel: policy.bars,
+    intelligenceBars: policy.bars,
+    creditCostMin: policy.creditCost,
+    creditCostMax: policy.creditCost,
+    creditCostConfigured: true,
+    creditTier: creditTierForModelTier(policy.id),
+    accessMode: (policy.premiumOnly ? 'premium' : 'standard') as
+      | 'premium'
+      | 'standard',
+  }
+}
+
+function isLegacyActiveRow(row: CatalogRow): boolean {
+  return row.intelligenceIndex === null && rowPolicy(row).legacy
+}
 
 function modelAuditMetadata(
   session: AuthSession,
@@ -297,9 +357,9 @@ function auditConfig(input: {
   description: string
   iconKey: string | null
   intelligenceIndex: number | null
-  accessMode: AccessMode
+  modelTier: ModelTier | null
   capabilityStatus: CapabilityStatusMap
-  creditCost: number
+  creditCost: number | null
   benchmarkSourceUrl: string | null
   benchmarkVersion: string | null
   benchmarkVerifiedAt: string | null
@@ -311,7 +371,7 @@ function auditConfig(input: {
     description: input.description,
     iconKey: input.iconKey,
     intelligenceIndex: input.intelligenceIndex,
-    accessMode: input.accessMode,
+    modelTier: input.modelTier,
     capabilityStatus: input.capabilityStatus,
     creditCost: input.creditCost,
     benchmarkSourceUrl: input.benchmarkSourceUrl,
@@ -321,6 +381,7 @@ function auditConfig(input: {
 }
 
 function auditRowConfig(row: CatalogRow): Record<string, AuditLogValue> {
+  const policy = rowPolicy(row)
   return auditConfig({
     displayName: row.displayName,
     vendor: row.vendor,
@@ -328,9 +389,9 @@ function auditRowConfig(row: CatalogRow): Record<string, AuditLogValue> {
     description: row.description,
     iconKey: row.iconKey,
     intelligenceIndex: row.intelligenceIndex,
-    accessMode: accessModeSchema.parse(row.accessMode),
+    modelTier: policy.tier,
     capabilityStatus: capabilityStatusOfRow(row),
-    creditCost: row.creditCostMax,
+    creditCost: numericCreditCost(policy.creditCost),
     benchmarkSourceUrl: row.benchmarkSourceUrl,
     benchmarkVersion: row.benchmarkVersion,
     benchmarkVerifiedAt: row.benchmarkVerifiedAt,
@@ -376,8 +437,6 @@ export async function stageP3CatalogCore(
         }),
         contextWindow: metadata?.contextWindow ?? null,
         maxOutput: metadata?.maxOutput ?? null,
-        accessMode: 'standard',
-        creditCost: 0,
         isActive: false,
         capabilities: {
           text: 'supported',
@@ -485,23 +544,23 @@ function buildModelSearchCondition(search: string) {
   )
 }
 
-function buildAccessClassCondition(accessClass: 'standard' | 'premium') {
-  if (accessClass === 'premium') {
-    return or(
-      eq(modelCatalog.accessMode, 'premium'),
-      and(
-        eq(modelCatalog.accessMode, 'auto'),
-        sql`${modelCatalog.intelligenceIndex} > 40`,
-      ),
+function buildTierCondition(tier: ModelTier) {
+  const index = modelCatalog.intelligenceIndex
+  const { basicMaxExclusive, standardMaxExclusive, advancedMaxInclusive } =
+    MODEL_TIER_THRESHOLDS
+  if (tier === 'basic') {
+    return and(isNotNull(index), lt(index, basicMaxExclusive))
+  }
+  if (tier === 'standard') {
+    return and(gte(index, basicMaxExclusive), lt(index, standardMaxExclusive))
+  }
+  if (tier === 'advanced') {
+    return and(
+      gte(index, standardMaxExclusive),
+      lte(index, advancedMaxInclusive),
     )
   }
-  return or(
-    eq(modelCatalog.accessMode, 'standard'),
-    and(
-      eq(modelCatalog.accessMode, 'auto'),
-      sql`${modelCatalog.intelligenceIndex} <= 40`,
-    ),
-  )
+  return gt(index, advancedMaxInclusive)
 }
 
 export async function getAdminModelCore({
@@ -546,7 +605,7 @@ export async function listAdminModelsCore({
     search,
     provider,
     status,
-    accessClass,
+    tier,
   } = listAdminModelsSchema.parse(input)
 
   const activeFilter = or(
@@ -564,7 +623,7 @@ export async function listAdminModelsCore({
     )
   }
   if (status) filters.push(eq(modelSettings.status, status))
-  if (accessClass) filters.push(buildAccessClassCondition(accessClass))
+  if (tier) filters.push(buildTierCondition(tier))
   const where = and(...filters)
 
   const [countRows, providerRows] = await Promise.all([
@@ -690,24 +749,16 @@ export async function importAdminModelCore({
     data.capabilities,
   )
   const capabilities = capabilitiesFromStatus(capabilityStatus)
-  const accessMode: AccessMode = data.accessMode ?? 'auto'
   const intelligenceIndex = data.intelligenceIndex ?? null
   const benchmark = benchmarkValues(data.benchmark)
-  const creditCost = data.creditCost ?? 0
-  const creditCostConfigured = true
+  const policy = modelTierPolicyForIndex(intelligenceIndex)
+  const derivedColumns = policyColumns(policy)
   const blockers = modelActivationBlockers({
     capabilityStatus,
-    accessMode,
     intelligenceIndex,
-    creditCostConfigured,
   })
   if (data.isActive === true) {
-    assertModelActivatable({
-      capabilityStatus,
-      accessMode,
-      intelligenceIndex,
-      creditCostConfigured,
-    })
+    assertModelActivatable({ capabilityStatus, intelligenceIndex })
   }
   const active =
     data.isActive === undefined ? blockers.length === 0 : data.isActive
@@ -723,13 +774,9 @@ export async function importAdminModelCore({
     benchmarkSourceUrl: benchmark.sourceUrl,
     benchmarkVersion: benchmark.version,
     benchmarkVerifiedAt: benchmark.verifiedAt,
-    accessMode,
+    ...derivedColumns,
     capabilityStatus,
     capabilities,
-    creditCostMin: creditCost,
-    creditCostMax: creditCost,
-    creditCostConfigured,
-    creditTier: creditTierForCost(creditCost),
     searchAliases: data.searchAliases,
     contextWindow:
       data.contextWindow !== undefined
@@ -811,9 +858,9 @@ export async function importAdminModelCore({
               description: config.description,
               iconKey: config.iconKey,
               intelligenceIndex,
-              accessMode,
+              modelTier: policy?.id ?? null,
               capabilityStatus,
-              creditCost,
+              creditCost: policy?.creditCost ?? null,
               benchmarkSourceUrl: benchmark.sourceUrl,
               benchmarkVersion: benchmark.version,
               benchmarkVerifiedAt: benchmark.verifiedAt,
@@ -868,30 +915,36 @@ export async function updateAdminModelCore({
     data.intelligenceIndex !== undefined
       ? data.intelligenceIndex
       : row.intelligenceIndex
-  const nextAccessMode: AccessMode =
-    data.accessMode ?? accessModeSchema.parse(row.accessMode)
   const nextBenchmark = mergedBenchmark(row, data.benchmark)
-  const nextCreditCost =
-    data.creditCost !== undefined ? data.creditCost : row.creditCostMax
-  const nextCreditCostConfigured =
-    data.creditCost !== undefined ? true : row.creditCostConfigured
-  const nextCreditTier =
-    data.creditCost !== undefined
-      ? creditTierForCost(nextCreditCost)
-      : row.creditTier
+  const nextPolicy = modelTierPolicyForIndex(nextIntelligenceIndex)
   const existingActive =
     existing.setting?.status === 'active' || existing.label.status === 'active'
+  const legacyActiveMissingIndex =
+    existingActive && isLegacyActiveRow(row) && nextIntelligenceIndex === null
   const nextActive =
     data.isActive !== undefined ? data.isActive : existingActive
 
   if (nextActive) {
     assertModelActivatable({
       capabilityStatus: nextCapabilityStatus,
-      accessMode: nextAccessMode,
       intelligenceIndex: nextIntelligenceIndex,
-      creditCostConfigured: nextCreditCostConfigured,
+      allowLegacyMissingIndex: legacyActiveMissingIndex,
     })
   }
+
+  const derivedColumns = nextPolicy
+    ? policyColumns(nextPolicy)
+    : legacyActiveMissingIndex
+      ? {
+          intelligenceLevel: row.intelligenceLevel,
+          intelligenceBars: row.intelligenceBars,
+          creditCostMin: row.creditCostMin,
+          creditCostMax: row.creditCostMax,
+          creditCostConfigured: row.creditCostConfigured,
+          creditTier: row.creditTier,
+          accessMode: row.accessMode,
+        }
+      : policyColumns(null)
 
   const next = {
     displayName: data.displayName ?? row.displayName,
@@ -903,13 +956,9 @@ export async function updateAdminModelCore({
     benchmarkSourceUrl: nextBenchmark.sourceUrl,
     benchmarkVersion: nextBenchmark.version,
     benchmarkVerifiedAt: nextBenchmark.verifiedAt,
-    accessMode: nextAccessMode,
+    ...derivedColumns,
     capabilityStatus: nextCapabilityStatus,
     capabilities: capabilitiesFromStatus(nextCapabilityStatus),
-    creditCostMin: nextCreditCost,
-    creditCostMax: nextCreditCost,
-    creditCostConfigured: nextCreditCostConfigured,
-    creditTier: nextCreditTier,
     searchAliases: data.searchAliases ?? row.searchAliases,
     contextWindow:
       data.contextWindow !== undefined ? data.contextWindow : row.contextWindow,
@@ -968,9 +1017,13 @@ export async function updateAdminModelCore({
             description: next.description,
             iconKey: next.iconKey,
             intelligenceIndex: next.intelligenceIndex,
-            accessMode: next.accessMode,
+            modelTier: nextPolicy?.id ?? null,
             capabilityStatus: next.capabilityStatus,
-            creditCost: next.creditCostMax,
+            creditCost: nextPolicy
+              ? nextPolicy.creditCost
+              : legacyActiveMissingIndex
+                ? numericCreditCost(rowPolicy(row).creditCost)
+                : null,
             benchmarkSourceUrl: next.benchmarkSourceUrl,
             benchmarkVersion: next.benchmarkVersion,
             benchmarkVerifiedAt: next.benchmarkVerifiedAt,
@@ -1129,18 +1182,19 @@ export async function publishAdminModelCore({
       reasoning: 'unsupported',
       structuredOutput: 'unsupported',
     }
+    const policy = modelTierPolicyForIndex(existing.intelligenceIndex)
+    const legacyActive =
+      isLegacyActiveRow(existing) && setting?.status === 'active'
+    const nextActive = policy !== null || legacyActive
+    const nextStatus = nextActive
+      ? ('active' as const)
+      : (setting?.status ?? ('inactive' as const))
     await tx
       .update(modelCatalog)
       .set({
-        intelligenceLevel: evidence.bars,
         intelligenceScore: Math.round(evidence.score),
-        intelligenceBars: evidence.bars,
         confidence: 'medium',
-        creditCostMin: evidence.credit,
-        creditCostMax: evidence.credit,
-        creditCostConfigured: true,
-        creditTier: evidence.tier,
-        accessMode: evidence.tier === 'premium' ? 'premium' : 'standard',
+        ...(policy ? policyColumns(policy) : {}),
         capabilityStatus,
         capabilities: capabilitiesFromStatus(capabilityStatus),
         routingProfile:
@@ -1173,9 +1227,12 @@ export async function publishAdminModelCore({
       .insert(modelSettings)
       .values({
         modelId: existing.id,
-        isActive: true,
-        status: 'active',
-        disabledReason: null,
+        isActive: nextActive,
+        status: nextStatus,
+        disabledReason: nextActive
+          ? null
+          : (setting?.disabledReason ??
+            'Isi Intelligence Index untuk menentukan tier dan biaya kredit.'),
         updatedBy: session.user.id,
         createdAt: now,
         updatedAt: now,
@@ -1183,9 +1240,12 @@ export async function publishAdminModelCore({
       .onConflictDoUpdate({
         target: modelSettings.modelId,
         set: {
-          isActive: true,
-          status: 'active',
-          disabledReason: null,
+          isActive: nextActive,
+          status: nextStatus,
+          disabledReason: nextActive
+            ? null
+            : (setting?.disabledReason ??
+              'Isi Intelligence Index untuk menentukan tier dan biaya kredit.'),
           updatedBy: session.user.id,
           updatedAt: now,
         },
@@ -1202,9 +1262,8 @@ export async function publishAdminModelCore({
         {
           modelId: input.modelId,
           evidenceRef,
-          previousCredit: existing.creditCostMax,
-          credit: evidence.credit,
-          accessMode: evidence.tier === 'premium' ? 'premium' : 'standard',
+          modelTier: policy?.id ?? null,
+          creditCost: policy?.creditCost ?? null,
         },
       ),
       createdAt: now,
@@ -1212,7 +1271,7 @@ export async function publishAdminModelCore({
     return {
       success: true,
       modelId: input.modelId,
-      status: 'active',
+      status: nextStatus,
       evaluationStatus: 'verified',
     } as const
   })
@@ -1240,7 +1299,16 @@ export async function probeAdminModelCore({
   }
 
   const existing = await findModelRecord(modelId)
-  const result = await probeModelConnection(modelId, getGatewayProbeConfig())
+  let result: ConnectionProbe
+  try {
+    result = await probeModelConnection(modelId, getGatewayProbeConfig())
+  } catch {
+    throw new AppError(
+      'Gateway inferensi tidak dapat dihubungi. Periksa konfigurasi server.',
+      503,
+      'ERR-MODEL-PROBE-UNAVAILABLE',
+    )
+  }
   const targetId = existing?.row.id ?? modelId
   await db.transaction(async (tx) => {
     const now = new Date()
@@ -1323,9 +1391,10 @@ export async function updateModelAvailabilityCore(params: {
   if (params.isActive) {
     assertModelActivatable({
       capabilityStatus,
-      accessMode: accessModeSchema.parse(existing.row.accessMode),
       intelligenceIndex: existing.row.intelligenceIndex,
-      creditCostConfigured: existing.row.creditCostConfigured,
+      allowLegacyMissingIndex:
+        existing.setting?.status === 'active' &&
+        isLegacyActiveRow(existing.row),
     })
   }
 

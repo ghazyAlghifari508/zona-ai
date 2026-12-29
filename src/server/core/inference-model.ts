@@ -1,3 +1,4 @@
+import { numericCreditCost } from '../../lib/models/model-policy'
 import { assertModelEntitlement } from '../../lib/pricing/entitlement'
 import { hasPremiumAccess, type PlanId } from '../../lib/pricing/plans'
 import { AppError } from '../../lib/utils/errors'
@@ -45,8 +46,16 @@ export async function resolveInferenceModel(
     if (!resolved) {
       throw new AppError('Model Auto tidak tersedia', 400, 'ERR-003')
     }
+    const resolvedTier =
+      resolved.tier === 'basic' ||
+      resolved.tier === 'standard' ||
+      resolved.tier === 'advanced' ||
+      resolved.tier === 'premium'
+        ? resolved.tier
+        : null
     const resolvedAccess = resolved.tier === 'premium' ? 'premium' : 'standard'
     assertModelEntitlement(input.planId, {
+      modelTier: resolvedTier,
       accessClass: resolvedAccess,
       creditTier: resolved.tier,
     })
@@ -69,24 +78,25 @@ export async function resolveInferenceModel(
   }
 
   assertModelEntitlement(input.planId, {
+    modelTier: entry.modelTier,
+    intelligenceIndex: entry.intelligenceIndex,
     accessClass: entry.accessClass,
     creditTier: entry.creditTier,
     displayName: entry.displayName,
   })
 
-  if (entry.creditCost === null) {
+  const cost = numericCreditCost(entry.creditCost)
+  if (cost === null) {
     throw new AppError('Model belum dievaluasi', 400, 'ERR-MODEL-UNVERIFIED')
   }
-  const cost =
-    typeof entry.creditCost === 'number'
-      ? entry.creditCost
-      : entry.creditCost.max
 
   return {
     modelId: entry.id,
     routerModelId: entry.routerModelId,
     cost,
-    creditTier: entry.accessClass ?? entry.creditTier,
+    creditTier:
+      entry.modelTier ??
+      (entry.accessClass === 'premium' ? 'premium' : 'standard'),
   }
 }
 
