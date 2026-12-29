@@ -68,7 +68,6 @@ import { creditTierForCost } from '../../lib/models/credit-tier'
 import {
   type ConnectionProbe,
   discoverGatewayModels,
-  type GatewayModelDiscovery,
   getGatewayProbeConfig,
   probeModelConnection,
 } from '../../lib/models/model-probe'
@@ -458,15 +457,6 @@ export async function cutoverP3CatalogCore(request: Request, version: unknown) {
   )
   invalidateCatalogCache()
   return result
-}
-
-export async function discoverAdminGatewayModelsCore({
-  request,
-}: {
-  request: Request
-}): Promise<GatewayModelDiscovery[]> {
-  await requireAdminSession(request)
-  return discoverGatewayModels()
 }
 
 export async function getModelSettingsCore({

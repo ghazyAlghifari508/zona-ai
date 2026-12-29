@@ -16,7 +16,6 @@ import {
 import { p3Manifest } from '../../lib/models/p3-manifest'
 import {
   cutoverP3CatalogCore,
-  discoverAdminGatewayModelsCore,
   getAdminModelCore,
   getModelSettingsCore,
   importAdminModelCore,
@@ -65,13 +64,6 @@ export const getAdminModelFn = createServerFn({ method: 'GET' })
     const request = getRequest()
     return getAdminModelCore({ request, modelId: data.modelId })
   })
-
-export const discoverAdminGatewayModelsFn = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  const request = getRequest()
-  return discoverAdminGatewayModelsCore({ request })
-})
 
 export const checkModelDiscoveryFn = createServerFn({ method: 'POST' })
   .validator((data: unknown) =>

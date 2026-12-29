@@ -1,17 +1,22 @@
 import {
   Add01Icon,
+  Alert02Icon,
+  CheckmarkCircle02Icon,
+  Copy01Icon,
   Delete02Icon,
+  Download04Icon,
   EyeIcon,
   Link01Icon,
   Loading03Icon,
   PencilEdit01Icon,
   ToggleOffIcon,
   ToggleOnIcon,
+  Upload04Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { AdminButton } from '../../components/admin/AdminButton'
 import {
   AdminDialogContent,
@@ -37,6 +42,8 @@ import {
   AdminToolbar,
   AdminToolbarGroup,
 } from '../../components/admin/AdminToolbar'
+import { ModelConfigForm } from '../../components/admin/models/ModelConfigForm'
+import { ModelImportDialog } from '../../components/admin/models/ModelImportDialog'
 import { TablePagination } from '../../components/admin/TablePagination'
 import { modelCatalogQueryKey } from '../../components/chat/useModelCatalog'
 import {
@@ -45,6 +52,7 @@ import {
   DialogFooter,
   DialogHeader,
 } from '../../components/ui/dialog'
+import { IntelligenceBars } from '../../components/ui/IntelligenceBars'
 import { NativeSelectOption } from '../../components/ui/native-select'
 import { ProviderIcon } from '../../components/ui/ProviderIcons'
 import { StatusText } from '../../components/ui/StatusText'
@@ -56,24 +64,35 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table'
-import { formatAdminNumber } from '../../lib/admin/format'
+import {
+  buildCreateModelPayload,
+  buildUpdateModelPayload,
+  emptyModelForm,
+  hasFormErrors,
+  type ModelFormErrors,
+  type ModelFormState,
+  modelFormFromDiscovery,
+  modelFormFromSource,
+  parseModelForm,
+} from '../../lib/admin/model-form'
 import type {
   AdminModelListItem,
   AdminModelListResponse,
 } from '../../lib/admin/model-list-contract'
+import { legacyAccessClassFromTier } from '../../lib/models/access-classification'
 import { RESERVED_MODEL_ID } from '../../lib/models/admin-model-input'
-import type {
-  ConnectionProbe,
-  GatewayModelDiscovery,
-} from '../../lib/models/model-probe'
-import { formatContextWindowTokens } from '../../lib/models/presentation'
+import { formatIntelligenceIndex } from '../../lib/models/intelligence'
+import type { ConnectionProbe } from '../../lib/models/model-probe'
+import type { ModelImportApplyResult } from '../../lib/models/model-transfer'
 import {
   ADMIN_MODEL_PAGE_SIZES,
   ADMIN_MODEL_SEARCH_DEBOUNCE_MS,
 } from '../../lib/utils/constants'
 import { serverErrorMessage } from '../../lib/utils/errors'
+import type { ModelDiscoveryResult } from '../../server/core/model-discovery'
 import {
-  discoverAdminGatewayModelsFn,
+  checkModelDiscoveryFn,
+  exportAdminModelsFn,
   getAdminModelsFn,
   getModelSettingsFn,
   importAdminModelFn,
@@ -108,6 +127,7 @@ type VisionStatus = AdminModelListItem['visionStatus']
 
 export interface ModelCatalogItem {
   id: string
+  routerModelId?: string
   name: string
   provider: string
   vendor?: string
@@ -118,6 +138,21 @@ export interface ModelCatalogItem {
   status?: 'active' | 'inactive' | 'retired'
   description?: string
   lastCheckedAt?: string | null
+  iconKey?: string | null
+  intelligenceIndex?: number | null
+  intelligenceBars?: number | null
+  intelligenceScore?: number
+  intelligenceLevel?: number
+  accessMode?: 'auto' | 'standard' | 'premium'
+  accessClass?: 'standard' | 'premium' | null
+  creditTier?: string
+  capabilities?: AdminModelListItem['capabilities']
+  capabilityStatus?: AdminModelListItem['capabilityStatus']
+  benchmark?: AdminModelListItem['benchmark']
+  searchAliases?: string[]
+  isDefault?: boolean
+  isActive?: boolean
+  disabledReason?: string | null
 }
 
 export interface ModelSettingItem {
@@ -138,6 +173,7 @@ export interface AdminModelsViewProps {
 function toModelCatalogItem(entry: AdminModelListItem): ModelCatalogItem {
   return {
     id: entry.id,
+    routerModelId: entry.routerModelId,
     name: entry.displayName,
     provider: entry.provider,
     vendor: entry.vendor,
@@ -153,50 +189,25 @@ function toModelCatalogItem(entry: AdminModelListItem): ModelCatalogItem {
     status: entry.status,
     description: entry.description,
     lastCheckedAt: entry.lastCheckedAt,
+    iconKey: entry.iconKey,
+    intelligenceIndex: entry.intelligenceIndex,
+    intelligenceBars: entry.intelligenceBars,
+    intelligenceScore: entry.intelligenceScore,
+    intelligenceLevel: entry.intelligenceLevel,
+    accessMode: entry.accessMode,
+    accessClass: entry.accessClass,
+    creditTier: entry.creditTier,
+    capabilities: entry.capabilities,
+    capabilityStatus: entry.capabilityStatus,
+    benchmark: entry.benchmark,
+    searchAliases: entry.searchAliases,
+    isDefault: entry.isDefault,
+    isActive: entry.isActive,
+    disabledReason: entry.disabledReason,
   }
-}
-
-interface ModelForm {
-  displayName: string
-  vendor: string
-  provider: string
-  description: string
-  searchAliases: string
-}
-
-const emptyForm: ModelForm = {
-  displayName: '',
-  vendor: '',
-  provider: '',
-  description: '',
-  searchAliases: '',
 }
 
 type StatusMessage = { type: 'success' | 'error'; text: string } | null
-
-function errorMessage(error: unknown, fallback: string): string {
-  return serverErrorMessage(error, fallback)
-}
-
-function isEvaluated(status: EvaluationStatus | undefined): boolean {
-  return status === undefined || status === 'legacy' || status === 'verified'
-}
-
-function visionLabel(status: VisionStatus | undefined): string {
-  switch (status) {
-    case 'supported':
-      return 'Vision'
-    case 'unsupported':
-      return 'Tanpa vision'
-    case 'inconclusive':
-      return 'Belum pasti'
-    case 'unverified':
-      return 'Tidak lolos uji'
-    case 'not-tested':
-    case undefined:
-      return 'Belum diuji'
-  }
-}
 
 function outcomeLabel(outcome: ConnectionProbe['outcome']): string {
   switch (outcome) {
@@ -217,14 +228,42 @@ function outcomeLabel(outcome: ConnectionProbe['outcome']): string {
   }
 }
 
+function accessLabelOf(model: ModelCatalogItem): string {
+  const accessClass =
+    model.accessClass !== undefined
+      ? model.accessClass
+      : legacyAccessClassFromTier(model.creditTier ?? '')
+  if (accessClass === 'premium') return 'Premium'
+  if (accessClass === 'standard') return 'Standard'
+  return 'Belum ditentukan'
+}
+
+function visionStateOf(
+  model: ModelCatalogItem,
+): 'auto' | 'supported' | 'unsupported' | 'unknown' {
+  if (model.id === RESERVED_MODEL_ID || model.isDefault) return 'auto'
+  if (model.capabilityStatus) {
+    if (model.capabilityStatus.vision === 'supported') return 'supported'
+    if (model.capabilityStatus.vision === 'unknown') return 'unknown'
+    return 'unsupported'
+  }
+  if (!model.capabilities) return 'unknown'
+  if (model.capabilities.vision) {
+    return model.visionStatus === 'supported' ? 'supported' : 'unknown'
+  }
+  return 'unsupported'
+}
+
 type PageSize = AdminModelListResponse['pagination']['pageSize']
 type StatusFilter = 'all' | 'active' | 'inactive'
+type AccessFilter = 'all' | 'standard' | 'premium'
 
 interface ListFetchParams {
   page: number
   search: string
   provider: string
   status: StatusFilter
+  accessClass: AccessFilter
   pageSize: PageSize
 }
 
@@ -234,6 +273,41 @@ function isPageSize(value: number): value is PageSize {
 
 function isStatusFilter(value: string): value is StatusFilter {
   return value === 'all' || value === 'active' || value === 'inactive'
+}
+
+function isAccessFilter(value: string): value is AccessFilter {
+  return value === 'all' || value === 'standard' || value === 'premium'
+}
+
+function DialogShell({
+  title,
+  description,
+  children,
+  footer,
+}: {
+  title: string
+  description: string
+  children: ReactNode
+  footer: ReactNode
+}) {
+  return (
+    <AdminDialogContent className="w-[min(760px,calc(100vw-1.5rem))] max-w-none max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 focus:outline-none">
+      <div className="flex min-h-0 flex-col">
+        <div className="border-b border-admin-border px-6 py-5">
+          <DialogHeader>
+            <AdminDialogTitle>{title}</AdminDialogTitle>
+            <AdminDialogDescription>{description}</AdminDialogDescription>
+          </DialogHeader>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {children}
+        </div>
+        <div className="border-t border-admin-border px-6 py-4">
+          <DialogFooter className="gap-2">{footer}</DialogFooter>
+        </div>
+      </div>
+    </AdminDialogContent>
+  )
 }
 
 export function AdminModelsView({
@@ -250,6 +324,7 @@ export function AdminModelsView({
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [providerFilter, setProviderFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const [accessFilter, setAccessFilter] = useState<AccessFilter>('all')
   const [pageSize, setPageSize] = useState<PageSize>(
     initialData.pagination.pageSize,
   )
@@ -264,36 +339,52 @@ export function AdminModelsView({
       string,
       { isActive: boolean; disabledReason: string | null }
     >()
-    for (const s of initialSettings) {
-      map.set(s.modelId, {
-        isActive: s.isActive,
-        disabledReason: s.disabledReason,
+    for (const setting of initialSettings) {
+      map.set(setting.modelId, {
+        isActive: setting.isActive,
+        disabledReason: setting.disabledReason,
       })
     }
     return map
   })
 
   const [addOpen, setAddOpen] = useState(false)
-  const [addStep, setAddStep] = useState<1 | 2>(1)
   const [modelIdInput, setModelIdInput] = useState('')
-  const [addForm, setAddForm] = useState<ModelForm>(emptyForm)
-  const [discovered, setDiscovered] = useState<GatewayModelDiscovery | null>(
+  const [discovery, setDiscovery] = useState<ModelDiscoveryResult | null>(null)
+  const [discoveryLoading, setDiscoveryLoading] = useState(false)
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null)
+  const discoveryRequestRef = useRef(0)
+  const [addForm, setAddForm] = useState<ModelFormState>(emptyModelForm)
+  const [addErrors, setAddErrors] = useState<ModelFormErrors>({})
+  const [addError, setAddError] = useState<string | null>(null)
+  const [addSubmitting, setAddSubmitting] = useState(false)
+  const addSubmitLockRef = useRef(false)
+  const [addProbeResult, setAddProbeResult] = useState<ConnectionProbe | null>(
     null,
   )
-  const [probeResult, setProbeResult] = useState<ConnectionProbe | null>(null)
-  const [probeError, setProbeError] = useState<string | null>(null)
-  const [checking, setChecking] = useState(false)
+  const [addProbeLoading, setAddProbeLoading] = useState(false)
 
   const [editTarget, setEditTarget] = useState<ModelCatalogItem | null>(null)
-  const [editForm, setEditForm] = useState<ModelForm>(emptyForm)
-  const [deleteTarget, setDeleteTarget] = useState<ModelCatalogItem | null>(
+  const [editForm, setEditForm] = useState<ModelFormState>(emptyModelForm)
+  const [editErrors, setEditErrors] = useState<ModelFormErrors>({})
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editSubmitting, setEditSubmitting] = useState(false)
+  const editSubmitLockRef = useRef(false)
+  const [editProbeResult, setEditProbeResult] =
+    useState<ConnectionProbe | null>(null)
+  const [editProbeLoading, setEditProbeLoading] = useState(false)
+
+  const [archiveTarget, setArchiveTarget] = useState<ModelCatalogItem | null>(
     null,
   )
-  const [targetModelToDisable, setTargetModelToDisable] =
-    useState<ModelCatalogItem | null>(null)
+  const [disableTarget, setDisableTarget] = useState<ModelCatalogItem | null>(
+    null,
+  )
   const [disabledReason, setDisabledReason] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isMutating, setIsMutating] = useState(false)
   const [statusMessage, setStatusMessage] = useState<StatusMessage>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   const invalidateRelatedQueries = () => {
     void queryClient.invalidateQueries({ queryKey: modelCatalogQueryKey })
@@ -314,16 +405,28 @@ export function AdminModelsView({
           search: params.search || undefined,
           provider: params.provider === 'all' ? undefined : params.provider,
           status: params.status === 'all' ? undefined : params.status,
+          accessClass:
+            params.accessClass === 'all' ? undefined : params.accessClass,
         },
       })
-
       if (requestId !== requestIdRef.current) return
-      setModels(result.items.map(toModelCatalogItem))
+      const items = result.items.map(toModelCatalogItem)
+      setModels(items)
       setPagination(result.pagination)
       setProviders(result.providers)
+      setSettingsMap((current) => {
+        const next = new Map(current)
+        for (const item of items) {
+          next.set(item.id, {
+            isActive: item.isActive ?? item.status === 'active',
+            disabledReason: item.disabledReason ?? null,
+          })
+        }
+        return next
+      })
     } catch (error) {
       if (requestId !== requestIdRef.current) return
-      setListError(errorMessage(error, 'Gagal memuat daftar model.'))
+      setListError(serverErrorMessage(error, 'Gagal memuat daftar model.'))
     } finally {
       if (requestId === requestIdRef.current) setIsFetchingList(false)
     }
@@ -347,9 +450,17 @@ export function AdminModelsView({
       search: debouncedSearch,
       provider: providerFilter,
       status: statusFilter,
+      accessClass: accessFilter,
       pageSize,
     })
-  }, [debouncedSearch, providerFilter, statusFilter, pageSize, fetchList])
+  }, [
+    debouncedSearch,
+    providerFilter,
+    statusFilter,
+    accessFilter,
+    pageSize,
+    fetchList,
+  ])
 
   const refreshList = useCallback(async () => {
     await fetchList({
@@ -357,6 +468,7 @@ export function AdminModelsView({
       search: debouncedSearch,
       provider: providerFilter,
       status: statusFilter,
+      accessClass: accessFilter,
       pageSize,
     })
   }, [
@@ -365,6 +477,7 @@ export function AdminModelsView({
     debouncedSearch,
     providerFilter,
     statusFilter,
+    accessFilter,
     pageSize,
   ])
 
@@ -373,182 +486,304 @@ export function AdminModelsView({
     setDebouncedSearch('')
     setProviderFilter('all')
     setStatusFilter('all')
+    setAccessFilter('all')
   }
 
-  const isModelActive = (modelId: string): boolean =>
-    settingsMap.get(modelId)?.isActive ?? true
+  const isModelActive = (model: ModelCatalogItem): boolean =>
+    settingsMap.get(model.id)?.isActive ??
+    model.isActive ??
+    model.status === 'active'
 
-  const getModelDisabledReason = (modelId: string): string | null =>
-    settingsMap.get(modelId)?.disabledReason ?? null
+  const getModelDisabledReason = (model: ModelCatalogItem): string | null =>
+    settingsMap.get(model.id)?.disabledReason ?? model.disabledReason ?? null
 
   const resetAddDialog = () => {
-    setAddStep(1)
+    discoveryRequestRef.current += 1
     setModelIdInput('')
-    setAddForm(emptyForm)
-    setDiscovered(null)
-    setProbeResult(null)
-    setProbeError(null)
+    setDiscovery(null)
+    setDiscoveryLoading(false)
+    setDiscoveryError(null)
+    setAddForm(emptyModelForm())
+    setAddErrors({})
+    setAddError(null)
+    setAddProbeResult(null)
+    setAddProbeLoading(false)
+  }
+
+  const openAddDialog = () => {
+    resetAddDialog()
+    setAddOpen(true)
+  }
+
+  const canConfigure =
+    discovery?.outcome === 'found' &&
+    discovery.modelId !== null &&
+    modelIdInput.trim() === discovery.modelId
+
+  const handleModelIdChange = (value: string) => {
+    setModelIdInput(value)
+    if (
+      discovery !== null ||
+      discoveryError !== null ||
+      discoveryLoading ||
+      addError !== null
+    ) {
+      discoveryRequestRef.current += 1
+      setDiscovery(null)
+      setDiscoveryLoading(false)
+      setDiscoveryError(null)
+      setAddError(null)
+      setAddErrors({})
+      setAddProbeResult(null)
+      setAddForm(emptyModelForm())
+    }
   }
 
   const handleCheckModel = async () => {
-    const modelId = modelIdInput.trim()
-    if (!modelId) {
-      setProbeError('Masukkan ID model yang tersedia di 9Router.')
+    const candidate = modelIdInput.trim()
+    if (!candidate) {
+      setDiscoveryError('Masukkan ID model yang tersedia di 9Router.')
       return
     }
-    setChecking(true)
-    setProbeError(null)
-    let found: GatewayModelDiscovery | null = null
+    const requestId = ++discoveryRequestRef.current
+    setDiscoveryLoading(true)
+    setDiscoveryError(null)
+    setDiscovery(null)
+    setAddError(null)
+    setAddErrors({})
+    setAddProbeResult(null)
     try {
-      const entries = await discoverAdminGatewayModelsFn()
-      found = entries.find((entry) => entry.id === modelId) ?? null
-    } catch {
-      found = null
-    }
-    try {
-      const result = await probeAdminModelFn({ data: { modelId } })
-      setProbeResult(result)
-      setDiscovered(found)
-      setAddForm((current) => ({
-        ...current,
-        displayName: current.displayName || found?.label || '',
-        vendor: current.vendor || found?.provider || '',
-        provider: current.provider || found?.provider?.toLowerCase() || '',
-      }))
-      setAddStep(2)
+      const result = await checkModelDiscoveryFn({
+        data: { modelId: candidate },
+      })
+      if (requestId !== discoveryRequestRef.current) return
+      setDiscovery(result)
+      if (result.outcome === 'found' && result.modelId) {
+        const nextForm = modelFormFromDiscovery(
+          result.modelId,
+          result.suggestion,
+        )
+        if (result.existing?.reimport && result.existing.displayName) {
+          nextForm.displayName =
+            nextForm.displayName || result.existing.displayName
+        }
+        setAddForm(nextForm)
+      }
     } catch (error) {
-      setProbeError(
-        errorMessage(error, 'Model tidak dapat diperiksa saat ini.'),
+      if (requestId !== discoveryRequestRef.current) return
+      setDiscoveryError(
+        serverErrorMessage(
+          error,
+          'Model tidak dapat diperiksa saat ini. Coba lagi.',
+        ),
       )
     } finally {
-      setChecking(false)
+      if (requestId === discoveryRequestRef.current) {
+        setDiscoveryLoading(false)
+      }
     }
   }
 
-  const handleImportModel = async () => {
-    const modelId = modelIdInput.trim()
-    setIsSubmitting(true)
-    setStatusMessage(null)
+  const handleProbeDiscovered = async () => {
+    if (!discovery?.modelId) return
+    setAddProbeLoading(true)
+    setAddProbeResult(null)
+    try {
+      const result = await probeAdminModelFn({
+        data: { modelId: discovery.modelId },
+      })
+      setAddProbeResult(result)
+    } catch (error) {
+      setAddError(serverErrorMessage(error, 'Uji koneksi gagal.'))
+    } finally {
+      setAddProbeLoading(false)
+    }
+  }
+
+  const handleAddSubmit = async () => {
+    if (!canConfigure || !discovery?.modelId) {
+      setAddError('Periksa ulang ID model sebelum menyimpan.')
+      return
+    }
+    const parsed = parseModelForm(addForm)
+    if (hasFormErrors(parsed.errors)) {
+      setAddErrors(parsed.errors)
+      setAddError('Lengkapi field yang ditandai sebelum menyimpan model.')
+      return
+    }
+    if (addForm.isActive && parsed.activationBlockers.length > 0) {
+      setAddError(
+        `Model belum dapat diaktifkan: ${parsed.activationBlockers.join(' ')}`,
+      )
+      return
+    }
+    if (addSubmitLockRef.current) return
+    addSubmitLockRef.current = true
+    setAddError(null)
+    setAddErrors({})
+    setAddSubmitting(true)
     try {
       await importAdminModelFn({
-        data: {
-          modelId,
-          displayName: addForm.displayName.trim(),
-          vendor: addForm.vendor.trim(),
-          provider: addForm.provider.trim(),
-          description: addForm.description.trim(),
-          searchAliases: addForm.searchAliases
-            .split(',')
-            .map((alias) => alias.trim())
-            .filter(Boolean),
-          contextWindow: discovered?.contextWindow ?? null,
-        },
-      })
-      await refreshList()
-      setSettingsMap((current) => {
-        const next = new Map(current)
-        next.set(modelId, { isActive: true, disabledReason: null })
-        return next
-      })
-      setStatusMessage({
-        type: 'success',
-        text: `${modelId} disimpan sebagai draft Belum dievaluasi.`,
+        data: buildCreateModelPayload(addForm, discovery.modelId, {
+          contextWindow: discovery.suggestion?.contextWindow ?? null,
+          maxOutput: discovery.suggestion?.maxOutput ?? null,
+          reimport: discovery.existing?.reimport ?? false,
+        }),
       })
       setAddOpen(false)
       resetAddDialog()
-      invalidateRelatedQueries()
-    } catch (error) {
-      setProbeError(errorMessage(error, 'Gagal menyimpan model.'))
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
-  const handleUpdateStatus = async (
-    modelId: string,
-    isActive: boolean,
-    reason: string | null,
-  ) => {
-    setIsSubmitting(true)
-    setStatusMessage(null)
-    try {
-      await updateModelAvailabilityFn({
-        data: { modelId, isActive, disabledReason: reason },
-      })
-      setSettingsMap((prev) => {
-        const next = new Map(prev)
-        next.set(modelId, { isActive, disabledReason: reason })
-        return next
-      })
       setStatusMessage({
         type: 'success',
-        text: `Status ${modelId} berhasil diperbarui.`,
+        text: `Model ${parsed.displayName} berhasil ditambahkan.`,
       })
-      setTargetModelToDisable(null)
+      setSearch('')
+      setDebouncedSearch('')
+      setProviderFilter('all')
+      setStatusFilter('all')
+      setAccessFilter('all')
+      await fetchList({
+        page: 1,
+        search: '',
+        provider: 'all',
+        status: 'all',
+        accessClass: 'all',
+        pageSize,
+      })
       invalidateRelatedQueries()
-      await refreshList()
     } catch (error) {
-      setStatusMessage({
-        type: 'error',
-        text: errorMessage(error, 'Gagal memperbarui status model.'),
-      })
+      setAddError(
+        serverErrorMessage(
+          error,
+          'Gagal menyimpan model. Periksa kembali konfigurasi.',
+        ),
+      )
     } finally {
-      setIsSubmitting(false)
+      addSubmitLockRef.current = false
+      setAddSubmitting(false)
     }
   }
 
   const openEdit = (model: ModelCatalogItem) => {
     setEditTarget(model)
-    setEditForm({
-      displayName: model.name,
-      vendor: model.vendor ?? '',
-      provider: model.provider,
-      description: model.description ?? '',
-      searchAliases: '',
-    })
+    setEditForm(
+      modelFormFromSource({
+        ...model,
+        isActive: isModelActive(model),
+      }),
+    )
+    setEditErrors({})
+    setEditError(null)
+    setEditProbeResult(null)
   }
 
-  const handleUpdateModel = async () => {
+  const handleEditSubmit = async () => {
     if (!editTarget) return
-    setIsSubmitting(true)
-    setStatusMessage(null)
+    const parsed = parseModelForm(editForm)
+    if (hasFormErrors(parsed.errors)) {
+      setEditErrors(parsed.errors)
+      setEditError('Lengkapi field yang ditandai sebelum menyimpan perubahan.')
+      return
+    }
+    if (editForm.isActive && parsed.activationBlockers.length > 0) {
+      setEditError(
+        `Model belum dapat diaktifkan: ${parsed.activationBlockers.join(' ')}`,
+      )
+      return
+    }
+    if (editSubmitLockRef.current) return
+    editSubmitLockRef.current = true
+    setEditError(null)
+    setEditErrors({})
+    setEditSubmitting(true)
     try {
       await updateAdminModelFn({
-        data: {
-          modelId: editTarget.id,
-          displayName: editForm.displayName.trim(),
-          vendor: editForm.vendor.trim(),
-          provider: editForm.provider.trim(),
-          description: editForm.description.trim(),
-          searchAliases: editForm.searchAliases
-            .split(',')
-            .map((alias) => alias.trim())
-            .filter(Boolean),
-        },
-      })
-
-      setStatusMessage({
-        type: 'success',
-        text: `Metadata ${editTarget.id} berhasil diperbarui.`,
+        data: buildUpdateModelPayload(
+          editForm,
+          editTarget.routerModelId ?? editTarget.id,
+        ),
       })
       setEditTarget(null)
-      invalidateRelatedQueries()
+      setStatusMessage({
+        type: 'success',
+        text: `Konfigurasi ${parsed.displayName} berhasil diperbarui.`,
+      })
       await refreshList()
+      invalidateRelatedQueries()
+    } catch (error) {
+      setEditError(
+        serverErrorMessage(
+          error,
+          'Gagal memperbarui konfigurasi model. Periksa kembali isian.',
+        ),
+      )
+    } finally {
+      editSubmitLockRef.current = false
+      setEditSubmitting(false)
+    }
+  }
+
+  const handleProbeEdit = async () => {
+    if (!editTarget) return
+    setEditProbeLoading(true)
+    setEditProbeResult(null)
+    setEditError(null)
+    try {
+      const result = await probeAdminModelFn({
+        data: { modelId: editTarget.routerModelId ?? editTarget.id },
+      })
+      setEditProbeResult(result)
+    } catch (error) {
+      setEditError(serverErrorMessage(error, 'Uji koneksi gagal.'))
+    } finally {
+      setEditProbeLoading(false)
+    }
+  }
+
+  const handleUpdateStatus = async (
+    model: ModelCatalogItem,
+    isActive: boolean,
+    reason: string | null,
+  ) => {
+    setIsMutating(true)
+    setStatusMessage(null)
+    try {
+      await updateModelAvailabilityFn({
+        data: {
+          modelId: model.routerModelId ?? model.id,
+          isActive,
+          disabledReason: reason,
+        },
+      })
+      setSettingsMap((previous) => {
+        const next = new Map(previous)
+        next.set(model.id, { isActive, disabledReason: reason })
+        return next
+      })
+      setStatusMessage({
+        type: 'success',
+        text: `Status ${model.name} berhasil diperbarui.`,
+      })
+      setDisableTarget(null)
+      setDisabledReason('')
+      await refreshList()
+      invalidateRelatedQueries()
     } catch (error) {
       setStatusMessage({
         type: 'error',
-        text: errorMessage(error, 'Gagal memperbarui metadata model.'),
+        text: serverErrorMessage(error, 'Gagal memperbarui status model.'),
       })
     } finally {
-      setIsSubmitting(false)
+      setIsMutating(false)
     }
   }
 
   const handleProbeModel = async (model: ModelCatalogItem) => {
-    setIsSubmitting(true)
+    setIsMutating(true)
     setStatusMessage(null)
     try {
-      const result = await probeAdminModelFn({ data: { modelId: model.id } })
+      const result = await probeAdminModelFn({
+        data: { modelId: model.routerModelId ?? model.id },
+      })
       setModels((current) =>
         current.map((entry) =>
           entry.id === model.id
@@ -558,89 +793,189 @@ export function AdminModelsView({
       )
       setStatusMessage({
         type: result.outcome === 'valid' ? 'success' : 'error',
-        text: `${model.id}: ${outcomeLabel(result.outcome)}. ${result.message}`,
+        text: `${model.name}: ${outcomeLabel(result.outcome)}. ${result.message}`,
       })
       invalidateRelatedQueries()
     } catch (error) {
       setStatusMessage({
         type: 'error',
-        text: errorMessage(error, 'Uji koneksi gagal.'),
+        text: serverErrorMessage(error, 'Uji koneksi gagal.'),
       })
     } finally {
-      setIsSubmitting(false)
+      setIsMutating(false)
     }
   }
 
   const handleRetireModel = async () => {
-    if (!deleteTarget) return
-    setIsSubmitting(true)
+    if (!archiveTarget) return
+    setIsMutating(true)
     setStatusMessage(null)
     try {
-      await retireAdminModelFn({ data: { modelId: deleteTarget.id } })
-
+      await retireAdminModelFn({
+        data: { modelId: archiveTarget.routerModelId ?? archiveTarget.id },
+      })
       setSettingsMap((current) => {
         const next = new Map(current)
-        next.set(deleteTarget.id, {
-          isActive: false,
-          disabledReason: null,
-        })
+        next.set(archiveTarget.id, { isActive: false, disabledReason: null })
         return next
       })
       setStatusMessage({
         type: 'success',
-        text: `${deleteTarget.id} dihapus dari pilihan model. Riwayat tetap tersimpan.`,
+        text: `${archiveTarget.name} diarsipkan dari pilihan model. Riwayat percakapan tetap tersimpan.`,
       })
-      setDeleteTarget(null)
-      invalidateRelatedQueries()
+      setArchiveTarget(null)
       await refreshList()
+      invalidateRelatedQueries()
     } catch (error) {
       setStatusMessage({
         type: 'error',
-        text: errorMessage(error, 'Gagal menghapus model.'),
+        text: serverErrorMessage(error, 'Gagal mengarsipkan model.'),
       })
     } finally {
-      setIsSubmitting(false)
+      setIsMutating(false)
     }
   }
 
+  const handleCopyModelId = async (model: ModelCatalogItem) => {
+    const id = model.routerModelId ?? model.id
+    try {
+      await navigator.clipboard.writeText(id)
+      setStatusMessage({ type: 'success', text: `ID model disalin: ${id}` })
+    } catch {
+      setStatusMessage({
+        type: 'error',
+        text: 'Gagal menyalin ID model. Salin secara manual dari detail model.',
+      })
+    }
+  }
+
+  const handleExport = async () => {
+    setExporting(true)
+    setStatusMessage(null)
+    try {
+      const document = await exportAdminModelsFn()
+      const blob = new Blob([`${JSON.stringify(document, null, 2)}\n`], {
+        type: 'application/json',
+      })
+      const url = URL.createObjectURL(blob)
+      const anchor = window.document.createElement('a')
+      anchor.href = url
+      anchor.download = `zonallm-models-${document.exportedAt.slice(0, 10)}.json`
+      anchor.click()
+      URL.revokeObjectURL(url)
+      setStatusMessage({
+        type: 'success',
+        text: `Konfigurasi ${document.models.length} model berhasil diekspor.`,
+      })
+    } catch (error) {
+      setStatusMessage({
+        type: 'error',
+        text: serverErrorMessage(error, 'Gagal mengekspor konfigurasi model.'),
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleImportApplied = async (result: ModelImportApplyResult) => {
+    const parts = [
+      `${result.created} ditambahkan`,
+      `${result.updated} diperbarui`,
+    ]
+    if (result.savedDisabled > 0) {
+      parts.push(`${result.savedDisabled} disimpan nonaktif`)
+    }
+    if (result.skipped > 0) parts.push(`${result.skipped} dilewati`)
+    setStatusMessage({
+      type: 'success',
+      text: `Impor selesai: ${parts.join(', ')}.`,
+    })
+    setSearch('')
+    setDebouncedSearch('')
+    setProviderFilter('all')
+    setStatusFilter('all')
+    setAccessFilter('all')
+    await fetchList({
+      page: 1,
+      search: '',
+      provider: 'all',
+      status: 'all',
+      accessClass: 'all',
+      pageSize,
+    })
+    invalidateRelatedQueries()
+  }
+
   const hasActiveFilters =
-    search.trim() !== '' || providerFilter !== 'all' || statusFilter !== 'all'
+    search.trim() !== '' ||
+    providerFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    accessFilter !== 'all'
 
   const renderRows = () => {
     if (models.length === 0) {
-      return (
-        <AdminTableState
-          colSpan={7}
-          title="0 model"
-          description="Tidak ada model yang cocok"
-          action={
-            hasActiveFilters ? (
+      if (hasActiveFilters) {
+        return (
+          <AdminTableState
+            colSpan={7}
+            title="Tidak ada model yang cocok"
+            description="Ubah kata kunci pencarian atau hapus filter untuk melihat model lain."
+            testId="model-search-empty"
+            action={
               <AdminButton variant="secondary" size="sm" onClick={resetFilters}>
                 Hapus filter
               </AdminButton>
-            ) : undefined
+            }
+          />
+        )
+      }
+      return (
+        <AdminTableState
+          colSpan={7}
+          title="Belum ada model terdaftar"
+          description="Tambahkan model yang tersedia di 9Router agar dapat dipilih pengguna di workspace."
+          testId="model-empty-state"
+          action={
+            <AdminButton
+              variant="primary"
+              size="sm"
+              data-testid="empty-add-model"
+              onClick={openAddDialog}
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              Tambah model
+            </AdminButton>
           }
         />
       )
     }
 
     return models.map((model) => {
-      const active = isModelActive(model.id)
-      const reason = getModelDisabledReason(model.id)
-      const evaluated = isEvaluated(model.evaluationStatus)
+      const active = isModelActive(model)
+      const reason = getModelDisabledReason(model)
+      const upstreamId = model.routerModelId ?? model.id
+      const visionState = visionStateOf(model)
       return (
         <TableRow
           key={model.id}
           data-testid={`model-row-${model.id}`}
           data-page={pagination.page}
         >
-          <TableCell>
+          <TableCell className="max-w-[300px]">
             <div className="flex items-center gap-2.5">
-              <ProviderIcon
-                provider={model.provider}
-                vendor={model.vendor}
-                size={20}
-              />
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-admin-border bg-admin-surface">
+                <ProviderIcon
+                  provider={model.provider}
+                  vendor={model.vendor}
+                  iconKey={model.iconKey}
+                  size={18}
+                />
+              </span>
               <div className="min-w-0">
                 <p
                   className="truncate font-medium text-admin-text"
@@ -649,10 +984,10 @@ export function AdminModelsView({
                   {model.name}
                 </p>
                 <p
-                  className="truncate font-mono text-[11px] text-admin-muted"
-                  title={model.id}
+                  className="max-w-[220px] truncate font-mono text-[11px] text-admin-muted"
+                  title={upstreamId}
                 >
-                  {model.id}
+                  {upstreamId}
                 </p>
               </div>
             </div>
@@ -662,16 +997,26 @@ export function AdminModelsView({
               {model.vendor || model.provider}
             </StatusText>
           </TableCell>
-          <TableCell className="text-right whitespace-nowrap tabular-nums text-admin-text">
-            {model.cost === null ? '—' : formatAdminNumber(model.cost)}
+          <TableCell className="min-w-[132px]">
+            <div className="flex flex-col gap-0.5">
+              <IntelligenceBars
+                index={model.intelligenceIndex}
+                labelMode="always"
+              />
+              {model.intelligenceIndex !== null &&
+                model.intelligenceIndex !== undefined && (
+                  <span className="text-[11px] text-admin-muted tabular-nums">
+                    Index {formatIntelligenceIndex(model.intelligenceIndex)}
+                  </span>
+                )}
+            </div>
           </TableCell>
-          <TableCell className="whitespace-nowrap text-admin-muted">
-            {formatContextWindowTokens(model.contextWindow)}
+          <TableCell className="whitespace-nowrap">
+            <StatusText tone="default">{accessLabelOf(model)}</StatusText>
           </TableCell>
           <TableCell className="whitespace-nowrap">
             <span className="inline-flex items-center gap-1.5 text-[13px] text-admin-text">
-              {model.visionStatus === 'supported' &&
-              model.id !== RESERVED_MODEL_ID ? (
+              {visionState === 'supported' ? (
                 <HugeiconsIcon
                   icon={EyeIcon}
                   size={14}
@@ -681,30 +1026,30 @@ export function AdminModelsView({
               ) : null}
               <span
                 className={
-                  model.visionStatus === 'supported'
+                  visionState === 'supported'
                     ? 'text-admin-text'
                     : 'text-admin-muted'
                 }
               >
-                {model.id === RESERVED_MODEL_ID
+                {visionState === 'auto'
                   ? 'Tergantung model'
-                  : visionLabel(model.visionStatus)}
+                  : visionState === 'supported'
+                    ? 'Vision'
+                    : visionState === 'unknown'
+                      ? 'Belum diketahui'
+                      : 'Tanpa vision'}
               </span>
             </span>
           </TableCell>
           <TableCell>
-            {!evaluated ? (
-              <span data-testid={`model-evaluation-${model.id}`}>
-                <StatusText>Belum dievaluasi</StatusText>
-              </span>
-            ) : active ? (
+            {active ? (
               <StatusText tone="success">Aktif</StatusText>
             ) : (
               <div className="flex flex-col gap-0.5">
                 <StatusText tone="danger">Nonaktif</StatusText>
                 {reason && (
                   <span
-                    className="max-w-[240px] text-[12px] leading-snug break-words text-admin-muted"
+                    className="max-w-[200px] text-[12px] leading-snug break-words text-admin-muted"
                     title={reason}
                   >
                     {reason}
@@ -713,75 +1058,95 @@ export function AdminModelsView({
               </div>
             )}
           </TableCell>
-          <TableCell className="w-12 text-right">
-            {model.id === RESERVED_MODEL_ID ? null : (
-              <AdminRowMenu
-                label={`Aksi untuk ${model.name}`}
-                testId={`model-actions-${model.id}`}
-                disabled={isSubmitting}
-              >
-                {evaluated && (
-                  <>
-                    <AdminRowMenuItem
-                      data-testid={`model-toggle-${model.id}`}
-                      onSelect={() => {
-                        if (active) {
-                          setTargetModelToDisable(model)
-                        } else {
-                          void handleUpdateStatus(model.id, true, null)
-                        }
-                      }}
-                    >
-                      <HugeiconsIcon
-                        icon={active ? ToggleOffIcon : ToggleOnIcon}
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      {active ? 'Nonaktifkan model' : 'Aktifkan model'}
-                    </AdminRowMenuItem>
-                    <AdminRowMenuSeparator />
-                  </>
-                )}
-                <AdminRowMenuItem
+          <TableCell className="w-[108px] whitespace-nowrap text-right">
+            {model.id === RESERVED_MODEL_ID ? (
+              <span className="text-[11px] text-admin-muted">Router</span>
+            ) : (
+              <div className="inline-flex items-center justify-end gap-0.5">
+                <button
+                  type="button"
+                  aria-label={`Edit ${model.name}`}
+                  title="Edit model"
                   data-testid={`model-edit-${model.id}`}
-                  onSelect={() => openEdit(model)}
+                  disabled={isMutating}
+                  onClick={() => openEdit(model)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-admin-muted transition-colors hover:bg-admin-nav-active hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-text/25 disabled:opacity-40"
                 >
                   <HugeiconsIcon
                     icon={PencilEdit01Icon}
-                    size={14}
+                    size={15}
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  Edit model
-                </AdminRowMenuItem>
-                <AdminRowMenuItem
-                  data-testid={`model-probe-${model.id}`}
-                  onSelect={() => void handleProbeModel(model)}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Salin ID model ${upstreamId}`}
+                  title="Salin ID model"
+                  data-testid={`model-copy-${model.id}`}
+                  disabled={isMutating}
+                  onClick={() => void handleCopyModelId(model)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-admin-muted transition-colors hover:bg-admin-nav-active hover:text-admin-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-admin-text/25 disabled:opacity-40"
                 >
                   <HugeiconsIcon
-                    icon={Link01Icon}
+                    icon={Copy01Icon}
                     size={14}
                     strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  Uji koneksi
-                </AdminRowMenuItem>
-                <AdminRowMenuSeparator />
-                <AdminRowMenuItem
-                  destructive
-                  data-testid={`model-delete-${model.id}`}
-                  onSelect={() => setDeleteTarget(model)}
+                </button>
+                <AdminRowMenu
+                  label={`Aksi lainnya untuk ${model.name}`}
+                  testId={`model-actions-${model.id}`}
+                  disabled={isMutating}
                 >
-                  <HugeiconsIcon
-                    icon={Delete02Icon}
-                    size={14}
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  Hapus model
-                </AdminRowMenuItem>
-              </AdminRowMenu>
+                  <AdminRowMenuItem
+                    data-testid={`model-toggle-${model.id}`}
+                    onSelect={() => {
+                      if (active) {
+                        setDisableTarget(model)
+                        setDisabledReason('')
+                      } else {
+                        void handleUpdateStatus(model, true, null)
+                      }
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={active ? ToggleOffIcon : ToggleOnIcon}
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    {active ? 'Nonaktifkan model' : 'Aktifkan model'}
+                  </AdminRowMenuItem>
+                  <AdminRowMenuItem
+                    data-testid={`model-probe-${model.id}`}
+                    onSelect={() => void handleProbeModel(model)}
+                  >
+                    <HugeiconsIcon
+                      icon={Link01Icon}
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    Uji koneksi
+                  </AdminRowMenuItem>
+                  <AdminRowMenuSeparator />
+                  <AdminRowMenuItem
+                    destructive
+                    data-testid={`model-delete-${model.id}`}
+                    onSelect={() => setArchiveTarget(model)}
+                  >
+                    <HugeiconsIcon
+                      icon={Delete02Icon}
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    Arsipkan model
+                  </AdminRowMenuItem>
+                </AdminRowMenu>
+              </div>
             )}
           </TableCell>
         </TableRow>
@@ -794,22 +1159,49 @@ export function AdminModelsView({
       <AdminPageHeader
         title="Model AI"
         actions={
-          <AdminButton
-            variant="primary"
-            data-testid="add-model-trigger"
-            onClick={() => {
-              resetAddDialog()
-              setAddOpen(true)
-            }}
-          >
-            <HugeiconsIcon
-              icon={Add01Icon}
-              size={14}
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            Tambah model
-          </AdminButton>
+          <>
+            <AdminButton
+              variant="secondary"
+              data-testid="export-models-trigger"
+              disabled={exporting || isFetchingList}
+              onClick={() => void handleExport()}
+            >
+              <HugeiconsIcon
+                icon={exporting ? Loading03Icon : Download04Icon}
+                size={14}
+                strokeWidth={1.75}
+                className={exporting ? 'animate-spin' : undefined}
+                aria-hidden="true"
+              />
+              Ekspor konfigurasi
+            </AdminButton>
+            <AdminButton
+              variant="secondary"
+              data-testid="import-models-trigger"
+              onClick={() => setImportOpen(true)}
+            >
+              <HugeiconsIcon
+                icon={Upload04Icon}
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              Impor konfigurasi
+            </AdminButton>
+            <AdminButton
+              variant="primary"
+              data-testid="add-model-trigger"
+              onClick={openAddDialog}
+            >
+              <HugeiconsIcon
+                icon={Add01Icon}
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              Tambah model
+            </AdminButton>
+          </>
         }
       />
 
@@ -817,6 +1209,7 @@ export function AdminModelsView({
         <AdminNotice
           tone={statusMessage.type === 'success' ? 'success' : 'error'}
           role="status"
+          testId="model-status-message"
         >
           {statusMessage.text}
         </AdminNotice>
@@ -825,32 +1218,58 @@ export function AdminModelsView({
       <AdminToolbar>
         <AdminSearchField
           aria-label="Cari model"
-          placeholder="Cari model..."
+          placeholder="Cari nama, provider, atau ID model..."
           data-testid="model-search"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(event) => setSearch(event.target.value)}
           className="md:max-w-xs"
         />
         <AdminToolbarGroup>
+          {isFetchingList && (
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-admin-muted">
+              <HugeiconsIcon
+                icon={Loading03Icon}
+                size={13}
+                className="animate-spin"
+                aria-hidden="true"
+              />
+              Memuat
+            </span>
+          )}
           <AdminSelect
             aria-label="Filter provider"
             data-testid="model-provider-filter"
             value={providerFilter}
-            onChange={(e) => setProviderFilter(e.target.value)}
+            onChange={(event) => setProviderFilter(event.target.value)}
           >
             <NativeSelectOption value="all">Semua provider</NativeSelectOption>
-            {providers.map((p) => (
-              <NativeSelectOption key={p} value={p}>
-                {p}
+            {providers.map((provider) => (
+              <NativeSelectOption key={provider} value={provider}>
+                {provider}
               </NativeSelectOption>
             ))}
+          </AdminSelect>
+          <AdminSelect
+            aria-label="Filter klasifikasi akses"
+            data-testid="model-access-filter"
+            value={accessFilter}
+            onChange={(event) => {
+              const value = event.target.value
+              if (isAccessFilter(value)) setAccessFilter(value)
+            }}
+          >
+            <NativeSelectOption value="all">
+              Semua klasifikasi
+            </NativeSelectOption>
+            <NativeSelectOption value="standard">Standard</NativeSelectOption>
+            <NativeSelectOption value="premium">Premium</NativeSelectOption>
           </AdminSelect>
           <AdminSelect
             aria-label="Filter status"
             data-testid="model-status-filter"
             value={statusFilter}
-            onChange={(e) => {
-              const value = e.target.value
+            onChange={(event) => {
+              const value = event.target.value
               if (isStatusFilter(value)) setStatusFilter(value)
             }}
           >
@@ -863,18 +1282,19 @@ export function AdminModelsView({
 
       <div
         data-testid="admin-models-table"
-        className="overflow-hidden rounded-lg border border-admin-border"
+        aria-busy={isFetchingList}
+        className="overflow-x-auto rounded-lg border border-admin-border"
       >
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Model</TableHead>
               <TableHead>Provider</TableHead>
-              <TableHead className="text-right">Kredit</TableHead>
-              <TableHead>Konteks</TableHead>
+              <TableHead>Intelligence</TableHead>
+              <TableHead>Akses</TableHead>
               <TableHead>Vision</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="w-12 text-right">
+              <TableHead className="w-[108px] text-right">
                 <span className="sr-only">Aksi</span>
               </TableHead>
             </TableRow>
@@ -917,6 +1337,7 @@ export function AdminModelsView({
                 search: debouncedSearch,
                 provider: providerFilter,
                 status: statusFilter,
+                accessClass: accessFilter,
                 pageSize,
               })
             }
@@ -930,335 +1351,331 @@ export function AdminModelsView({
       <Dialog
         open={addOpen}
         onOpenChange={(open) => {
-          if (!open && !isSubmitting && !checking) setAddOpen(false)
+          if (!open && !addSubmitting && !discoveryLoading) {
+            setAddOpen(false)
+            resetAddDialog()
+          }
         }}
       >
-        <AdminDialogContent className="max-w-lg">
-          <DialogHeader>
-            <AdminDialogTitle>Tambah model AI</AdminDialogTitle>
-            <AdminDialogDescription>
-              Masukkan ID model yang tersedia di 9Router.
-            </AdminDialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 text-[13px]">
-            <AdminField label="Model ID" htmlFor="model-id-input">
-              <AdminInput
-                id="model-id-input"
-                value={modelIdInput}
-                onChange={(event) => setModelIdInput(event.target.value)}
-                disabled={addStep === 2 || checking || isSubmitting}
-                placeholder="exact/provider/model:free"
-                className="font-mono text-[12px]"
-              />
-            </AdminField>
-
-            {addStep === 1 ? (
-              <AdminButton
-                variant="secondary"
-                data-testid="check-model-trigger"
-                onClick={() => void handleCheckModel()}
-                disabled={checking || modelIdInput.trim().length === 0}
-              >
-                {checking && (
-                  <HugeiconsIcon
-                    icon={Loading03Icon}
-                    size={14}
-                    className="animate-spin"
-                  />
-                )}
-                Periksa model
-              </AdminButton>
-            ) : (
-              <>
-                <div
-                  data-testid="probe-result"
-                  className="space-y-1 rounded-md border border-admin-border bg-admin-sidebar p-3"
+        <DialogShell
+          title="Tambah model AI"
+          description="Tambahkan model yang tersedia di 9Router. Periksa katalog 9Router terlebih dahulu sebelum mengisi konfigurasi."
+          footer={
+            <>
+              <DialogClose asChild>
+                <AdminButton
+                  variant="secondary"
+                  disabled={addSubmitting || discoveryLoading}
                 >
-                  <p className="font-medium text-admin-text">
-                    Koneksi:{' '}
-                    {probeResult ? outcomeLabel(probeResult.outcome) : '—'}
-                  </p>
-                  {probeResult && (
-                    <p className="text-[12px] text-admin-muted">
-                      {probeResult.message}
-                    </p>
+                  Batal
+                </AdminButton>
+              </DialogClose>
+              {canConfigure && (
+                <AdminButton
+                  variant="secondary"
+                  data-testid="probe-discovered-model"
+                  disabled={
+                    addSubmitting || addProbeLoading || discoveryLoading
+                  }
+                  onClick={() => void handleProbeDiscovered()}
+                >
+                  {addProbeLoading && (
+                    <HugeiconsIcon
+                      icon={Loading03Icon}
+                      size={14}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
                   )}
-                  <p className="text-[12px] text-admin-muted">
-                    Kapasitas konteks:{' '}
-                    {formatContextWindowTokens(
-                      discovered?.contextWindow ?? null,
-                    )}
-                  </p>
-                  <p className="text-[12px] text-admin-muted">
-                    Evaluasi: Belum dievaluasi (model belum tersedia di
-                    workspace)
-                  </p>
-                </div>
-
-                <div className="grid gap-3 md:grid-cols-2">
-                  <AdminField label="Nama tampilan" htmlFor="add-display-name">
-                    <AdminInput
-                      id="add-display-name"
-                      data-testid="add-display-name"
-                      value={addForm.displayName}
-                      onChange={(event) =>
-                        setAddForm((current) => ({
-                          ...current,
-                          displayName: event.target.value,
-                        }))
-                      }
-                    />
-                  </AdminField>
-                  <AdminField label="Vendor" htmlFor="add-vendor">
-                    <AdminInput
-                      id="add-vendor"
-                      data-testid="add-vendor"
-                      value={addForm.vendor}
-                      onChange={(event) =>
-                        setAddForm((current) => ({
-                          ...current,
-                          vendor: event.target.value,
-                        }))
-                      }
-                    />
-                  </AdminField>
-                  <AdminField label="Provider" htmlFor="add-provider">
-                    <AdminInput
-                      id="add-provider"
-                      data-testid="add-provider"
-                      value={addForm.provider}
-                      onChange={(event) =>
-                        setAddForm((current) => ({
-                          ...current,
-                          provider: event.target.value,
-                        }))
-                      }
-                    />
-                  </AdminField>
-                  <AdminField label="Search aliases" htmlFor="add-aliases">
-                    <AdminInput
-                      id="add-aliases"
-                      data-testid="add-aliases"
-                      value={addForm.searchAliases}
-                      onChange={(event) =>
-                        setAddForm((current) => ({
-                          ...current,
-                          searchAliases: event.target.value,
-                        }))
-                      }
-                    />
-                  </AdminField>
-                </div>
-                <AdminField label="Deskripsi" htmlFor="add-description">
-                  <AdminTextarea
-                    id="add-description"
-                    data-testid="add-description"
-                    value={addForm.description}
-                    onChange={(event) =>
-                      setAddForm((current) => ({
-                        ...current,
-                        description: event.target.value,
-                      }))
-                    }
-                    rows={2}
-                  />
-                </AdminField>
-              </>
-            )}
-
-            {probeError && (
-              <AdminNotice tone="error" role="alert">
-                {probeError}
-              </AdminNotice>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2">
-            <DialogClose asChild>
-              <AdminButton
-                variant="secondary"
-                disabled={isSubmitting || checking}
-              >
-                Batal
-              </AdminButton>
-            </DialogClose>
-            {addStep === 2 && (
+                  Uji koneksi
+                </AdminButton>
+              )}
               <AdminButton
                 variant="primary"
                 data-testid="submit-add-model"
-                disabled={
-                  isSubmitting ||
-                  addForm.displayName.trim().length === 0 ||
-                  addForm.vendor.trim().length === 0 ||
-                  addForm.provider.trim().length === 0
-                }
-                onClick={() => void handleImportModel()}
+                disabled={addSubmitting || discoveryLoading || !canConfigure}
+                onClick={() => void handleAddSubmit()}
               >
-                {isSubmitting && (
+                {addSubmitting && (
                   <HugeiconsIcon
                     icon={Loading03Icon}
                     size={14}
                     className="animate-spin"
+                    aria-hidden="true"
                   />
                 )}
                 Tambah model
               </AdminButton>
+            </>
+          }
+        >
+          <div className="space-y-4 text-[13px]">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <AdminField
+                label="Model ID"
+                htmlFor="model-id-input"
+                error={discoveryError}
+                className="min-w-0 flex-1"
+              >
+                <AdminInput
+                  id="model-id-input"
+                  data-testid="model-id-input"
+                  value={modelIdInput}
+                  onChange={(event) => handleModelIdChange(event.target.value)}
+                  disabled={addSubmitting}
+                  placeholder="provider/model"
+                  className="font-mono text-[12px]"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </AdminField>
+              <AdminButton
+                variant="secondary"
+                data-testid="check-model-trigger"
+                onClick={() => void handleCheckModel()}
+                disabled={
+                  discoveryLoading ||
+                  addSubmitting ||
+                  modelIdInput.trim().length === 0
+                }
+                className="h-9 shrink-0"
+              >
+                {discoveryLoading && (
+                  <HugeiconsIcon
+                    icon={Loading03Icon}
+                    size={14}
+                    className="animate-spin"
+                    aria-hidden="true"
+                  />
+                )}
+                Periksa model
+              </AdminButton>
+            </div>
+
+            {discovery && discovery.outcome === 'found' && canConfigure && (
+              <div className="space-y-1.5">
+                <p
+                  data-testid="discovery-success"
+                  className="flex items-center gap-1.5 text-[12.5px] text-admin-text"
+                >
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle02Icon}
+                    size={15}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-success"
+                    aria-hidden="true"
+                  />
+                  Model ditemukan di 9Router
+                </p>
+                {discovery.existing?.reimport && (
+                  <p className="text-[12px] text-admin-muted">
+                    Model ini sebelumnya diarsipkan. Menyimpan akan memulihkan
+                    konfigurasinya dengan ID yang sama.
+                  </p>
+                )}
+                {addProbeResult && (
+                  <p
+                    data-testid="add-probe-result"
+                    className="text-[12px] text-admin-muted"
+                  >
+                    Uji koneksi: {outcomeLabel(addProbeResult.outcome)}.{' '}
+                    {addProbeResult.message}
+                  </p>
+                )}
+              </div>
             )}
-          </DialogFooter>
-        </AdminDialogContent>
+
+            {discovery &&
+              discovery.outcome !== 'found' &&
+              discovery.modelId === modelIdInput.trim() && (
+                <p
+                  data-testid="discovery-result"
+                  role="alert"
+                  className={
+                    discovery.outcome === 'already_registered'
+                      ? 'flex items-start gap-1.5 text-[12.5px] leading-snug text-admin-text'
+                      : 'flex items-start gap-1.5 text-[12.5px] leading-snug text-coral'
+                  }
+                >
+                  {discovery.outcome !== 'already_registered' && (
+                    <HugeiconsIcon
+                      icon={Alert02Icon}
+                      size={15}
+                      strokeWidth={1.75}
+                      className="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>
+                    {discovery.message}
+                    {discovery.outcome === 'already_registered' &&
+                    discovery.existing
+                      ? ` (${discovery.existing.displayName} · ${discovery.existing.status === 'active' ? 'Aktif' : 'Nonaktif'}). Gunakan menu Edit pada daftar model.`
+                      : ''}
+                  </span>
+                </p>
+              )}
+
+            {addError && (
+              <AdminNotice tone="error" role="alert" testId="add-model-error">
+                {addError}
+              </AdminNotice>
+            )}
+
+            {canConfigure && discovery && (
+              <ModelConfigForm
+                form={addForm}
+                onChange={setAddForm}
+                errors={addErrors}
+                upstreamModelId={discovery.modelId ?? modelIdInput.trim()}
+                mode="add"
+                disabled={addSubmitting}
+                idPrefix="add"
+              />
+            )}
+          </div>
+        </DialogShell>
       </Dialog>
 
       <Dialog
         open={editTarget !== null}
         onOpenChange={(open) => {
-          if (!open && !isSubmitting) setEditTarget(null)
+          if (!open && !editSubmitting) {
+            setEditTarget(null)
+            setEditError(null)
+            setEditProbeResult(null)
+          }
         }}
       >
-        <AdminDialogContent className="max-w-lg">
-          <DialogHeader>
-            <AdminDialogTitle>Edit model</AdminDialogTitle>
-            <AdminDialogDescription>
-              ID model tidak dapat diubah. Tambahkan model baru jika ID-nya
-              berbeda.
-            </AdminDialogDescription>
-          </DialogHeader>
-          {editTarget && (
-            <div className="grid gap-3 text-[13px] md:grid-cols-2">
-              <AdminField label="Nama tampilan" htmlFor="edit-display-name">
-                <AdminInput
-                  id="edit-display-name"
-                  data-testid="edit-display-name"
-                  value={editForm.displayName}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      displayName: event.target.value,
-                    }))
+        {editTarget && (
+          <DialogShell
+            title="Edit model"
+            description={`Perbarui konfigurasi ${editTarget.name}. ID upstream tidak dapat diubah.`}
+            footer={
+              <>
+                <DialogClose asChild>
+                  <AdminButton variant="secondary" disabled={editSubmitting}>
+                    Batal
+                  </AdminButton>
+                </DialogClose>
+                <AdminButton
+                  variant="secondary"
+                  data-testid="edit-probe-model"
+                  disabled={editSubmitting || editProbeLoading}
+                  onClick={() => void handleProbeEdit()}
+                >
+                  {editProbeLoading && (
+                    <HugeiconsIcon
+                      icon={Loading03Icon}
+                      size={14}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
+                  )}
+                  Uji koneksi
+                </AdminButton>
+                <AdminButton
+                  variant="primary"
+                  data-testid="submit-edit-model"
+                  disabled={editSubmitting}
+                  onClick={() => void handleEditSubmit()}
+                >
+                  {editSubmitting && (
+                    <HugeiconsIcon
+                      icon={Loading03Icon}
+                      size={14}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
+                  )}
+                  Simpan perubahan
+                </AdminButton>
+              </>
+            }
+          >
+            <div className="space-y-4 text-[13px]">
+              {editError && (
+                <AdminNotice
+                  tone="error"
+                  role="alert"
+                  testId="edit-model-error"
+                >
+                  {editError}
+                </AdminNotice>
+              )}
+              {editProbeResult && (
+                <p
+                  data-testid="edit-probe-result"
+                  className={
+                    editProbeResult.outcome === 'valid'
+                      ? 'text-[12px] text-admin-text'
+                      : 'text-[12px] text-coral'
                   }
-                />
-              </AdminField>
-              <AdminField label="Vendor" htmlFor="edit-vendor">
-                <AdminInput
-                  id="edit-vendor"
-                  data-testid="edit-vendor"
-                  value={editForm.vendor}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      vendor: event.target.value,
-                    }))
-                  }
-                />
-              </AdminField>
-              <AdminField label="Provider" htmlFor="edit-provider">
-                <AdminInput
-                  id="edit-provider"
-                  data-testid="edit-provider"
-                  value={editForm.provider}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      provider: event.target.value,
-                    }))
-                  }
-                />
-              </AdminField>
-              <AdminField label="Search aliases" htmlFor="edit-aliases">
-                <AdminInput
-                  id="edit-aliases"
-                  data-testid="edit-aliases"
-                  value={editForm.searchAliases}
-                  onChange={(event) =>
-                    setEditForm((current) => ({
-                      ...current,
-                      searchAliases: event.target.value,
-                    }))
-                  }
-                />
-              </AdminField>
-              <div className="md:col-span-2">
-                <AdminField label="Deskripsi" htmlFor="edit-description">
-                  <AdminTextarea
-                    id="edit-description"
-                    data-testid="edit-description"
-                    value={editForm.description}
-                    onChange={(event) =>
-                      setEditForm((current) => ({
-                        ...current,
-                        description: event.target.value,
-                      }))
-                    }
-                    rows={2}
-                  />
-                </AdminField>
-              </div>
+                >
+                  Uji koneksi: {outcomeLabel(editProbeResult.outcome)}.{' '}
+                  {editProbeResult.message}
+                </p>
+              )}
+              <ModelConfigForm
+                form={editForm}
+                onChange={setEditForm}
+                errors={editErrors}
+                upstreamModelId={editTarget.routerModelId ?? editTarget.id}
+                mode="edit"
+                disabled={editSubmitting}
+                idPrefix="edit"
+              />
             </div>
-          )}
-          <DialogFooter className="gap-2">
-            <DialogClose asChild>
-              <AdminButton variant="secondary" disabled={isSubmitting}>
-                Batal
-              </AdminButton>
-            </DialogClose>
-            <AdminButton
-              variant="primary"
-              data-testid="submit-edit-model"
-              disabled={
-                isSubmitting || editForm.displayName.trim().length === 0
-              }
-              onClick={() => void handleUpdateModel()}
-            >
-              Simpan perubahan
-            </AdminButton>
-          </DialogFooter>
-        </AdminDialogContent>
+          </DialogShell>
+        )}
       </Dialog>
 
       <Dialog
-        open={deleteTarget !== null}
+        open={archiveTarget !== null}
         onOpenChange={(open) => {
-          if (!open && !isSubmitting) setDeleteTarget(null)
+          if (!open && !isMutating) setArchiveTarget(null)
         }}
       >
         <AdminDialogContent className="max-w-md">
           <DialogHeader>
-            <AdminDialogTitle>Hapus model?</AdminDialogTitle>
+            <AdminDialogTitle>Arsipkan model?</AdminDialogTitle>
             <AdminDialogDescription>
-              {deleteTarget?.name} akan dihapus dari pilihan model di ZonaLLM.
-              Percakapan dan riwayat penggunaan sebelumnya tetap tersimpan.
+              {archiveTarget?.name} akan diarsipkan dari pilihan model di
+              ZonaLLM. Percakapan dan riwayat penggunaan sebelumnya tetap
+              tersimpan.
             </AdminDialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <AdminButton variant="secondary" disabled={isSubmitting}>
+              <AdminButton variant="secondary" disabled={isMutating}>
                 Batal
               </AdminButton>
             </DialogClose>
             <AdminButton
               variant="danger"
               data-testid="confirm-retire-model"
-              disabled={isSubmitting}
+              disabled={isMutating}
               onClick={() => void handleRetireModel()}
             >
-              {isSubmitting && (
+              {isMutating && (
                 <HugeiconsIcon
                   icon={Loading03Icon}
                   size={14}
                   className="animate-spin"
+                  aria-hidden="true"
                 />
               )}
-              Hapus model
+              Arsipkan model
             </AdminButton>
           </DialogFooter>
         </AdminDialogContent>
       </Dialog>
 
       <Dialog
-        open={targetModelToDisable !== null}
+        open={disableTarget !== null}
         onOpenChange={(open) => {
-          if (!open && !isSubmitting) {
-            setTargetModelToDisable(null)
+          if (!open && !isMutating) {
+            setDisableTarget(null)
             setDisabledReason('')
           }
         }}
@@ -1267,29 +1684,28 @@ export function AdminModelsView({
           <DialogHeader>
             <AdminDialogTitle>Nonaktifkan model AI</AdminDialogTitle>
             <AdminDialogDescription>
-              Model ini tidak akan dapat dipilih atau dipanggil oleh pengguna di
-              chat workspace selama dinonaktifkan.
+              Model ini tidak akan dapat dipilih atau dipanggil pengguna di
+              workspace selama dinonaktifkan.
             </AdminDialogDescription>
           </DialogHeader>
-
-          {targetModelToDisable && (
+          {disableTarget && (
             <div className="space-y-4 text-[13px]">
               <div className="flex items-center gap-3 rounded-md border border-admin-border bg-admin-sidebar p-3">
                 <ProviderIcon
-                  provider={targetModelToDisable.provider}
-                  vendor={targetModelToDisable.vendor}
+                  provider={disableTarget.provider}
+                  vendor={disableTarget.vendor}
+                  iconKey={disableTarget.iconKey}
                   size={20}
                 />
                 <div className="min-w-0">
                   <p className="font-medium text-admin-text">
-                    {targetModelToDisable.name}
+                    {disableTarget.name}
                   </p>
-                  <p className="font-mono text-[11px] text-admin-muted">
-                    {targetModelToDisable.id}
+                  <p className="truncate font-mono text-[11px] text-admin-muted">
+                    {disableTarget.routerModelId ?? disableTarget.id}
                   </p>
                 </div>
               </div>
-
               <AdminField
                 label="Alasan penonaktifan / pemeliharaan"
                 htmlFor="disabled-reason-input"
@@ -1297,37 +1713,37 @@ export function AdminModelsView({
                 <AdminTextarea
                   id="disabled-reason-input"
                   value={disabledReason}
-                  onChange={(e) => setDisabledReason(e.target.value)}
+                  onChange={(event) => setDisabledReason(event.target.value)}
                   rows={3}
                 />
               </AdminField>
             </div>
           )}
-
           <DialogFooter className="gap-2">
             <DialogClose asChild>
-              <AdminButton variant="secondary" disabled={isSubmitting}>
+              <AdminButton variant="secondary" disabled={isMutating}>
                 Batal
               </AdminButton>
             </DialogClose>
             <AdminButton
               variant="danger"
-              disabled={isSubmitting}
+              disabled={isMutating}
               onClick={() => {
-                if (targetModelToDisable) {
+                if (disableTarget) {
                   void handleUpdateStatus(
-                    targetModelToDisable.id,
+                    disableTarget,
                     false,
                     disabledReason.trim() ? disabledReason.trim() : null,
                   )
                 }
               }}
             >
-              {isSubmitting && (
+              {isMutating && (
                 <HugeiconsIcon
                   icon={Loading03Icon}
                   size={14}
                   className="animate-spin"
+                  aria-hidden="true"
                 />
               )}
               Nonaktifkan model
@@ -1335,6 +1751,12 @@ export function AdminModelsView({
           </DialogFooter>
         </AdminDialogContent>
       </Dialog>
+
+      <ModelImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onApplied={handleImportApplied}
+      />
     </div>
   )
 }
