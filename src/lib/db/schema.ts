@@ -806,7 +806,10 @@ export const modelCatalog = pgTable(
     accessMode: text('access_mode').notNull().default('standard'),
     capabilityStatus: jsonb('capability_status')
       .$type<CapabilityStatusMap>()
-      .notNull(),
+      .notNull()
+      .default(
+        sql`'{"text":"supported","vision":"unsupported","reasoning":"unsupported","tools":"unsupported","structuredOutput":"unsupported","files":"unsupported"}'::jsonb`,
+      ),
     capabilities: jsonb('capabilities').$type<CatalogCapabilities>().notNull(),
     searchAliases: jsonb('search_aliases').$type<string[]>().notNull(),
     contextWindow: integer('context_window'),

@@ -1,0 +1,1 @@
+ALTER TABLE "model_catalog" ALTER COLUMN "capability_status" SET DEFAULT '{"text":"supported","vision":"unsupported","reasoning":"unsupported","tools":"unsupported","structuredOutput":"unsupported","files":"unsupported"}'::jsonb;
