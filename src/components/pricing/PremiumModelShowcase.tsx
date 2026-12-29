@@ -25,6 +25,7 @@ export function PremiumModelShowcase({
       displayName: model.displayName,
       vendor: group.vendor,
       provider: group.provider,
+      iconKey: model.iconKey ?? group.iconKey ?? null,
     })),
   )
 
@@ -43,6 +44,7 @@ export function PremiumModelShowcase({
             <ProviderIcon
               provider={group.provider}
               vendor={group.vendor}
+              iconKey={group.iconKey}
               size={15}
             />
             <span className="text-[11.5px] leading-none text-graphite">
@@ -90,6 +92,7 @@ export function PremiumModelShowcase({
                     <ProviderIcon
                       provider={model.provider}
                       vendor={model.vendor}
+                      iconKey={model.iconKey}
                       size={18}
                     />
                   </span>

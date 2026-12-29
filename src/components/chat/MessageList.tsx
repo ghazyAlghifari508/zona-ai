@@ -618,6 +618,7 @@ const MessageItem = memo(function MessageItem({
             <ProviderIcon
               provider={entry?.provider ?? 'zona-router'}
               vendor={entry?.vendor}
+              iconKey={entry?.iconKey}
               size={17}
             />
           </span>
@@ -689,7 +690,7 @@ const MessageItem = memo(function MessageItem({
                   contentParts={message.contentParts}
                   isStreaming={Boolean(message.streaming)}
                   storageKey={`msg:${storageId}`}
-                  modelLabel={entry?.displayName ?? message.modelId}
+                  modelLabel={entry?.displayName ?? 'Model AI'}
                   renderMarkdown={(text) => (
                     <MarkdownContent
                       text={text}

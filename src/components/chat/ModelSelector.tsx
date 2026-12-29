@@ -6,6 +6,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
+import { IntelligenceBars } from '@/components/ui/IntelligenceBars'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import {
   Popover,
@@ -18,13 +19,13 @@ import {
   toggleCompareModel,
 } from '@/lib/chat/compare-selection'
 import { filterModelCatalogEntry } from '@/lib/models/filter'
-import { resolveModelFallback } from '@/lib/models/preference'
 import {
-  formatCreditTier,
+  formatAccessClass,
   getModelAvailability,
   hasVerifiedVision,
 } from '@/lib/models/presentation'
 import type { ModelCatalogEntry } from '@/lib/models/types'
+import { isPremiumModel } from '@/lib/pricing/entitlement'
 import { hasPremiumAccess, type PlanId } from '@/lib/pricing/plans'
 import { cn } from '@/lib/utils'
 import { COMPARE_MAX_MODELS, COMPARE_MIN_MODELS } from '@/lib/utils/constants'
@@ -87,21 +88,7 @@ export function ModelSelector({
     }
   }, [open])
 
-  useEffect(() => {
-    if (catalog.length > 0 && value !== 'auto') {
-      const resolved = resolveModelFallback(catalog, value)
-      if (resolved !== value) {
-        onChange(resolved)
-      }
-    }
-  }, [catalog, value, onChange])
-
-  const hiddenFromSelector = (m: ModelCatalogEntry) =>
-    m.status === 'retired' ||
-    m.evaluationStatus === 'pending' ||
-    m.evaluationStatus === 'failed' ||
-    m.evaluationStatus === 'inconclusive' ||
-    m.creditCost === null
+  const hiddenFromSelector = (m: ModelCatalogEntry) => m.status === 'retired'
 
   const visible = catalog.filter((m) => !hiddenFromSelector(m))
   const filteredVisible = (
@@ -156,9 +143,13 @@ export function ModelSelector({
   })
 
   for (const vendor of sortedVendors) {
-    groupedModels[vendor].sort(
-      (a, b) => (b.intelligenceScore ?? 0) - (a.intelligenceScore ?? 0),
-    )
+    groupedModels[vendor].sort((a, b) => {
+      const indexDiff =
+        (b.intelligenceIndex ?? -1) - (a.intelligenceIndex ?? -1)
+      return indexDiff !== 0
+        ? indexDiff
+        : a.displayName.localeCompare(b.displayName)
+    })
   }
 
   const renderModelOption = (m: ModelCatalogEntry) => {
@@ -167,15 +158,14 @@ export function ModelSelector({
       : m.id === value
     const availability = getModelAvailability(m)
     const insufficient = isInsufficient(m.id)
-    const premiumLocked =
-      m.creditTier === 'premium' && !hasPremiumAccess(planId)
+    const premiumLocked = isPremiumModel(m) && !hasPremiumAccess(planId)
     const blocked =
       !availability.selectable ||
       insufficient ||
       premiumLocked ||
       (compareEnabled && isCompareModelBlocked(compareModelIds, m.id))
     const shortId = m.id.includes('/') ? m.id.split('/')[1] : null
-    const tierLabel = formatCreditTier(m.creditTier)
+    const tierLabel = formatAccessClass(m)
     const accessibleName = [
       m.displayName,
       availability.label,
@@ -233,6 +223,7 @@ export function ModelSelector({
           <ProviderIcon
             provider={m.provider}
             vendor={m.vendor}
+            iconKey={m.iconKey}
             size={19}
             inverted={m.id === 'auto'}
           />
@@ -247,31 +238,19 @@ export function ModelSelector({
             </span>
           )}
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] leading-[1.4] text-stone">
-            {m.id !== 'auto' && availability.state === 'ready' && (
+            {m.id !== 'auto' && (
               <span
-                className="flex items-end gap-[2.5px]"
-                title={`Tingkat kecerdasan ${m.intelligenceBars ?? m.intelligenceLevel}/4 (Skor: ${m.intelligenceScore ?? m.intelligenceLevel * 25}/100)`}
+                title={
+                  m.intelligenceIndex === null ||
+                  m.intelligenceIndex === undefined
+                    ? 'Intelligence Index Artificial Analysis belum diisi'
+                    : `Intelligence Index Artificial Analysis: ${m.intelligenceIndex}`
+                }
               >
-                {[1, 2, 3, 4].map((slot) => {
-                  const level = m.intelligenceBars ?? m.intelligenceLevel
-                  return (
-                    <span
-                      key={slot}
-                      className="w-1 rounded-[1.5px]"
-                      style={{
-                        height: 11,
-                        background:
-                          slot <= level
-                            ? level === 4
-                              ? 'var(--color-coral)'
-                              : level === 3
-                                ? 'var(--color-marigold)'
-                                : 'var(--color-sky-wash)'
-                            : 'var(--color-hairline-strong)',
-                      }}
-                    />
-                  )
-                })}
+                <IntelligenceBars
+                  index={m.intelligenceIndex}
+                  labelMode="unknown"
+                />
               </span>
             )}
             {m.id !== 'auto' && hasVerifiedVision(m) && (
@@ -283,6 +262,18 @@ export function ModelSelector({
                 Vision
               </span>
             )}
+            {m.id !== 'auto' &&
+              (m.capabilityStatus
+                ? m.capabilityStatus.reasoning === 'supported'
+                : m.capabilities.reasoning) && (
+                <span title="Mendukung penalaran mendalam">Reasoning</span>
+              )}
+            {m.id !== 'auto' &&
+              (m.capabilityStatus
+                ? m.capabilityStatus.tools === 'supported'
+                : m.capabilities.tools) && (
+                <span title="Native tool calling">Tools</span>
+              )}
             {tierLabel && <span>{tierLabel}</span>}
             {premiumLocked && (
               <span
@@ -379,6 +370,7 @@ export function ModelSelector({
                       <ProviderIcon
                         provider={provider}
                         vendor={entry?.vendor}
+                        iconKey={entry?.iconKey}
                         size={12}
                       />
                     </span>
@@ -390,6 +382,7 @@ export function ModelSelector({
                 <ProviderIcon
                   provider={selected?.provider ?? 'zona-router'}
                   vendor={selected?.vendor}
+                  iconKey={selected?.iconKey}
                   size={14}
                 />
               </span>
@@ -538,7 +531,7 @@ export function ModelSelector({
       </Popover>
       {!compareEnabled &&
         selected &&
-        selected.creditTier === 'premium' &&
+        isPremiumModel(selected) &&
         !hasPremiumAccess(planId) && (
           <p
             data-testid="model-selector-premium"

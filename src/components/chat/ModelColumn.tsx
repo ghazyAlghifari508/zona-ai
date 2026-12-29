@@ -195,12 +195,13 @@ export const ModelColumn = memo(function ModelColumn({
             <ProviderIcon
               provider={entry?.provider ?? 'zona-router'}
               vendor={entry?.vendor}
+              iconKey={entry?.iconKey}
               size={14}
             />
           </span>
           <div className="flex flex-col min-w-0">
             <span className="truncate text-[13.5px] font-semibold leading-tight text-ink">
-              {entry?.displayName ?? generation.modelId}
+              {entry?.displayName ?? 'Model AI'}
             </span>
             <span className="truncate text-[11px] font-medium leading-tight text-stone">
               {providerName}
@@ -321,7 +322,7 @@ export const ModelColumn = memo(function ModelColumn({
                   contentParts={generation.contentParts}
                   isStreaming={generation.status === 'streaming'}
                   storageKey={`gen:${generation.id}`}
-                  modelLabel={entry?.displayName ?? generation.modelId}
+                  modelLabel={entry?.displayName ?? 'Model AI'}
                   renderMarkdown={(text) => (
                     <div className="min-w-0">
                       {text ? (
