@@ -201,6 +201,10 @@ body {
     outline: 2px solid var(--color-notion-blue);
     outline-offset: 2px;
   }
+
+  .admin-theme *:focus-visible {
+    outline-color: var(--admin-text-muted);
+  }
 }
 
 /* Restrained minimal scrollbar for textareas */

@@ -133,11 +133,6 @@ export function ProviderIconPicker({
           Tidak ada ikon yang cocok dengan pencarian.
         </p>
       )}
-      <p className="text-[11.5px] leading-snug text-admin-muted">
-        Pilih ikon resmi dari daftar terpercaya ZonaLLM. Jika ikon resmi belum
-        tersedia, gunakan opsi netral; jangan menambahkan URL gambar atau SVG
-        eksternal.
-      </p>
     </div>
   )
 }

@@ -9,7 +9,7 @@ export function AdminDialogContent({
   return (
     <DialogContent
       className={cn(
-        'admin-theme gap-5 rounded-lg border-admin-border bg-admin-surface p-6 text-admin-text focus:outline-none',
+        'admin-theme gap-5 rounded-lg border-admin-border bg-admin-surface p-6 text-admin-text focus:outline-none focus-visible:outline-none',
         className,
       )}
       {...props}

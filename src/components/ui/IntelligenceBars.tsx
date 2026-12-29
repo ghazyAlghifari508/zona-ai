@@ -4,7 +4,7 @@ import {
 } from '@/lib/models/intelligence'
 import { cn } from '@/lib/utils'
 
-const BAR_HEIGHTS = [5, 8, 11, 14, 17] as const
+const BAR_SLOTS = [1, 2, 3, 4] as const
 
 export function IntelligenceBars({
   index,
@@ -20,13 +20,11 @@ export function IntelligenceBars({
   const showLabel =
     labelMode === 'always' || (labelMode === 'unknown' && unknown)
   const color =
-    bars === null
-      ? 'var(--color-hairline-strong)'
-      : bars >= 4
-        ? 'var(--color-coral)'
-        : bars === 3
-          ? 'var(--color-marigold)'
-          : 'var(--color-sky-wash)'
+    bars === 4
+      ? 'var(--color-coral)'
+      : bars === 3
+        ? 'var(--color-marigold)'
+        : 'var(--color-sky-wash)'
 
   return (
     <span
@@ -39,15 +37,15 @@ export function IntelligenceBars({
         aria-label={formatIntelligenceBars(bars)}
         className="flex items-end gap-[2.5px]"
       >
-        {BAR_HEIGHTS.map((height, slot) => (
+        {BAR_SLOTS.map((slot) => (
           <span
-            key={height}
+            key={slot}
             aria-hidden="true"
             className="w-1 rounded-[1.5px]"
             style={{
-              height,
+              height: 11,
               background:
-                !unknown && slot < bars
+                !unknown && slot <= bars
                   ? color
                   : 'var(--color-hairline-strong)',
             }}
