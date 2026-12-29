@@ -39,6 +39,7 @@ import {
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
+import { assertSkillAvailable } from '../../lib/chat/skill-availability'
 import { isArtifactSkill, skillSupportsCompare } from '../../lib/chat/skills'
 import { generateAiTitle } from '../../lib/chat/title'
 import { db } from '../../lib/db/index'
@@ -538,6 +539,7 @@ export async function sendMessageCore({
   const session = await getAuthSession(request)
   checkUserNotBanned(session.user)
   const userId = session.user.id
+  assertSkillAvailable(data.skillId ?? 'none')
 
   // Rate limit before any DB write / credit deduction (SECURITY.md §13)
   enforceRateLimit({
@@ -1447,6 +1449,7 @@ export async function sendCompareMessageCore({
   const session = await getAuthSession(request)
   checkUserNotBanned(session.user)
   const userId = session.user.id
+  assertSkillAvailable(data.skillId ?? 'none')
 
   await validateCompareModelsAvailability(data.modelIds)
 
@@ -2575,6 +2578,7 @@ export async function retryGenerationCore({
     throw new AppError('Forbidden', 403, 'ERR-003')
   if (gen.status !== 'failed')
     throw new AppError('Only failed generations can be retried', 400, 'ERR-003')
+  assertSkillAvailable(gen.skillId ?? 'none')
   if (isArtifactSkill(gen.skillId ?? 'none')) {
     return retryArtifactGenerationCore({ generationId, request })
   }

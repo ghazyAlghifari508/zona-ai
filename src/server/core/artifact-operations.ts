@@ -1,4 +1,5 @@
 import type { ArtifactKind } from '../../lib/artifacts/contracts'
+import { assertSkillAvailable } from '../../lib/chat/skill-availability'
 import { artifactKindForSkill } from '../../lib/chat/skills'
 import {
   COMPARE_MAX_MODELS,
@@ -36,6 +37,7 @@ export async function planArtifactOperations(input: {
   content?: string
 }): Promise<PlannedArtifactTarget[]> {
   if (input.operation.type === 'create') {
+    assertSkillAvailable(input.operation.skillId)
     const kind = artifactKindForSkill(input.operation.skillId)
     if (!kind)
       throw new AppError('Skill artifact tidak didukung.', 400, 'ERR-003')
@@ -62,6 +64,7 @@ export async function planArtifactOperations(input: {
       artifactId: target.artifactId,
       versionId: target.versionId,
     })
+    assertSkillAvailable(ARTIFACT_PROFILES[source.kind].skillId)
     planned.push({
       type: 'revise',
       artifactId: target.artifactId,

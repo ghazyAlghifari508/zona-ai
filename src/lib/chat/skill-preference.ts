@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isSkillEnabled, resolveEnabledSkillId } from './skill-availability'
 import { SKILL_IDS } from './skills'
 
 export const DEFAULT_SKILL_PREFERENCE_KEY = 'zona-ai:default-skill'
@@ -8,13 +9,15 @@ export const DEFAULT_SKILL_ID = 'none'
 
 let currentSkillPreference = DEFAULT_SKILL_ID
 let initialized = false
+let pendingResetNotice = false
 const listeners = new Set<() => void>()
 
 function normalizeSkillId(raw: string): string {
   const trimmed = raw.trim()
-  return (SKILL_IDS as readonly string[]).includes(trimmed)
-    ? trimmed
-    : DEFAULT_SKILL_ID
+  if (!(SKILL_IDS as readonly string[]).includes(trimmed)) {
+    return DEFAULT_SKILL_ID
+  }
+  return resolveEnabledSkillId(trimmed)
 }
 
 function initPreference(): void {
@@ -24,7 +27,14 @@ function initPreference(): void {
       localStorage.getItem(DEFAULT_SKILL_PREFERENCE_KEY) ||
       localStorage.getItem('zona-ai:selected-skill')
     if (saved && typeof saved === 'string') {
-      currentSkillPreference = normalizeSkillId(saved)
+      const normalized = normalizeSkillId(saved)
+      if (normalized !== saved && !isSkillEnabled(saved)) {
+        pendingResetNotice = true
+        try {
+          localStorage.setItem(DEFAULT_SKILL_PREFERENCE_KEY, normalized)
+        } catch {}
+      }
+      currentSkillPreference = normalized
     }
   } catch {}
   initialized = true
@@ -60,7 +70,14 @@ export function subscribeSkillPreference(callback: () => void): () => void {
 export function resetDefaultSkillPreferenceForTesting(): void {
   currentSkillPreference = DEFAULT_SKILL_ID
   initialized = false
+  pendingResetNotice = false
   listeners.clear()
+}
+
+export function consumeSkillResetNotice(): boolean {
+  const value = pendingResetNotice
+  pendingResetNotice = false
+  return value
 }
 
 export function useDefaultSkill(): [string, (skillId: string) => void] {

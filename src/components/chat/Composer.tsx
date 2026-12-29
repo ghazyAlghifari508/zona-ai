@@ -36,7 +36,11 @@ import {
   type PromptHistoryTransition,
   stepPromptHistoryNavigation,
 } from '@/lib/chat/prompt-history'
-import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
+import { resolveEnabledSkillId } from '@/lib/chat/skill-availability'
+import {
+  consumeSkillResetNotice,
+  getDefaultSkillPreference,
+} from '@/lib/chat/skill-preference'
 import { skillSupportsCompare } from '@/lib/chat/skills'
 import { getDefaultModelPreference } from '@/lib/models/preference'
 import type { PlanId } from '@/lib/pricing/plans'
@@ -151,6 +155,9 @@ export function Composer({
   const [internalSkillId, setInternalSkillId] = useState(() =>
     getDefaultSkillPreference(),
   )
+  const [skillResetNotice, setSkillResetNotice] = useState(() =>
+    consumeSkillResetNotice(),
+  )
   const [internalMentions, setInternalMentions] = useState<
     ArtifactMentionDraft[]
   >([])
@@ -179,13 +186,26 @@ export function Composer({
     onModelChange?.(id)
   }
 
-  const skillId = skillValue ?? internalSkillId
+  const rawSkillId = skillValue ?? internalSkillId
+  const skillId = resolveEnabledSkillId(rawSkillId)
   const changeSkill = (id: string) => {
+    const next = resolveEnabledSkillId(id)
+    setSkillResetNotice(false)
     if (skillValue === undefined) {
-      setInternalSkillId(id)
+      setInternalSkillId(next)
     }
-    onSkillChange?.(id)
+    onSkillChange?.(next)
   }
+  useEffect(() => {
+    if (rawSkillId === skillId) return
+    if (skillValue === undefined) setInternalSkillId(skillId)
+    onSkillChange?.(skillId)
+  }, [rawSkillId, skillId, skillValue, onSkillChange])
+  useEffect(() => {
+    if (!skillResetNotice) return
+    const timer = window.setTimeout(() => setSkillResetNotice(false), 6000)
+    return () => window.clearTimeout(timer)
+  }, [skillResetNotice])
   const catalog = useModelCatalog()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -939,6 +959,15 @@ export function Composer({
               onRemove={handleRemove}
               onRetry={handleRetry}
             />
+          )}
+          {skillResetNotice && (
+            <p
+              data-testid="skill-reset-notice"
+              role="status"
+              className="px-3 pb-1 text-[12px] text-stone"
+            >
+              Skill sebelumnya dinonaktifkan. Beralih ke Tanpa skill.
+            </p>
           )}
           {error && (
             <div

@@ -2,6 +2,7 @@ import {
   ArrowDown01Icon,
   CheckListIcon,
   File01Icon,
+  LockKeyIcon,
   Message01Icon,
   SourceCodeIcon,
   Tick01Icon,
@@ -13,6 +14,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { isSkillEnabled } from '@/lib/chat/skill-availability'
 import {
   getSkillDefinition,
   SKILL_IDS,
@@ -78,59 +80,87 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
         <div className="space-y-1">
           {SKILLS.map((s) => {
             const isActive = value === s.id
-            const isBlocked = !skillSupportsCompare(s.id) && compareEnabled
+            const isUnavailable = !isSkillEnabled(s.id)
+            const isCompareBlocked =
+              !isUnavailable && !skillSupportsCompare(s.id) && compareEnabled
+            const isDisabled = isUnavailable || isCompareBlocked
+            const tooltip = isUnavailable
+              ? 'Fitur sementara dinonaktifkan.'
+              : isCompareBlocked
+                ? 'Hanya tersedia untuk mode single model'
+                : undefined
             return (
               <button
                 key={s.id}
                 type="button"
                 data-testid={`skill-option-${s.id}`}
-                disabled={isBlocked}
+                aria-label={
+                  isUnavailable
+                    ? `${s.label}: Fitur sementara dinonaktifkan.`
+                    : undefined
+                }
+                disabled={isDisabled}
                 onClick={() => {
-                  if (isBlocked) return
+                  if (isDisabled) return
                   onChange(s.id)
                   setOpen(false)
                 }}
-                title={
-                  isBlocked
-                    ? 'Hanya tersedia untuk mode single model'
-                    : undefined
-                }
+                title={tooltip}
                 className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors duration-200 ${
-                  isBlocked
-                    ? 'cursor-not-allowed opacity-40'
-                    : isActive
-                      ? 'bg-paper'
-                      : 'hover:bg-ink/5'
+                  isUnavailable
+                    ? 'cursor-not-allowed opacity-50'
+                    : isCompareBlocked
+                      ? 'cursor-not-allowed opacity-40'
+                      : isActive
+                        ? 'bg-paper'
+                        : 'hover:bg-ink/5'
                 }`}
               >
                 <HugeiconsIcon
                   icon={s.icon}
                   size={16}
                   strokeWidth={1.75}
-                  className="text-ink"
+                  className={isUnavailable ? 'text-stone' : 'text-ink'}
                 />
                 <div className="flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[14px] font-bold tracking-[-0.015em] text-ink">
+                    <span
+                      className={`text-[14px] font-bold tracking-[-0.015em] ${
+                        isUnavailable ? 'text-stone' : 'text-ink'
+                      }`}
+                    >
                       {s.label}
                     </span>
-                    {isBlocked && (
+                    {isCompareBlocked && (
                       <span className="rounded bg-paper px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-stone">
                         Single Only
                       </span>
                     )}
                   </div>
                   <div className="text-xs text-stone">
-                    {isBlocked ? 'Tidak tersedia di Compare Mode' : s.desc}
+                    {isCompareBlocked
+                      ? 'Tidak tersedia di Compare Mode'
+                      : s.desc}
                   </div>
                 </div>
-                {isActive && !isBlocked && (
+                {isUnavailable ? (
                   <HugeiconsIcon
-                    icon={Tick01Icon}
-                    size={16}
+                    icon={LockKeyIcon}
+                    size={14}
                     strokeWidth={1.75}
-                    className="text-notion-blue"
+                    className="shrink-0 text-stone"
+                    aria-hidden="true"
                   />
+                ) : (
+                  isActive &&
+                  !isDisabled && (
+                    <HugeiconsIcon
+                      icon={Tick01Icon}
+                      size={16}
+                      strokeWidth={1.75}
+                      className="text-notion-blue"
+                    />
+                  )
                 )}
               </button>
             )

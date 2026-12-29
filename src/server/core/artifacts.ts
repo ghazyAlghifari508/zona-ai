@@ -4,6 +4,7 @@ import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
 import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
+import { assertSkillAvailable } from '../../lib/chat/skill-availability'
 import { artifactKindForSkill } from '../../lib/chat/skills'
 import { db } from '../../lib/db/index'
 import { conversations, generationRuns, messages } from '../../lib/db/schema'
@@ -141,6 +142,7 @@ export async function retryArtifactGenerationCore({
     throw new AppError('Forbidden', 403, 'ERR-003')
   if (gen.status !== 'failed')
     throw new AppError('Only failed generations can be retried', 400, 'ERR-003')
+  assertSkillAvailable(gen.skillId ?? 'none')
   const kind = artifactKindForSkill(gen.skillId ?? 'none')
   if (!kind)
     throw new AppError('Skill artifact tidak didukung.', 400, 'ERR-003')

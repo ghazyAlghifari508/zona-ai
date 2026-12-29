@@ -92,6 +92,7 @@ import {
   createResponseRatingSync,
   type ResponseRatingSync,
 } from '@/lib/chat/response-rating-sync'
+import { resolveEnabledSkillId } from '@/lib/chat/skill-availability'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { artifactKindForSkill, buildArtifactAck } from '@/lib/chat/skills'
 import {
@@ -2590,14 +2591,15 @@ function ChatThread() {
 
   const sendPendingMessage = useEffectEvent((pending: PendingMessage) => {
     setModelId(pending.modelId)
-    setSkillId(pending.skillId)
+    const pendingSkillId = resolveEnabledSkillId(pending.skillId)
+    setSkillId(pendingSkillId)
     if (pending.modelIds && pending.modelIds.length >= 2) {
       setMode('compare')
       setCompareModelIds(pending.modelIds)
       void handleSendCompare(
         pending.content,
         pending.modelIds,
-        pending.skillId,
+        pendingSkillId,
         pending.attachmentIds,
         pending.enableWebSearch,
         pending.artifactMentions as ArtifactMentionInput[] | undefined,
@@ -2607,7 +2609,7 @@ function ChatThread() {
     void handleSend(
       pending.content,
       pending.modelId,
-      pending.skillId,
+      pendingSkillId,
       pending.attachmentIds,
       pending.enableWebSearch,
       pending.artifactMentions as ArtifactMentionInput[] | undefined,
