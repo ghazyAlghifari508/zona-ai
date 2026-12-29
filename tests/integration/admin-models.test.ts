@@ -48,6 +48,21 @@ const session = (role: 'user' | 'admin') => ({
 })
 const databaseName = 'zona_p1_admin_test'
 
+const catalogDeps = (ids: string[]) => ({
+  fetchCatalog: async () => ({
+    ok: true as const,
+    models: ids.map((id) => ({
+      id,
+      label: null,
+      contextWindow: null,
+      maxOutput: null,
+      provider: id.split('/')[0] ?? null,
+    })),
+    httpStatus: 200,
+  }),
+  lookupExisting: async () => null,
+})
+
 const rootConnectionString = () => {
   const url = new URL(connectionString)
   url.pathname = '/postgres'
@@ -68,6 +83,8 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
   let catalog: typeof import('../../src/server/core/model-catalog')
   let compareCore: typeof import('../../src/server/core/compare')
   let functionsModule: typeof import('../../src/server/functions/admin-models')
+  let discoveryCore: typeof import('../../src/server/core/model-discovery')
+  let transferCore: typeof import('../../src/server/core/model-transfer')
 
   beforeAll(async () => {
     const root = postgres(rootConnectionString(), { max: 1 })
@@ -92,6 +109,8 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     catalog = await import('../../src/server/core/model-catalog')
     compareCore = await import('../../src/server/core/compare')
     functionsModule = await import('../../src/server/functions/admin-models')
+    discoveryCore = await import('../../src/server/core/model-discovery')
+    transferCore = await import('../../src/server/core/model-transfer')
   }, 30_000)
 
   beforeEach(async () => {
@@ -260,6 +279,16 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       'utf8',
     )
     await sql.unsafe(migration.replaceAll('--> statement-breakpoint', ''))
+    const canonicalMigration = readFileSync(
+      path.resolve(
+        process.cwd(),
+        'src/lib/db/migrations/0034_m1_dynamic_model_registry.sql',
+      ),
+      'utf8',
+    )
+    await sql.unsafe(
+      canonicalMigration.replaceAll('--> statement-breakpoint', ''),
+    )
 
     const [user] = await sql<{
       credits: number
@@ -308,10 +337,11 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     ).toBeNull()
   })
 
-  it('imports an exact route as a pending draft without inventing credit or eligibility', async () => {
+  it('imports an exact route as a disabled draft without inventing classification', async () => {
     vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
     const result = await adminModels.importAdminModelCore({
       request: new Request('http://localhost:3000/api/admin/models'),
+      deps: catalogDeps(['custom/route:free']),
       input: {
         modelId: 'custom/route:free',
         displayName: 'Custom Route',
@@ -320,19 +350,21 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         description: 'Route available on the configured gateway',
         searchAliases: ['custom'],
         contextWindow: null,
+        isActive: false,
       },
     })
 
     expect(result).toMatchObject({
       success: true,
       modelId: 'custom/route:free',
-      status: 'active',
+      status: 'inactive',
       evaluationStatus: 'pending',
     })
     const entry = (await catalog.getPublicCatalog(undefined, true)).find(
       (item) => item.id === 'custom/route:free',
     )
-    expect(entry?.creditCost).toBeNull()
+    expect(entry?.creditCost).toBe(0)
+    expect(entry?.accessClass).toBeNull()
     expect(entry?.metadata.contextWindow).toBeNull()
     expect(await catalog.getEligibleModel('custom/route:free')).toBeNull()
     const auditRows = await database.select().from(schema.auditLogs)
@@ -355,18 +387,25 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       description: 'Route on the gateway',
       searchAliases: [],
     }
+    const deps = catalogDeps([
+      'cx/deepseek-chat',
+      'cx/deepseek-reasoner',
+    ])
     await adminModels.importAdminModelCore({
       request,
-      input: { ...input, modelId: 'cx/deepseek-chat' },
+      deps,
+      input: { ...input, modelId: 'cx/deepseek-chat', isActive: false },
     })
     await adminModels.importAdminModelCore({
       request,
-      input: { ...input, modelId: 'cx/deepseek-reasoner' },
+      deps,
+      input: { ...input, modelId: 'cx/deepseek-reasoner', isActive: false },
     })
 
     await expect(
       adminModels.importAdminModelCore({
         request,
+        deps,
         input: { ...input, modelId: ' cx/deepseek-chat ' },
       }),
     ).rejects.toMatchObject({ code: 'ERR-MODEL-DUPLICATE' })
@@ -441,6 +480,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
 
     const restored = await adminModels.importAdminModelCore({
       request,
+      deps: catalogDeps(['cx/gpt-5.6-sol']),
       input: {
         modelId: 'cx/gpt-5.6-sol',
         displayName: 'GPT 5.6 Sol',
@@ -528,11 +568,12 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     ).toBe('legacy')
   })
 
-  it('rejects manual activation of an unevaluated model', async () => {
+  it('rejects activation when automatic classification cannot resolve', async () => {
     vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
     const request = new Request('http://localhost:3000/api/admin/models')
     await adminModels.importAdminModelCore({
       request,
+      deps: catalogDeps(['custom/route:free']),
       input: {
         modelId: 'custom/route:free',
         displayName: 'Custom Route',
@@ -540,6 +581,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         provider: 'custom',
         description: '',
         searchAliases: [],
+        isActive: false,
       },
     })
 
@@ -549,7 +591,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         modelId: 'custom/route:free',
         isActive: true,
       }),
-    ).rejects.toMatchObject({ code: 'ERR-MODEL-UNVERIFIED' })
+    ).rejects.toMatchObject({ code: 'ERR-MODEL-CONFIG' })
     expect(await database.select().from(schema.auditLogs)).toHaveLength(1)
   })
 
@@ -558,6 +600,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const request = new Request('http://localhost:3000/api/admin/models')
     await adminModels.importAdminModelCore({
       request,
+      deps: catalogDeps(['custom/route:paid']),
       input: {
         modelId: 'custom/route:paid',
         displayName: 'Custom Paid',
@@ -565,6 +608,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         provider: 'custom',
         description: '',
         searchAliases: [],
+        isActive: false,
       },
     })
     expect(await catalog.getEligibleModel('custom/route:paid')).toBeNull()
@@ -643,11 +687,12 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
     const request = new Request('http://localhost:3000/api/admin/models')
     const pending = p3Manifest.added[0].routerModelId
-    vi.spyOn(
-      await import('../../src/lib/models/model-probe'),
-      'discoverGatewayModels',
-    ).mockResolvedValue([])
-    expect(await adminModels.stageP3CatalogCore(request)).toEqual({
+    expect(
+      await adminModels.stageP3CatalogCore(
+        request,
+        catalogDeps(p3Manifest.added.map((entry) => entry.routerModelId)),
+      ),
+    ).toEqual({
       missing: [],
       drift: [],
       conflicts: [],
@@ -728,5 +773,462 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('returns typed discovery outcomes without treating upstream failures as missing models', async () => {
+    vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
+    const request = new Request('http://localhost:3000/api/admin/models')
+    const model = {
+      id: 'gcli/grok-4.7',
+      label: null,
+      contextWindow: 256000,
+      maxOutput: 500000,
+      provider: 'gcli',
+    }
+    const found = await discoveryCore.checkModelDiscoveryCore(
+      { request, modelId: ' gcli/grok-4.7 ' },
+      {
+        fetchCatalog: async () => ({
+          ok: true,
+          models: [model],
+          httpStatus: 200,
+        }),
+      },
+    )
+    expect(found.outcome).toBe('found')
+    expect(found.modelId).toBe('gcli/grok-4.7')
+    expect(found.suggestion).toMatchObject({
+      displayName: 'Grok 4.7',
+      provider: 'gcli',
+      vendor: 'xAI',
+      iconKey: 'xai',
+      contextWindow: 256000,
+    })
+
+    const already = await discoveryCore.checkModelDiscoveryCore(
+      { request, modelId: 'cx/gpt-5.6-sol' },
+      {
+        fetchCatalog: async () => ({
+          ok: true,
+          models: [
+            {
+              id: 'cx/gpt-5.6-sol',
+              label: null,
+              contextWindow: null,
+              maxOutput: null,
+              provider: 'codex',
+            },
+          ],
+          httpStatus: 200,
+        }),
+      },
+    )
+    expect(already.outcome).toBe('already_registered')
+    expect(already.existing?.routerModelId).toBe('cx/gpt-5.6-sol')
+
+    const missing = await discoveryCore.checkModelDiscoveryCore(
+      { request, modelId: 'absent/model' },
+      {
+        fetchCatalog: async () => ({
+          ok: true,
+          models: [model],
+          httpStatus: 200,
+        }),
+      },
+    )
+    expect(missing.outcome).toBe('not_found')
+
+    for (const [kind, expected] of [
+      ['connection_unavailable', 'connection_unavailable'],
+      ['auth_failure', 'auth_failure'],
+      ['timeout', 'timeout'],
+      ['invalid_response', 'invalid_response'],
+      ['discovery_unavailable', 'discovery_unavailable'],
+    ] as const) {
+      const result = await discoveryCore.checkModelDiscoveryCore(
+        { request, modelId: 'gcli/grok-4.7' },
+        {
+          fetchCatalog: async () => ({
+            ok: false,
+            kind,
+            httpStatus: null,
+          }),
+        },
+      )
+      expect(result.outcome).toBe(expected)
+      expect(result.message).not.toBe('Model tidak ditemukan di katalog 9Router.')
+    }
+
+    let called = false
+    const invalid = await discoveryCore.checkModelDiscoveryCore(
+      { request, modelId: 'https://evil.example/model' },
+      {
+        fetchCatalog: async () => {
+          called = true
+          return { ok: true, models: [], httpStatus: 200 }
+        },
+      },
+    )
+    expect(invalid.outcome).toBe('invalid_model_id')
+    expect(called).toBe(false)
+  })
+
+  it('rejects registration when server-side discovery is missing or unavailable', async () => {
+    vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
+    const request = new Request('http://localhost:3000/api/admin/models')
+    const input = {
+      modelId: 'custom/missing:free',
+      displayName: 'Missing',
+      vendor: 'Custom',
+      provider: 'custom',
+      description: '',
+      searchAliases: [],
+      isActive: false,
+    }
+    await expect(
+      adminModels.importAdminModelCore({
+        request,
+        deps: catalogDeps([]),
+        input,
+      }),
+    ).rejects.toMatchObject({ code: 'ERR-MODEL-NOT-FOUND' })
+    await expect(
+      adminModels.importAdminModelCore({
+        request,
+        deps: {
+          fetchCatalog: async () => ({
+            ok: false,
+            kind: 'connection_unavailable',
+            httpStatus: null,
+          }),
+        },
+        input,
+      }),
+    ).rejects.toMatchObject({ code: 'ERR-MODEL-DISCOVERY-UNAVAILABLE' })
+    expect(await catalog.findHistoricalModelLabel('custom/missing:free')).toBeNull()
+  })
+
+  it('registers, edits, disables and archives a dynamic model with canonical metadata', async () => {
+    vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
+    const request = new Request('http://localhost:3000/api/admin/models')
+    const deps = catalogDeps(['gcli/grok-4.7'])
+    const imported = await adminModels.importAdminModelCore({
+      request,
+      deps,
+      input: {
+        modelId: 'gcli/grok-4.7',
+        displayName: 'Grok 4.7',
+        vendor: 'xAI',
+        provider: 'gcli',
+        description: 'Dynamic route',
+        searchAliases: ['grok'],
+        iconKey: 'xai',
+        intelligenceIndex: 45.5,
+        accessMode: 'auto',
+        capabilities: {
+          text: 'supported',
+          vision: 'supported',
+          reasoning: 'supported',
+          tools: 'supported',
+          structuredOutput: 'supported',
+        },
+        creditCost: 15,
+        isActive: true,
+      },
+    })
+    expect(imported).toMatchObject({
+      success: true,
+      modelId: 'gcli/grok-4.7',
+      status: 'active',
+      evaluationStatus: 'pending',
+    })
+    const enabled = await catalog.getEligibleModel('gcli/grok-4.7')
+    expect(enabled).toMatchObject({
+      displayName: 'Grok 4.7',
+      iconKey: 'xai',
+      intelligenceIndex: 45.5,
+      intelligenceBars: 4,
+      accessMode: 'auto',
+      accessClass: 'premium',
+      creditCost: 15,
+    })
+    expect(enabled?.capabilities.vision).toBe(true)
+
+    await adminModels.updateAdminModelCore({
+      request,
+      input: {
+        modelId: 'gcli/grok-4.7',
+        displayName: 'Grok 4.7 Mini',
+        iconKey: 'openai',
+        intelligenceIndex: 12.2,
+        accessMode: 'auto',
+        capabilities: {
+          vision: 'unsupported',
+          tools: 'unknown',
+        },
+        creditCost: 3,
+        isActive: true,
+      },
+    })
+    const updated = await catalog.getEligibleModel('gcli/grok-4.7')
+    expect(updated).toMatchObject({
+      displayName: 'Grok 4.7 Mini',
+      iconKey: 'openai',
+      intelligenceIndex: 12.2,
+      intelligenceBars: 1,
+      accessClass: 'standard',
+      creditCost: 3,
+    })
+    expect(updated?.capabilities.vision).toBe(false)
+    expect(updated?.capabilityStatus.tools).toBe('unknown')
+
+    const disabled = await adminModels.updateModelAvailabilityCore({
+      request,
+      modelId: 'gcli/grok-4.7',
+      isActive: false,
+      disabledReason: 'Maintenance',
+    })
+    expect(disabled.isActive).toBe(false)
+    expect(await catalog.getEligibleModel('gcli/grok-4.7')).toBeNull()
+    expect(
+      await catalog.findHistoricalModelLabel('gcli/grok-4.7'),
+    ).toMatchObject({ displayName: 'Grok 4.7 Mini', status: 'inactive' })
+
+    await adminModels.updateModelAvailabilityCore({
+      request,
+      modelId: 'gcli/grok-4.7',
+      isActive: true,
+    })
+    expect(await catalog.getEligibleModel('gcli/grok-4.7')).not.toBeNull()
+
+    await adminModels.retireAdminModelCore({
+      request,
+      modelId: 'gcli/grok-4.7',
+    })
+    expect(await catalog.getEligibleModel('gcli/grok-4.7')).toBeNull()
+    expect(
+      await catalog.findHistoricalModelLabel('gcli/grok-4.7'),
+    ).toMatchObject({ displayName: 'Grok 4.7 Mini', status: 'retired' })
+  })
+
+  it('exports only portable configuration and imports atomically with preview and conflict handling', async () => {
+    vi.spyOn(auth.auth.api, 'getSession').mockResolvedValue(session('admin'))
+    const request = new Request('http://localhost:3000/api/admin/models')
+    const exported = await transferCore.exportAdminModelsCore({ request })
+    expect(exported.format).toBe('zonallm-models')
+    expect(exported.version).toBe(1)
+    expect(exported.models.some((model) => model.upstreamModelId === 'auto')).toBe(
+      false,
+    )
+    expect(exported.models.some((model) => model.upstreamModelId === 'cx/gpt-5.6-sol')).toBe(
+      true,
+    )
+    const serialized = JSON.stringify(exported)
+    expect(serialized).not.toContain('apiKey')
+    expect(serialized).not.toContain('NINE_ROUTER')
+
+    const existing = exported.models.find(
+      (model) => model.upstreamModelId === 'cx/gpt-5.6-sol',
+    )
+    if (!existing) throw new Error('Expected seeded model in export')
+    const newModel = {
+      upstreamModelId: 'custom/new:free',
+      displayName: 'New Route',
+      provider: 'custom',
+      vendor: 'Custom',
+      description: 'Imported route',
+      searchAliases: [],
+      iconKey: null,
+      intelligenceIndex: 48,
+      benchmark: { sourceUrl: null, version: null, verifiedAt: null },
+      accessMode: 'auto' as const,
+      capabilities: {
+        text: 'supported' as const,
+        vision: 'unknown' as const,
+        reasoning: 'unknown' as const,
+        tools: 'unknown' as const,
+        structuredOutput: 'unknown' as const,
+        files: 'unknown' as const,
+      },
+      enabled: true,
+      creditCost: 6,
+      contextWindow: null,
+      maxOutput: null,
+      routingPriority: 0,
+      routingProfile: 'general' as const,
+    }
+    const document = {
+      format: 'zonallm-models' as const,
+      version: 1 as const,
+      exportedAt: new Date().toISOString(),
+      models: [
+        { ...existing, displayName: 'GPT 5.6 Sol Updated' },
+        newModel,
+      ],
+    }
+    const content = JSON.stringify(document)
+    const fetchOnlyExisting = async () => ({
+      ok: true as const,
+      models: [
+        {
+          id: 'cx/gpt-5.6-sol',
+          label: null,
+          contextWindow: null,
+          maxOutput: null,
+          provider: 'codex',
+        },
+      ],
+      httpStatus: 200,
+    })
+
+    const preview = await transferCore.previewModelImportCore(
+      { request, content },
+      { fetchCatalog: fetchOnlyExisting },
+    )
+    expect(preview.counts).toMatchObject({
+      total: 2,
+      create: 1,
+      update: 1,
+      unchanged: 0,
+      unavailable: 1,
+      blockedActivation: 1,
+    })
+    const newPreview = preview.records.find(
+      (record) => record.upstreamModelId === 'custom/new:free',
+    )
+    expect(newPreview).toMatchObject({
+      action: 'create',
+      availability: 'absent',
+      willEnable: false,
+      willSaveDisabled: true,
+    })
+
+    const firstApply = await transferCore.applyModelImportCore(
+      {
+        request,
+        content,
+        mode: 'add_missing',
+        allowDisabledFallback: false,
+      },
+      { fetchCatalog: fetchOnlyExisting },
+    )
+    expect(firstApply).toMatchObject({
+      created: 0,
+      updated: 0,
+      skipped: 2,
+      savedDisabled: 0,
+    })
+    expect(
+      (
+        await catalog.getPublicCatalog()
+      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+    ).toBe('GPT 5.6 Sol')
+    expect(await catalog.findHistoricalModelLabel('custom/new:free')).toBeNull()
+
+    const fetchBoth = async () => ({
+      ok: true as const,
+      models: [
+        {
+          id: 'cx/gpt-5.6-sol',
+          label: null,
+          contextWindow: null,
+          maxOutput: null,
+          provider: 'codex',
+        },
+        {
+          id: 'custom/new:free',
+          label: null,
+          contextWindow: null,
+          maxOutput: null,
+          provider: 'custom',
+        },
+      ],
+      httpStatus: 200,
+    })
+    const secondApply = await transferCore.applyModelImportCore(
+      {
+        request,
+        content,
+        mode: 'add_and_update',
+        allowDisabledFallback: false,
+      },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(secondApply).toMatchObject({
+      created: 1,
+      updated: 1,
+      skipped: 0,
+    })
+    expect(
+      (
+        await catalog.getPublicCatalog()
+      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+    ).toBe('GPT 5.6 Sol Updated')
+    expect(await catalog.getEligibleModel('custom/new:free')).toMatchObject({
+      displayName: 'New Route',
+      accessClass: 'premium',
+      intelligenceBars: 4,
+      creditCost: 6,
+    })
+
+    const updateDoc = {
+      ...document,
+      models: [
+        { ...existing, displayName: 'GPT 5.6 Sol Final' },
+        { ...newModel, displayName: 'New Route Final' },
+      ],
+    }
+    const updated = await transferCore.applyModelImportCore(
+      {
+        request,
+        content: JSON.stringify(updateDoc),
+        mode: 'add_and_update',
+        allowDisabledFallback: false,
+      },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(updated).toMatchObject({ created: 0, updated: 2, skipped: 0 })
+    expect(
+      (
+        await catalog.getPublicCatalog()
+      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+    ).toBe('GPT 5.6 Sol Final')
+    const importedNew = await catalog.findHistoricalModelLabel('custom/new:free')
+    expect(importedNew?.displayName).toBe('New Route Final')
+
+    const fallbackContent = JSON.stringify({
+      ...document,
+      models: [{ ...newModel, upstreamModelId: 'custom/offline:free' }],
+    })
+    const fallbackApply = await transferCore.applyModelImportCore(
+      {
+        request,
+        content: fallbackContent,
+        mode: 'add_missing',
+        allowDisabledFallback: true,
+      },
+      { fetchCatalog: fetchOnlyExisting },
+    )
+    expect(fallbackApply).toMatchObject({ created: 1, savedDisabled: 1 })
+    expect(
+      (await catalog.getPublicCatalog(undefined, true)).find(
+        (entry) => entry.id === 'custom/offline:free',
+      ),
+    ).toMatchObject({
+      status: 'inactive',
+      disabledReason: 'Tidak tersedia di katalog 9Router tujuan.',
+    })
+    expect(await catalog.getEligibleModel('custom/offline:free')).toBeNull()
+
+    const duplicate = JSON.stringify({
+      ...document,
+      models: [newModel, newModel],
+    })
+    await expect(
+      transferCore.previewModelImportCore(
+        { request, content: duplicate },
+        { fetchCatalog: fetchBoth },
+      ),
+    ).rejects.toMatchObject({ code: 'ERR-MODEL-IMPORT-DUPLICATE' })
   })
 })

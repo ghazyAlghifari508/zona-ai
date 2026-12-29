@@ -25,16 +25,22 @@ const importModel = vi.fn()
 const updateModel = vi.fn()
 const probeModel = vi.fn()
 const retireModel = vi.fn()
+const exportModels = vi.fn()
+const previewImport = vi.fn()
+const applyImport = vi.fn()
 
 vi.mock('../../src/server/functions/admin-models', () => ({
   getModelSettingsFn: vi.fn(),
   getAdminModelsFn: vi.fn(),
-  discoverAdminGatewayModelsFn: (...args: unknown[]) => discover(...args),
+  checkModelDiscoveryFn: (...args: unknown[]) => discover(...args),
   importAdminModelFn: (...args: unknown[]) => importModel(...args),
   updateAdminModelFn: (...args: unknown[]) => updateModel(...args),
   probeAdminModelFn: (...args: unknown[]) => probeModel(...args),
   retireAdminModelFn: (...args: unknown[]) => retireModel(...args),
   updateModelAvailabilityFn: vi.fn(),
+  exportAdminModelsFn: (...args: unknown[]) => exportModels(...args),
+  previewModelImportFn: (...args: unknown[]) => previewImport(...args),
+  applyModelImportFn: (...args: unknown[]) => applyImport(...args),
 }))
 
 const activeModel: ModelCatalogItem = {
@@ -47,6 +53,18 @@ const activeModel: ModelCatalogItem = {
   evaluationStatus: 'legacy',
   status: 'active',
   description: 'Legacy route',
+  intelligenceIndex: 45.5,
+  accessMode: 'auto',
+  accessClass: 'premium',
+  creditTier: 'balanced',
+  capabilityStatus: {
+    text: 'supported',
+    vision: 'supported',
+    reasoning: 'supported',
+    tools: 'supported',
+    structuredOutput: 'supported',
+    files: 'supported',
+  },
 }
 
 const pendingModel: ModelCatalogItem = {
@@ -58,6 +76,18 @@ const pendingModel: ModelCatalogItem = {
   contextWindow: null,
   evaluationStatus: 'pending',
   status: 'active',
+  intelligenceIndex: null,
+  accessMode: 'auto',
+  accessClass: null,
+  creditTier: 'balanced',
+  capabilityStatus: {
+    text: 'supported',
+    vision: 'unknown',
+    reasoning: 'unknown',
+    tools: 'unknown',
+    structuredOutput: 'unknown',
+    files: 'unknown',
+  },
 }
 
 const settings: ModelSettingItem[] = [
@@ -74,11 +104,20 @@ function toListItem(model: ModelCatalogItem): AdminModelListItem {
     description: model.description ?? '',
     intelligenceLevel: 2,
     intelligenceScore: 2,
-    intelligenceBars: 2,
+    intelligenceIndex: model.intelligenceIndex ?? null,
+    intelligenceBars: model.intelligenceBars ?? null,
     confidence: 'medium',
+    iconKey: model.iconKey ?? null,
+    benchmark: model.benchmark ?? {
+      sourceUrl: null,
+      version: null,
+      verifiedAt: null,
+    },
+    accessMode: model.accessMode ?? 'standard',
+    accessClass: model.accessClass ?? 'standard',
     creditCost: model.cost,
-    creditTier: 'balanced',
-    capabilities: {
+    creditTier: model.creditTier ?? 'balanced',
+    capabilities: model.capabilities ?? {
       text: true,
       vision: model.visionStatus === 'supported',
       files: false,
@@ -86,12 +125,20 @@ function toListItem(model: ModelCatalogItem): AdminModelListItem {
       reasoning: false,
       structuredOutput: true,
     },
+    capabilityStatus: model.capabilityStatus ?? {
+      text: 'supported',
+      vision: model.visionStatus === 'supported' ? 'supported' : 'unknown',
+      reasoning: 'unknown',
+      tools: 'unknown',
+      structuredOutput: 'unknown',
+      files: 'unknown',
+    },
     searchAliases: [],
     aliasIds: [],
     evaluationStatus: model.evaluationStatus ?? 'pending',
     visionStatus: model.visionStatus ?? 'unverified',
     isDefault: false,
-    isActive: true,
+    isActive: model.isActive ?? true,
     status: model.status ?? 'active',
     disabledReason: null,
     metadata: {
@@ -165,19 +212,32 @@ const probeResponse = {
 
 describe('Admin model management actions', () => {
   beforeEach(() => {
-    discover.mockReset().mockResolvedValue([
-      {
-        id: 'custom/route:free',
-        label: 'Discovered Route',
+    discover.mockReset().mockResolvedValue({
+      outcome: 'found',
+      modelId: 'custom/route:free',
+      message: 'Model ditemukan di 9Router.',
+      suggestion: {
+        displayName: 'Discovered Route',
+        label: null,
+        provider: 'custom',
+        vendor: 'Custom',
+        iconKey: null,
         contextWindow: 128_000,
         maxOutput: null,
-        provider: 'custom',
       },
-    ])
+      existing: null,
+      checkedAt: '2026-11-23T00:00:00.000Z',
+    })
     importModel.mockReset().mockResolvedValue({ success: true })
     updateModel.mockReset().mockResolvedValue({ success: true })
     probeModel.mockReset().mockResolvedValue(probeResponse)
     retireModel.mockReset().mockResolvedValue({ success: true })
+    exportModels.mockReset().mockResolvedValue({
+      format: 'zonallm-models',
+      version: 1,
+      exportedAt: '2026-11-23T00:00:00.000Z',
+      models: [],
+    })
   })
 
   afterEach(() => {
@@ -185,7 +245,7 @@ describe('Admin model management actions', () => {
     vi.clearAllMocks()
   })
 
-  it('checks the exact route and imports without invented rating or credit', async () => {
+  it('checks the exact route and imports canonical configuration', async () => {
     renderView()
 
     fireEvent.click(screen.getByTestId('add-model-trigger'))
@@ -195,35 +255,79 @@ describe('Admin model management actions', () => {
     fireEvent.click(screen.getByTestId('check-model-trigger'))
 
     await waitFor(() => {
-      expect(screen.getByTestId('probe-result')).toBeTruthy()
+      expect(screen.getByTestId('discovery-success')).toBeTruthy()
     })
-    expect(calledData(probeModel).modelId).toBe('custom/route:free')
-    expect(screen.getByLabelText('Nama tampilan')).toHaveProperty(
+    expect(calledData(discover).modelId).toBe('custom/route:free')
+    expect(probeModel).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Nama model')).toHaveProperty(
       'value',
       'Discovered Route',
     )
+    expect(screen.getByLabelText('Provider atau pengembang')).toHaveProperty(
+      'value',
+      'Custom',
+    )
+    expect(
+      screen.getByTestId('add-activation-blockers').textContent,
+    ).toContain('Tentukan klasifikasi akses')
 
-    fireEvent.change(screen.getByLabelText('Nama tampilan'), {
+    fireEvent.change(screen.getByTestId('add-intelligence-index'), {
+      target: { value: '48.5' },
+    })
+    expect(
+      screen.getByTestId('add-classification-preview').textContent,
+    ).toContain('Premium — Pro dan Ultra')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('4 dari 5 bar')
+
+    fireEvent.change(screen.getByLabelText('Nama model'), {
       target: { value: 'Custom Route' },
-    })
-    fireEvent.change(screen.getByLabelText('Vendor'), {
-      target: { value: 'Custom' },
-    })
-    fireEvent.change(screen.getByLabelText('Provider'), {
-      target: { value: 'custom' },
     })
     fireEvent.click(screen.getByTestId('submit-add-model'))
 
     await waitFor(() => expect(importModel).toHaveBeenCalledTimes(1))
     const payload = calledData(importModel)
-    expect(payload.modelId).toBe('custom/route:free')
-    expect(payload.contextWindow).toBe(128_000)
-    expect(payload).not.toHaveProperty('creditCost')
+    expect(payload).toMatchObject({
+      modelId: 'custom/route:free',
+      displayName: 'Custom Route',
+      vendor: 'Custom',
+      provider: 'custom',
+      contextWindow: 128_000,
+      maxOutput: null,
+      intelligenceIndex: 48.5,
+      accessMode: 'auto',
+      creditCost: 0,
+      isActive: true,
+    })
+    expect(payload.capabilities).toEqual({
+      text: 'supported',
+      vision: 'unknown',
+      reasoning: 'unknown',
+      tools: 'unknown',
+      structuredOutput: 'unknown',
+      files: 'unknown',
+    })
     expect(payload).not.toHaveProperty('intelligenceScore')
-    expect(payload).not.toHaveProperty('capabilities')
   })
 
   it('keeps input and reports duplicate rejection', async () => {
+    discover.mockResolvedValueOnce({
+      outcome: 'found',
+      modelId: 'cx/deepseek-chat',
+      message: 'Model ditemukan di 9Router.',
+      suggestion: {
+        displayName: 'DeepSeek Chat',
+        label: null,
+        provider: 'cx',
+        vendor: null,
+        iconKey: null,
+        contextWindow: null,
+        maxOutput: null,
+      },
+      existing: null,
+      checkedAt: '2026-11-23T00:00:00.000Z',
+    })
     importModel.mockRejectedValueOnce(new Error('Route model sudah terdaftar'))
     renderView()
 
@@ -232,21 +336,21 @@ describe('Admin model management actions', () => {
       target: { value: 'cx/deepseek-chat' },
     })
     fireEvent.click(screen.getByTestId('check-model-trigger'))
-    await waitFor(() => screen.getByTestId('probe-result'))
+    await waitFor(() => screen.getByTestId('discovery-success'))
 
-    fireEvent.change(screen.getByLabelText('Nama tampilan'), {
+    fireEvent.change(screen.getByLabelText('Nama model'), {
       target: { value: 'DeepSeek' },
     })
-    fireEvent.change(screen.getByLabelText('Vendor'), {
+    fireEvent.change(screen.getByLabelText('Provider atau pengembang'), {
       target: { value: 'DeepSeek' },
     })
-    fireEvent.change(screen.getByLabelText('Provider'), {
-      target: { value: 'cx' },
-    })
+    fireEvent.click(screen.getByTestId('add-access-standard'))
     fireEvent.click(screen.getByTestId('submit-add-model'))
 
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('sudah terdaftar')
+      expect(screen.getByTestId('add-model-error').textContent).toContain(
+        'sudah terdaftar',
+      )
     })
     expect(screen.getByLabelText('Model ID')).toHaveProperty(
       'value',
@@ -254,10 +358,9 @@ describe('Admin model management actions', () => {
     )
   })
 
-  it('routes overflow actions to update, probe and retire handlers', async () => {
+  it('routes edit, probe and archive actions to their handlers', async () => {
     renderView()
 
-    openActions(activeModel.id)
     fireEvent.click(screen.getByTestId(`model-edit-${activeModel.id}`))
 
     await waitFor(() => {
@@ -286,7 +389,6 @@ describe('Admin model management actions', () => {
       ...activeModel,
       id: 'cx/vision-route',
       name: 'Vision Route',
-      visionStatus: 'supported',
     }
     renderView(makeResponse([visionModel]))
 
@@ -295,19 +397,27 @@ describe('Admin model management actions', () => {
     expect(within(row).getByText('Vision')).toBeTruthy()
   })
 
-  it('reports an unverified vision result as a failed test, not as untested', () => {
+  it('keeps unknown vision capability distinct from supported', () => {
     const unverifiedModel: ModelCatalogItem = {
       ...activeModel,
       id: 'cx/unverified-route',
       name: 'Unverified Route',
       visionStatus: 'unverified',
+      capabilityStatus: {
+        text: 'supported',
+        vision: 'unknown',
+        reasoning: 'unknown',
+        tools: 'unknown',
+        structuredOutput: 'unknown',
+        files: 'unknown',
+      },
     }
     renderView(makeResponse([unverifiedModel]))
 
     const row = screen.getByTestId(`model-row-${unverifiedModel.id}`)
 
-    expect(within(row).getByText('Tidak lolos uji')).toBeTruthy()
-    expect(within(row).queryByText('Belum diuji')).toBeNull()
+    expect(within(row).getByText('Belum diketahui')).toBeTruthy()
+    expect(within(row).queryByText('Vision')).toBeNull()
   })
 
   it('describes the virtual auto router by the model it routes to', () => {
@@ -315,7 +425,6 @@ describe('Admin model management actions', () => {
       ...activeModel,
       id: 'auto',
       name: 'Auto',
-      visionStatus: 'unverified',
     }
     renderView(makeResponse([autoModel]))
 
@@ -325,14 +434,190 @@ describe('Admin model management actions', () => {
     expect(within(row).queryByText('Tidak lolos uji')).toBeNull()
   })
 
-  it('blocks availability changes for unevaluated models', () => {
+  it('shows availability and edit actions for admin-configured models', () => {
     renderView()
     expect(
-      screen.getByTestId(`model-evaluation-${pendingModel.id}`).textContent,
-    ).toContain('Belum dievaluasi')
+      screen.getByTestId(`model-row-${pendingModel.id}`).textContent,
+    ).not.toContain('Belum dievaluasi')
     openActions(pendingModel.id)
-    expect(screen.queryByTestId(`model-toggle-${pendingModel.id}`)).toBeNull()
+    expect(screen.getByTestId(`model-toggle-${pendingModel.id}`)).toBeTruthy()
     expect(screen.getByTestId(`model-edit-${pendingModel.id}`)).toBeTruthy()
+  })
+
+  it('shows contextual discovery failures without revealing a configuration form', async () => {
+    discover.mockResolvedValueOnce({
+      outcome: 'auth_failure',
+      modelId: 'custom/route:free',
+      message: 'Autentikasi ke 9Router gagal. Periksa kredensial server.',
+      suggestion: null,
+      existing: null,
+      checkedAt: '2026-11-23T00:00:00.000Z',
+    })
+    renderView()
+    fireEvent.click(screen.getByTestId('add-model-trigger'))
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: 'custom/route:free' },
+    })
+    fireEvent.click(screen.getByTestId('check-model-trigger'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('discovery-result').textContent).toContain(
+        'Autentikasi ke 9Router gagal',
+      )
+    })
+    expect(screen.queryByTestId('discovery-success')).toBeNull()
+    expect(screen.queryByTestId('add-display-name')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('check-model-trigger'))
+    await waitFor(() => {
+      expect(screen.getByTestId('discovery-success')).toBeTruthy()
+    })
+  })
+
+  it('invalidates a previous discovery when the model ID changes and ignores stale responses', async () => {
+    const stale = Promise.withResolvers<Awaited<ReturnType<typeof discover>>>()
+    discover.mockReturnValueOnce(stale.promise)
+    renderView()
+    fireEvent.click(screen.getByTestId('add-model-trigger'))
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: 'custom/old:free' },
+    })
+    fireEvent.click(screen.getByTestId('check-model-trigger'))
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: 'custom/new:free' },
+    })
+    stale.resolve({
+      outcome: 'found',
+      modelId: 'custom/old:free',
+      message: 'Model ditemukan di 9Router.',
+      suggestion: {
+        displayName: 'Old Route',
+        label: null,
+        provider: 'custom',
+        vendor: 'Custom',
+        iconKey: null,
+        contextWindow: null,
+        maxOutput: null,
+      },
+      existing: null,
+      checkedAt: '2026-11-23T00:00:00.000Z',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByTestId('discovery-success')).toBeNull()
+    expect(screen.queryByTestId('add-display-name')).toBeNull()
+
+    discover.mockResolvedValueOnce({
+      outcome: 'found',
+      modelId: 'custom/route:free',
+      message: 'Model ditemukan di 9Router.',
+      suggestion: {
+        displayName: 'Discovered Route',
+        label: null,
+        provider: 'custom',
+        vendor: 'Custom',
+        iconKey: null,
+        contextWindow: null,
+        maxOutput: null,
+      },
+      existing: null,
+      checkedAt: '2026-11-23T00:00:00.000Z',
+    })
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: ' custom/route:free ' },
+    })
+    fireEvent.click(screen.getByTestId('check-model-trigger'))
+    await waitFor(() => screen.getByTestId('discovery-success'))
+  })
+
+  it('exports configuration through the authorized server operation', async () => {
+    const createObjectURL = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:model-export')
+    const revokeObjectURL = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined)
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined)
+    renderView()
+    fireEvent.click(screen.getByTestId('export-models-trigger'))
+    await waitFor(() => expect(exportModels).toHaveBeenCalledTimes(1))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:model-export')
+    expect(screen.getByTestId('model-status-message').textContent).toContain(
+      'berhasil diekspor',
+    )
+  })
+
+  it('previews and applies an imported configuration without a page reload', async () => {
+    const content = JSON.stringify({ models: [] })
+    previewImport.mockResolvedValueOnce({
+      format: 'zonallm-models',
+      version: 1,
+      exportedAt: '2026-11-23T00:00:00.000Z',
+      discovery: { status: 'ok', kind: null, message: null },
+      counts: {
+        total: 1,
+        create: 1,
+        update: 0,
+        unchanged: 0,
+        unavailable: 0,
+        blockedActivation: 0,
+      },
+      records: [
+        {
+          upstreamModelId: 'custom/new:free',
+          displayName: 'New Route',
+          vendor: 'Custom',
+          provider: 'custom',
+          iconKey: null,
+          enabled: true,
+          action: 'create',
+          changes: [],
+          availability: 'available',
+          availabilityMessage: null,
+          willEnable: true,
+          willSaveDisabled: false,
+        },
+      ],
+    })
+    applyImport.mockResolvedValueOnce({
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      skipped: 0,
+      savedDisabled: 0,
+      total: 1,
+    })
+    renderView()
+    fireEvent.click(screen.getByTestId('import-models-trigger'))
+    const file = new File([content], 'zonallm-models.json', {
+      type: 'application/json',
+    })
+    Object.defineProperty(file, 'text', {
+      value: async () => content,
+    })
+    fireEvent.change(screen.getByTestId('model-import-file'), {
+      target: { files: [file] },
+    })
+    await waitFor(() => {
+      expect(screen.getByTestId('model-import-summary').textContent).toContain(
+        '1 model · 1 baru',
+      )
+    })
+    fireEvent.click(screen.getByTestId('model-import-apply'))
+    await waitFor(() => expect(applyImport).toHaveBeenCalledTimes(1))
+    expect(calledData(applyImport)).toMatchObject({
+      content,
+      mode: 'add_missing',
+      allowDisabledFallback: false,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('model-status-message').textContent).toContain(
+        'Impor selesai: 1 ditambahkan',
+      ),
+    )
   })
 
   it('disables controls while a mutation is pending', async () => {
@@ -539,8 +824,8 @@ describe('Admin model list pagination', () => {
       }),
     )
 
-    expect(screen.getByText('0 model')).toBeDefined()
-    expect(screen.getByText('Tidak ada model yang cocok')).toBeDefined()
+    expect(screen.getByText('Belum ada model terdaftar')).toBeDefined()
+    expect(screen.getByTestId('model-empty-state')).toBeDefined()
     expect(screen.queryByText('Halaman 1 dari 0')).toBeNull()
     expect(
       (screen.getByRole('button', { name: 'Berikutnya' }) as HTMLButtonElement)

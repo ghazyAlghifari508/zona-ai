@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   MODEL_PROBE_CONFIG,
   discoverGatewayModels,
+  fetchGatewayCatalog,
   probeModelConnection,
   resolveGatewayEndpoint,
 } from '../../src/lib/models/model-probe'
@@ -165,6 +166,82 @@ describe('model connection probe', () => {
 })
 
 describe('gateway model discovery', () => {
+  it('parses 9Router context_length, max_completion_tokens and capabilities', async () => {
+    const result = await fetchGatewayCatalog({
+      ...config,
+      fetchImpl: async () =>
+        jsonResponse({
+          data: [
+            {
+              id: ' gcli/grok-4.7 ',
+              owned_by: 'gcli',
+              context_length: 256000,
+              max_completion_tokens: 500000,
+              capabilities: {
+                vision: true,
+                tools: true,
+                reasoning: true,
+                contextWindow: 256000,
+                maxOutput: 500000,
+              },
+            },
+          ],
+        }),
+    })
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.models).toEqual([
+        {
+          id: 'gcli/grok-4.7',
+          label: null,
+          contextWindow: 256000,
+          maxOutput: 500000,
+          provider: 'gcli',
+        },
+      ])
+    }
+  })
+
+  it('returns typed catalog failures instead of an empty catalog', async () => {
+    const auth = await fetchGatewayCatalog({
+      ...config,
+      fetchImpl: async () => jsonResponse({ error: {} }, 401),
+    })
+    expect(auth).toEqual({ ok: false, kind: 'auth_failure', httpStatus: 401 })
+
+    const unavailable = await fetchGatewayCatalog({
+      ...config,
+      fetchImpl: async () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    expect(unavailable).toEqual({
+      ok: false,
+      kind: 'connection_unavailable',
+      httpStatus: null,
+    })
+
+    const timeout = await fetchGatewayCatalog({
+      ...config,
+      fetchImpl: async () => {
+        const error = new Error('aborted')
+        error.name = 'AbortError'
+        throw error
+      },
+    })
+    expect(timeout).toEqual({ ok: false, kind: 'timeout', httpStatus: null })
+
+    const invalid = await fetchGatewayCatalog({
+      ...config,
+      fetchImpl: async () => jsonResponse({ unexpected: true }),
+    })
+    expect(invalid).toEqual({
+      ok: false,
+      kind: 'invalid_response',
+      httpStatus: 200,
+    })
+  })
+
   it('parses exact IDs and optional metadata without inventing values', async () => {
     const models = await discoverGatewayModels({
       ...config,

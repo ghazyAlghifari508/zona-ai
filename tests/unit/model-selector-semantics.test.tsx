@@ -16,11 +16,14 @@ const deepSeekCor: ModelCatalogEntry = {
   vendor: 'DeepSeek',
   intelligenceLevel: 4,
   intelligenceScore: 90,
+  intelligenceIndex: 45.5,
   intelligenceBars: 4,
   confidence: 'high',
   description: '',
   isDefault: false,
   creditTier: 'premium',
+  accessMode: 'auto',
+  accessClass: 'premium',
   creditCost: 15,
   capabilities: {
     text: true,
@@ -29,6 +32,14 @@ const deepSeekCor: ModelCatalogEntry = {
     tools: true,
     reasoning: true,
     structuredOutput: true,
+  },
+  capabilityStatus: {
+    text: 'supported',
+    vision: 'unsupported',
+    reasoning: 'supported',
+    tools: 'supported',
+    structuredOutput: 'supported',
+    files: 'supported',
   },
   isActive: true,
   evaluationStatus: 'verified',
@@ -39,8 +50,10 @@ const deepSeekZro: ModelCatalogEntry = {
   ...deepSeekCor,
   id: 'zro-prod/zro/deepseek-v4.1-flash',
   intelligenceScore: 73,
+  intelligenceIndex: 33,
   intelligenceBars: 3,
   creditTier: 'balanced',
+  accessClass: 'standard',
   creditCost: 6,
   visionStatus: 'supported',
   capabilities: {
@@ -50,6 +63,14 @@ const deepSeekZro: ModelCatalogEntry = {
     tools: true,
     reasoning: true,
     structuredOutput: true,
+  },
+  capabilityStatus: {
+    text: 'supported',
+    vision: 'supported',
+    reasoning: 'supported',
+    tools: 'supported',
+    structuredOutput: 'supported',
+    files: 'supported',
   },
 }
 
@@ -67,6 +88,9 @@ const pending: ModelCatalogEntry = {
   displayName: 'New Model',
   isActive: true,
   evaluationStatus: 'pending',
+  intelligenceIndex: null,
+  accessMode: 'auto',
+  accessClass: null,
   creditCost: null,
 }
 
@@ -119,24 +143,27 @@ describe('P4 model selector semantics', () => {
     expect(corOption.textContent).toContain('Premium')
     expect(corOption.textContent).not.toContain('kredit / permintaan')
     expect(corOption.textContent).not.toContain('cor-prod')
-    expect(zroOption.textContent).toContain('Seimbang')
+    expect(zroOption.textContent).toContain('Standard')
     expect(zroOption.textContent).not.toContain('kredit / permintaan')
     expect(zroOption.textContent).not.toContain('zro-prod')
     expect(zroOption.textContent).toContain('Vision')
   })
 
-  it('disables inactive models with honest plain-text reasons and hides pending models', async () => {
+  it('disables inactive and unconfigured models with honest reasons', async () => {
     renderSelector()
     await openMenu()
 
     const inactiveOption = screen.getByTestId(`model-option-${inactive.id}`)
+    const pendingOption = screen.getByTestId(`model-option-${pending.id}`)
 
     expect(inactiveOption.getAttribute('aria-disabled')).toBe('true')
     expect(inactiveOption.textContent).toContain('Tidak tersedia')
     expect(inactiveOption.textContent).toContain(
       'Sedang dalam perbaikan koneksi',
     )
-    expect(screen.queryByTestId(`model-option-${pending.id}`)).toBeNull()
+    expect(pendingOption.getAttribute('aria-disabled')).toBe('true')
+    expect(pendingOption.textContent).toContain('Klasifikasi belum ditentukan')
+    expect(pendingOption.textContent).toContain('Belum dinilai')
   })
 
   it('keeps route search working for duplicate display names', async () => {

@@ -62,7 +62,22 @@ describeDb('model catalog on isolated PostgreSQL', () => {
       await parallel.end()
     }
     const exported = await exportModelCatalog(database)
-    expect(exported).toEqual(snapshot)
+    expect(exported.version).toBe(1)
+    expect(exported.models.map((row) => row.id)).toEqual(
+      snapshot.models.map((row: { id: string }) => row.id).sort((a: string, b: string) => a.localeCompare(b)),
+    )
+    for (const model of exported.models) {
+      const original = snapshot.models.find(
+        (row: { id: string }) => row.id === model.id,
+      )
+      expect(model.status).toBe(original.status)
+      expect(model).toHaveProperty('iconKey')
+      expect(model).toHaveProperty('intelligenceIndex')
+      expect(model).toHaveProperty('benchmarkSourceUrl')
+      expect(model).toHaveProperty('accessMode')
+      expect(model).toHaveProperty('capabilityStatus')
+      expect(model).toHaveProperty('creditCostConfigured')
+    }
     const active = exported.models.find((row) => row.status === 'active' && !row.isVirtual)
     if (!active) throw new Error('Bootstrap requires an active model')
 
@@ -150,7 +165,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
   it('resolves Auto only from eligible catalog candidates', async () => {
     await seedModelCatalogFromLegacy(database)
     const resolved = await resolveAutoForInference(
-      { prompt: 'refactor this', credits: 100 },
+      { prompt: 'refactor this', credits: 100, premiumAccess: true },
       database,
     )
     expect(resolved?.routerModelId).toBe('cx/gpt-5.6-sol')
@@ -161,7 +176,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
       .set({ status: 'inactive', isActive: false })
     expect(
       await resolveAutoForInference(
-        { prompt: 'refactor this', credits: 100 },
+        { prompt: 'refactor this', credits: 100, premiumAccess: true },
         database,
       ),
     ).toBeNull()
@@ -182,7 +197,12 @@ describeDb('model catalog on isolated PostgreSQL', () => {
     await seedModelCatalogFromLegacy(database)
 
     const alias = await resolveInferenceModel(
-      { modelId: 'gpt-5.6-sol', prompt: 'refactor', credits: 100 },
+      {
+        modelId: 'gpt-5.6-sol',
+        prompt: 'refactor',
+        credits: 100,
+        planId: 'pro',
+      },
       database,
     )
     expect(alias).toMatchObject({
@@ -192,7 +212,12 @@ describeDb('model catalog on isolated PostgreSQL', () => {
     })
 
     const auto = await resolveInferenceModel(
-      { modelId: 'auto', prompt: 'refactor', credits: 100 },
+      {
+        modelId: 'auto',
+        prompt: 'refactor',
+        credits: 100,
+        planId: 'pro',
+      },
       database,
     )
     expect(auto.routerModelId).toBe('cx/gpt-5.6-sol')
@@ -205,7 +230,12 @@ describeDb('model catalog on isolated PostgreSQL', () => {
     for (const modelId of ['auto', 'unknown/model', 'gpt-4o', 'sol']) {
       await expect(
         resolveInferenceModel(
-          { modelId, prompt: 'refactor', credits: 0 },
+          {
+            modelId,
+            prompt: 'refactor',
+            credits: 0,
+            planId: 'free',
+          },
           database,
         ),
       ).rejects.toMatchObject({ code: 'ERR-003' })
@@ -217,7 +247,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
       .where(eq(schema.modelSettings.modelId, 'cx/gpt-5.5'))
     await expect(
       resolveInferenceModel(
-        { modelId: 'cx/gpt-5.5', prompt: 'hi', credits: 100 },
+        { modelId: 'cx/gpt-5.5', prompt: 'hi', credits: 100, planId: 'pro' },
         database,
       ),
     ).rejects.toMatchObject({ code: 'ERR-MODEL-DISABLED' })

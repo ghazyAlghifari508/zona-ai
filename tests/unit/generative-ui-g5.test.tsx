@@ -419,7 +419,7 @@ describe('compare layout and capability evidence', () => {
     }
   })
 
-  it('uses probe evidence when the gateway tools flag under-reports', () => {
+  it('follows canonical capability metadata without model-id overrides', () => {
     const evidenceBase = {
       capabilities: { text: true, tools: false, structuredOutput: false },
       evaluationStatus: 'verified' as const,
@@ -430,11 +430,20 @@ describe('compare layout and capability evidence', () => {
         ...evidenceBase,
         modelId: 'cx/gpt-6.2-sol',
       }),
-    ).toBe('native-tools')
+    ).toBe('plain-markdown')
     expect(
       selectGenerativeUiStrategy({
         ...evidenceBase,
         modelId: 'gcli/grok-4.7',
+        capabilities: { text: true, tools: true, structuredOutput: false },
+      }),
+    ).toBe('native-tools')
+    expect(
+      selectGenerativeUiStrategy({
+        capabilities: { text: true, tools: true, structuredOutput: false },
+        evaluationStatus: 'pending',
+        confidence: 'low',
+        modelId: 'custom/admin-configured',
       }),
     ).toBe('native-tools')
     expect(

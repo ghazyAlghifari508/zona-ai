@@ -110,15 +110,29 @@ describe('package definitions', () => {
 })
 
 describe('premium model showcase', () => {
-  it('classifies premium by the canonical credit tier', () => {
+  it('classifies premium by the effective access class with tier fallback', () => {
     expect(isPremiumModel(model({ creditTier: 'premium' }))).toBe(true)
     expect(isPremiumModel(model({ creditTier: 'balanced' }))).toBe(false)
     expect(isPremiumModel(model({ creditTier: 'economy' }))).toBe(false)
+    expect(
+      isPremiumModel(model({ accessClass: 'standard', creditTier: 'premium' })),
+    ).toBe(false)
+    expect(
+      isPremiumModel(model({ accessClass: 'premium', creditTier: 'balanced' })),
+    ).toBe(true)
+    expect(
+      isPremiumModel(model({ accessClass: null, creditTier: 'premium' })),
+    ).toBe(false)
   })
 
-  it('excludes unavailable, unevaluated and unpriced models', () => {
-    const premium = { creditTier: 'premium', creditCost: 15 }
+  it('excludes unavailable, unpriced and unconfigured models', () => {
+    const premium = {
+      creditTier: 'premium',
+      accessClass: 'premium' as const,
+      creditCost: 15,
+    }
     expect(isShowcaseModel(model(premium))).toBe(true)
+    expect(isShowcaseModel(model({ ...premium, isDefault: true }))).toBe(false)
     expect(isShowcaseModel(model({ ...premium, isActive: false }))).toBe(false)
     expect(isShowcaseModel(model({ ...premium, status: 'inactive' }))).toBe(
       false,
@@ -128,9 +142,9 @@ describe('premium model showcase', () => {
     )
     expect(
       isShowcaseModel(model({ ...premium, evaluationStatus: 'pending' })),
-    ).toBe(false)
+    ).toBe(true)
     expect(
-      isShowcaseModel(model({ ...premium, evaluationStatus: 'inconclusive' })),
+      isShowcaseModel(model({ ...premium, accessClass: null })),
     ).toBe(false)
     expect(isShowcaseModel(model({ ...premium, creditCost: null }))).toBe(false)
   })

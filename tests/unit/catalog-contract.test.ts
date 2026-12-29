@@ -13,15 +13,30 @@ const seedRow: CatalogSeedRow = {
   provider: 'codex',
   vendor: 'OpenAI',
   description: 'legacy description',
+  iconKey: 'openai',
   intelligenceLevel: 4,
   intelligenceScore: 96,
   intelligenceBars: 4,
+  intelligenceIndex: 45.5,
+  benchmarkSourceUrl: 'https://artificialanalysis.ai/models',
+  benchmarkVersion: '2026-12',
+  benchmarkVerifiedAt: '2026-12-20',
   confidence: 'high',
   evaluationNotes: null,
   lastEvaluated: '2026-09-09',
   creditCostMin: 15,
   creditCostMax: 15,
+  creditCostConfigured: true,
   creditTier: 'premium',
+  accessMode: 'auto',
+  capabilityStatus: {
+    text: 'supported',
+    vision: 'supported',
+    reasoning: 'supported',
+    tools: 'supported',
+    structuredOutput: 'supported',
+    files: 'supported',
+  },
   capabilities: {
     text: true,
     vision: true,
@@ -53,10 +68,20 @@ const seedRow: CatalogSeedRow = {
 }
 
 describe('catalog DTO boundary', () => {
-  it('omits credit cost for unevaluated models', () => {
-    const pending = toCatalogEntryDto({ ...seedRow, evaluationStatus: 'pending' })
+  it('omits credit cost for unconfigured models', () => {
+    const pending = toCatalogEntryDto({
+      ...seedRow,
+      evaluationStatus: 'pending',
+      creditCostConfigured: false,
+    })
     expect(catalogEntryDtoSchema.safeParse(pending).success).toBe(true)
     expect(pending.creditCost).toBeNull()
+  })
+
+  it('returns configured credit for an admin-managed pending model', () => {
+    const pending = toCatalogEntryDto({ ...seedRow, evaluationStatus: 'pending' })
+    expect(catalogEntryDtoSchema.safeParse(pending).success).toBe(true)
+    expect(pending.creditCost).toBe(15)
   })
 
   it('maps a catalog row to a safe DTO without secrets or internal notes', () => {
@@ -64,8 +89,12 @@ describe('catalog DTO boundary', () => {
     expect(catalogEntryDtoSchema.safeParse(dto).success).toBe(true)
     expect(Object.keys(dto).sort()).toEqual(
       [
+        'accessClass',
+        'accessMode',
         'aliasIds',
+        'benchmark',
         'capabilities',
+        'capabilityStatus',
         'confidence',
         'creditCost',
         'creditTier',
@@ -73,8 +102,10 @@ describe('catalog DTO boundary', () => {
         'disabledReason',
         'displayName',
         'evaluationStatus',
+        'iconKey',
         'id',
         'intelligenceBars',
+        'intelligenceIndex',
         'intelligenceLevel',
         'intelligenceScore',
         'isActive',
@@ -90,6 +121,46 @@ describe('catalog DTO boundary', () => {
     )
     expect(JSON.stringify(dto)).not.toContain('evaluationNotes')
     expect(JSON.stringify(dto)).not.toContain('provenance')
+  })
+
+  it('derives five intelligence bars and strict premium classification', () => {
+    const atThreshold = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 40,
+      accessMode: 'auto',
+    })
+    expect(atThreshold.intelligenceBars).toBe(4)
+    expect(atThreshold.accessClass).toBe('standard')
+
+    const aboveThreshold = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 40.01,
+      accessMode: 'auto',
+    })
+    expect(aboveThreshold.accessClass).toBe('premium')
+
+    const zero = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 0,
+      accessMode: 'auto',
+    })
+    expect(zero.intelligenceBars).toBe(0)
+    expect(zero.accessClass).toBe('standard')
+
+    const unknown = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: null,
+      accessMode: 'auto',
+    })
+    expect(unknown.intelligenceBars).toBeNull()
+    expect(unknown.accessClass).toBeNull()
+
+    const manual = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 80,
+      accessMode: 'standard',
+    })
+    expect(manual.accessClass).toBe('standard')
   })
 
   it('rejects a DTO carrying an unexpected credential field', () => {
