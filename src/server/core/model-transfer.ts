@@ -27,13 +27,17 @@ import {
   type ModelExportDocument,
   type ModelImportApplyResult,
   type ModelImportAvailability,
+  type ModelImportConflict,
   type ModelImportDiscovery,
+  type ModelImportInvalidRecord,
   type ModelImportMode,
   type ModelImportPreview,
   type ModelImportPreviewRecord,
   modelExportDocumentSchema,
   modelImportApplyResultSchema,
+  modelImportEnvelopeSchema,
   modelImportPreviewSchema,
+  portableModelConfigSchema,
 } from '../../lib/models/model-transfer'
 import { isProviderIconKey } from '../../lib/models/provider-icons'
 import { checkRateLimit } from '../../lib/security/rate-limit'
@@ -84,7 +88,7 @@ function actorOf(session: AuthSession) {
   }
 }
 
-function parseContent(content: string): ModelExportDocument {
+function readImportJson(content: string): unknown {
   const byteLength = new TextEncoder().encode(content).length
   if (byteLength > MAX_MODEL_IMPORT_BYTES) {
     throw new AppError(
@@ -93,9 +97,8 @@ function parseContent(content: string): ModelExportDocument {
       'ERR-MODEL-IMPORT-SIZE',
     )
   }
-  let parsed: unknown
   try {
-    parsed = JSON.parse(content)
+    return JSON.parse(content)
   } catch {
     throw new AppError(
       'File konfigurasi bukan JSON yang valid.',
@@ -103,14 +106,24 @@ function parseContent(content: string): ModelExportDocument {
       'ERR-MODEL-IMPORT-JSON',
     )
   }
+}
+
+function schemaIssueDetail(
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): string {
+  const issue = issues[0]
+  if (!issue) return 'struktur tidak dikenali'
+  return issue.path.length
+    ? issue.path.map(String).join('.')
+    : 'struktur tidak dikenali'
+}
+
+function parseContent(content: string): ModelExportDocument {
+  const parsed = readImportJson(content)
   const document = modelExportDocumentSchema.safeParse(parsed)
   if (!document.success) {
-    const issue = document.error.issues[0]
-    const detail = issue?.path.length
-      ? issue.path.join('.')
-      : 'struktur tidak dikenali'
     throw new AppError(
-      `Dokumen konfigurasi model tidak valid (${detail}).`,
+      `Dokumen konfigurasi model tidak valid (${schemaIssueDetail(document.error.issues)}).`,
       422,
       'ERR-MODEL-IMPORT-SCHEMA',
     )
@@ -127,6 +140,91 @@ function parseContent(content: string): ModelExportDocument {
     seen.add(model.upstreamModelId)
   }
   return document.data
+}
+
+function previewModelId(raw: unknown): string | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const candidate = (raw as Record<string, unknown>).upstreamModelId
+  if (typeof candidate !== 'string') return null
+  const cleaned = [...candidate.trim()]
+    .filter((char) => {
+      const code = char.codePointAt(0) ?? 0
+      return code >= 32 && code !== 127
+    })
+    .join('')
+    .slice(0, 200)
+  return cleaned.length > 0 ? cleaned : null
+}
+
+function parsePreviewContent(content: string): {
+  total: number
+  document: ModelExportDocument
+  invalidRecords: ModelImportInvalidRecord[]
+  conflicts: ModelImportConflict[]
+} {
+  const parsed = readImportJson(content)
+  const envelopeResult = modelImportEnvelopeSchema.safeParse(parsed)
+  if (!envelopeResult.success) {
+    throw new AppError(
+      `Dokumen konfigurasi model tidak valid (${schemaIssueDetail(envelopeResult.error.issues)}).`,
+      422,
+      'ERR-MODEL-IMPORT-SCHEMA',
+    )
+  }
+  const envelope = envelopeResult.data
+  const invalidRecords: ModelImportInvalidRecord[] = []
+  const validByRoute = new Map<
+    string,
+    Array<{ index: number; model: ModelExportDocument['models'][number] }>
+  >()
+  envelope.models.forEach((raw, index) => {
+    const parsedModel = portableModelConfigSchema.safeParse(raw)
+    if (!parsedModel.success) {
+      const details = parsedModel.error.issues
+        .slice(0, 3)
+        .map((issue) => {
+          const path = issue.path.length
+            ? issue.path.map(String).join('.')
+            : 'record'
+          return `${path}: ${issue.message}`
+        })
+        .join('; ')
+      invalidRecords.push({
+        index: index + 1,
+        upstreamModelId: previewModelId(raw),
+        message: `Record tidak valid (${details}).`.slice(0, 320),
+      })
+      return
+    }
+    const entries = validByRoute.get(parsedModel.data.upstreamModelId) ?? []
+    entries.push({ index: index + 1, model: parsedModel.data })
+    validByRoute.set(parsedModel.data.upstreamModelId, entries)
+  })
+  const conflicts: ModelImportConflict[] = []
+  const models: ModelExportDocument['models'] = []
+  for (const [upstreamModelId, entries] of validByRoute) {
+    if (entries.length > 1) {
+      conflicts.push({
+        upstreamModelId,
+        indices: entries.map((entry) => entry.index),
+        message: 'ID model duplikat dalam dokumen impor.',
+      })
+      continue
+    }
+    const entry = entries[0]
+    if (entry) models.push(entry.model)
+  }
+  return {
+    total: envelope.models.length,
+    document: {
+      format: envelope.format,
+      version: envelope.version,
+      exportedAt: envelope.exportedAt,
+      models,
+    },
+    invalidRecords,
+    conflicts,
+  }
 }
 
 function rowCapabilityStatus(row: TransferRow): CapabilityStatusMap {
@@ -228,8 +326,15 @@ function availabilityFor(
 async function buildPreview(
   document: ModelExportDocument,
   catalog: GatewayCatalogFetchResult,
+  issues: {
+    total?: number
+    invalidRecords?: ModelImportInvalidRecord[]
+    conflicts?: ModelImportConflict[]
+  } = {},
 ): Promise<ModelImportPreview> {
   const snapshot = await loadCatalogSnapshot()
+  const invalidRecords = issues.invalidRecords ?? []
+  const conflicts = issues.conflicts ?? []
   const rowsByRoute = new Map(
     snapshot.rows.map((row) => [row.routerModelId, row] as const),
   )
@@ -293,14 +398,21 @@ async function buildPreview(
     exportedAt: document.exportedAt,
     discovery: catalogDiscoveryForPreview(catalog),
     counts: {
-      total: records.length,
+      total: issues.total ?? records.length,
       create,
       update,
       unchanged,
       unavailable,
       blockedActivation,
+      invalid: invalidRecords.length,
+      conflict: conflicts.reduce(
+        (total, conflict) => total + conflict.indices.length,
+        0,
+      ),
     },
     records,
+    invalidRecords,
+    conflicts,
   })
 }
 
@@ -394,9 +506,15 @@ export async function previewModelImportCore(
   if (!limit.allowed) {
     throw new AppError('Terlalu banyak pratinjau impor', 429, 'ERR-017')
   }
-  const document = parseContent(content)
+  const previewInput = parsePreviewContent(content)
   const catalog = await (deps.fetchCatalog ?? (() => fetchGatewayCatalog()))()
-  return modelImportPreviewSchema.parse(await buildPreview(document, catalog))
+  return modelImportPreviewSchema.parse(
+    await buildPreview(previewInput.document, catalog, {
+      total: previewInput.total,
+      invalidRecords: previewInput.invalidRecords,
+      conflicts: previewInput.conflicts,
+    }),
+  )
 }
 
 export async function applyModelImportCore(

@@ -75,6 +75,10 @@ export function ModelImportDialog({
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = loadingPreview || applying
+  const invalidRecords = preview?.invalidRecords ?? []
+  const conflicts = preview?.conflicts ?? []
+  const hasBlockingRecords =
+    (preview?.counts.invalid ?? 0) > 0 || (preview?.counts.conflict ?? 0) > 0
 
   const reset = () => {
     setFileName(null)
@@ -128,7 +132,7 @@ export function ModelImportDialog({
   }
 
   const handleApply = async () => {
-    if (!preview || !content) return
+    if (!preview || !content || hasBlockingRecords) return
     setApplying(true)
     setError(null)
     try {
@@ -270,7 +274,77 @@ export function ModelImportDialog({
                       tidak tersedia atau belum terverifikasi di katalog tujuan.
                     </p>
                   )}
+                  {(preview.counts.invalid ?? 0) > 0 && (
+                    <p
+                      data-testid="model-import-invalid-warning"
+                      className="text-[12px] leading-snug text-coral"
+                    >
+                      {preview.counts.invalid} record tidak valid. Perbaiki file
+                      sebelum menerapkan impor.
+                    </p>
+                  )}
+                  {(preview.counts.conflict ?? 0) > 0 && (
+                    <p
+                      data-testid="model-import-conflict-warning"
+                      className="text-[12px] leading-snug text-coral"
+                    >
+                      {preview.counts.conflict} record berkonflik karena ID
+                      model duplikat.
+                    </p>
+                  )}
                 </div>
+
+                {invalidRecords.length > 0 && (
+                  <div
+                    data-testid="model-import-invalid-records"
+                    className="overflow-hidden rounded-md border border-admin-border"
+                  >
+                    <p className="border-b border-admin-border bg-admin-sidebar px-3 py-2 text-[12px] font-medium text-coral">
+                      Record tidak valid
+                    </p>
+                    <ul className="max-h-40 divide-y divide-admin-border overflow-y-auto">
+                      {invalidRecords.map((record) => (
+                        <li
+                          key={`invalid-${record.index}`}
+                          className="px-3 py-2 text-[11.5px] leading-snug text-admin-muted"
+                        >
+                          <span className="font-medium text-admin-text">
+                            Baris {record.index}
+                          </span>
+                          {record.upstreamModelId
+                            ? ` · ${record.upstreamModelId}`
+                            : ''}{' '}
+                          — {record.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {conflicts.length > 0 && (
+                  <div
+                    data-testid="model-import-conflicts"
+                    className="overflow-hidden rounded-md border border-admin-border"
+                  >
+                    <p className="border-b border-admin-border bg-admin-sidebar px-3 py-2 text-[12px] font-medium text-coral">
+                      Konflik ID model
+                    </p>
+                    <ul className="max-h-40 divide-y divide-admin-border overflow-y-auto">
+                      {conflicts.map((conflict) => (
+                        <li
+                          key={conflict.upstreamModelId}
+                          className="px-3 py-2 text-[11.5px] leading-snug text-admin-muted"
+                        >
+                          <span className="font-medium text-admin-text">
+                            {conflict.upstreamModelId}
+                          </span>{' '}
+                          — baris {conflict.indices.join(', ')}:{' '}
+                          {conflict.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 <div className="overflow-hidden rounded-md border border-admin-border">
                   <ul
@@ -416,7 +490,12 @@ export function ModelImportDialog({
               <AdminButton
                 variant="primary"
                 data-testid="model-import-apply"
-                disabled={busy || !preview}
+                disabled={busy || !preview || hasBlockingRecords}
+                title={
+                  hasBlockingRecords
+                    ? 'Perbaiki record tidak valid atau konflik sebelum menerapkan impor.'
+                    : undefined
+                }
                 onClick={() => void handleApply()}
               >
                 {applying && (

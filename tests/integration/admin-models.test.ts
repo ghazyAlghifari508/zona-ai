@@ -387,10 +387,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       description: 'Route on the gateway',
       searchAliases: [],
     }
-    const deps = catalogDeps([
-      'cx/deepseek-chat',
-      'cx/deepseek-reasoner',
-    ])
+    const deps = catalogDeps(['cx/deepseek-chat', 'cx/deepseek-reasoner'])
     await adminModels.importAdminModelCore({
       request,
       deps,
@@ -758,8 +755,12 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
           routerModelId: id,
         })
       expect(await catalog.getEligibleModel('gpt-5.6-sol')).toBeNull()
-      expect(await catalog.getEligibleModel('atria/Atria-Dawn-Preview')).toBeNull()
-      expect(await catalog.findHistoricalModelLabel('atria/Atria-Dawn-Preview')).toMatchObject({ status: 'retired' })
+      expect(
+        await catalog.getEligibleModel('atria/Atria-Dawn-Preview'),
+      ).toBeNull()
+      expect(
+        await catalog.findHistoricalModelLabel('atria/Atria-Dawn-Preview'),
+      ).toMatchObject({ status: 'retired' })
       expect(
         await catalog.findHistoricalModelLabel('gpt-5.6-sol'),
       ).toMatchObject({ status: 'retired' })
@@ -856,7 +857,9 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         },
       )
       expect(result.outcome).toBe(expected)
-      expect(result.message).not.toBe('Model tidak ditemukan di katalog 9Router.')
+      expect(result.message).not.toBe(
+        'Model tidak ditemukan di katalog 9Router.',
+      )
     }
 
     let called = false
@@ -905,7 +908,9 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         input,
       }),
     ).rejects.toMatchObject({ code: 'ERR-MODEL-DISCOVERY-UNAVAILABLE' })
-    expect(await catalog.findHistoricalModelLabel('custom/missing:free')).toBeNull()
+    expect(
+      await catalog.findHistoricalModelLabel('custom/missing:free'),
+    ).toBeNull()
   })
 
   it('registers, edits, disables and archives a dynamic model with canonical metadata', async () => {
@@ -1017,12 +1022,14 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const exported = await transferCore.exportAdminModelsCore({ request })
     expect(exported.format).toBe('zonallm-models')
     expect(exported.version).toBe(1)
-    expect(exported.models.some((model) => model.upstreamModelId === 'auto')).toBe(
-      false,
-    )
-    expect(exported.models.some((model) => model.upstreamModelId === 'cx/gpt-5.6-sol')).toBe(
-      true,
-    )
+    expect(
+      exported.models.some((model) => model.upstreamModelId === 'auto'),
+    ).toBe(false)
+    expect(
+      exported.models.some(
+        (model) => model.upstreamModelId === 'cx/gpt-5.6-sol',
+      ),
+    ).toBe(true)
     const serialized = JSON.stringify(exported)
     expect(serialized).not.toContain('apiKey')
     expect(serialized).not.toContain('NINE_ROUTER')
@@ -1061,10 +1068,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       format: 'zonallm-models' as const,
       version: 1 as const,
       exportedAt: new Date().toISOString(),
-      models: [
-        { ...existing, displayName: 'GPT 5.6 Sol Updated' },
-        newModel,
-      ],
+      models: [{ ...existing, displayName: 'GPT 5.6 Sol Updated' }, newModel],
     }
     const content = JSON.stringify(document)
     const fetchOnlyExisting = async () => ({
@@ -1119,9 +1123,9 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       savedDisabled: 0,
     })
     expect(
-      (
-        await catalog.getPublicCatalog()
-      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+      (await catalog.getPublicCatalog()).find(
+        (entry) => entry.id === 'cx/gpt-5.6-sol',
+      )?.displayName,
     ).toBe('GPT 5.6 Sol')
     expect(await catalog.findHistoricalModelLabel('custom/new:free')).toBeNull()
 
@@ -1160,9 +1164,9 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       skipped: 0,
     })
     expect(
-      (
-        await catalog.getPublicCatalog()
-      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+      (await catalog.getPublicCatalog()).find(
+        (entry) => entry.id === 'cx/gpt-5.6-sol',
+      )?.displayName,
     ).toBe('GPT 5.6 Sol Updated')
     expect(await catalog.getEligibleModel('custom/new:free')).toMatchObject({
       displayName: 'New Route',
@@ -1189,11 +1193,12 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     )
     expect(updated).toMatchObject({ created: 0, updated: 2, skipped: 0 })
     expect(
-      (
-        await catalog.getPublicCatalog()
-      ).find((entry) => entry.id === 'cx/gpt-5.6-sol')?.displayName,
+      (await catalog.getPublicCatalog()).find(
+        (entry) => entry.id === 'cx/gpt-5.6-sol',
+      )?.displayName,
     ).toBe('GPT 5.6 Sol Final')
-    const importedNew = await catalog.findHistoricalModelLabel('custom/new:free')
+    const importedNew =
+      await catalog.findHistoricalModelLabel('custom/new:free')
     expect(importedNew?.displayName).toBe('New Route Final')
 
     const disableDoc = JSON.stringify({
@@ -1266,11 +1271,76 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       ...document,
       models: [newModel, newModel],
     })
+    const duplicatePreview = await transferCore.previewModelImportCore(
+      { request, content: duplicate },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(duplicatePreview.counts).toMatchObject({
+      total: 2,
+      create: 0,
+      conflict: 2,
+      invalid: 0,
+    })
+    expect(duplicatePreview.records).toHaveLength(0)
+    expect(duplicatePreview.conflicts).toEqual([
+      {
+        upstreamModelId: 'custom/new:free',
+        indices: [1, 2],
+        message: 'ID model duplikat dalam dokumen impor.',
+      },
+    ])
     await expect(
-      transferCore.previewModelImportCore(
-        { request, content: duplicate },
+      transferCore.applyModelImportCore(
+        {
+          request,
+          content: duplicate,
+          mode: 'add_missing',
+          allowDisabledFallback: false,
+        },
         { fetchCatalog: fetchBoth },
       ),
     ).rejects.toMatchObject({ code: 'ERR-MODEL-IMPORT-DUPLICATE' })
+
+    const invalidContent = JSON.stringify({
+      ...document,
+      models: [
+        newModel,
+        {
+          ...newModel,
+          upstreamModelId: 'bad route',
+          displayName: 'Invalid Row',
+        },
+      ],
+    })
+    const invalidPreview = await transferCore.previewModelImportCore(
+      { request, content: invalidContent },
+      { fetchCatalog: fetchBoth },
+    )
+    expect(invalidPreview.counts).toMatchObject({
+      total: 2,
+      update: 1,
+      invalid: 1,
+      conflict: 0,
+    })
+    expect(
+      invalidPreview.records.map((record) => record.upstreamModelId),
+    ).toEqual(['custom/new:free'])
+    expect(invalidPreview.invalidRecords).toEqual([
+      expect.objectContaining({
+        index: 2,
+        upstreamModelId: 'bad route',
+      }),
+    ])
+    await expect(
+      transferCore.applyModelImportCore(
+        {
+          request,
+          content: invalidContent,
+          mode: 'add_missing',
+          allowDisabledFallback: false,
+        },
+        { fetchCatalog: fetchBoth },
+      ),
+    ).rejects.toMatchObject({ code: 'ERR-MODEL-IMPORT-SCHEMA' })
   })
 })

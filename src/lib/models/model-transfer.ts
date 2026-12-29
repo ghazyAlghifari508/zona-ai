@@ -58,6 +58,17 @@ export const modelExportDocumentSchema = z
 
 export type ModelExportDocument = z.infer<typeof modelExportDocumentSchema>
 
+export const modelImportEnvelopeSchema = z
+  .object({
+    format: z.literal(MODEL_TRANSFER_FORMAT),
+    version: z.literal(MODEL_TRANSFER_VERSION),
+    exportedAt: z.iso.datetime(),
+    models: z.array(z.unknown()).max(MAX_MODEL_IMPORT_RECORDS),
+  })
+  .strict()
+
+export type ModelImportEnvelope = z.infer<typeof modelImportEnvelopeSchema>
+
 export const modelImportModeSchema = z.enum(['add_missing', 'add_and_update'])
 export type ModelImportMode = z.infer<typeof modelImportModeSchema>
 
@@ -102,8 +113,32 @@ export const modelImportPreviewCountsSchema = z
     unchanged: z.number().int().min(0),
     unavailable: z.number().int().min(0),
     blockedActivation: z.number().int().min(0),
+    invalid: z.number().int().min(0),
+    conflict: z.number().int().min(0),
   })
   .strict()
+
+export const modelImportInvalidRecordSchema = z
+  .object({
+    index: z.number().int().min(1),
+    upstreamModelId: z.string().nullable(),
+    message: z.string().min(1),
+  })
+  .strict()
+
+export type ModelImportInvalidRecord = z.infer<
+  typeof modelImportInvalidRecordSchema
+>
+
+export const modelImportConflictSchema = z
+  .object({
+    upstreamModelId: z.string().min(1),
+    indices: z.array(z.number().int().min(1)).min(2),
+    message: z.string().min(1),
+  })
+  .strict()
+
+export type ModelImportConflict = z.infer<typeof modelImportConflictSchema>
 
 export const modelImportDiscoverySchema = z
   .object({
@@ -123,6 +158,8 @@ export const modelImportPreviewSchema = z
     discovery: modelImportDiscoverySchema,
     counts: modelImportPreviewCountsSchema,
     records: z.array(modelImportPreviewRecordSchema),
+    invalidRecords: z.array(modelImportInvalidRecordSchema),
+    conflicts: z.array(modelImportConflictSchema),
   })
   .strict()
 

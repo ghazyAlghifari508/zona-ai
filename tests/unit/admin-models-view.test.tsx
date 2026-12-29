@@ -267,9 +267,9 @@ describe('Admin model management actions', () => {
       'value',
       'Custom',
     )
-    expect(
-      screen.getByTestId('add-activation-blockers').textContent,
-    ).toContain('Tentukan klasifikasi akses')
+    expect(screen.getByTestId('add-activation-blockers').textContent).toContain(
+      'Tentukan klasifikasi akses',
+    )
 
     fireEvent.change(screen.getByTestId('add-intelligence-index'), {
       target: { value: '48.5' },
@@ -618,6 +618,69 @@ describe('Admin model management actions', () => {
         'Impor selesai: 1 ditambahkan',
       ),
     )
+  })
+
+  it('blocks apply when import preview contains invalid or conflicting records', async () => {
+    const content = JSON.stringify({ models: [] })
+    previewImport.mockResolvedValueOnce({
+      format: 'zonallm-models',
+      version: 1,
+      exportedAt: '2026-11-23T00:00:00.000Z',
+      discovery: { status: 'ok', kind: null, message: null },
+      counts: {
+        total: 2,
+        create: 0,
+        update: 0,
+        unchanged: 0,
+        unavailable: 0,
+        blockedActivation: 0,
+        invalid: 1,
+        conflict: 2,
+      },
+      records: [],
+      invalidRecords: [
+        {
+          index: 2,
+          upstreamModelId: 'bad route',
+          message:
+            'Record tidak valid (upstreamModelId: ID model tidak valid).',
+        },
+      ],
+      conflicts: [
+        {
+          upstreamModelId: 'custom/new:free',
+          indices: [1, 3],
+          message: 'ID model duplikat dalam dokumen impor.',
+        },
+      ],
+    })
+    renderView()
+    fireEvent.click(screen.getByTestId('import-models-trigger'))
+    const file = new File([content], 'zonallm-models.json', {
+      type: 'application/json',
+    })
+    Object.defineProperty(file, 'text', {
+      value: async () => content,
+    })
+    fireEvent.change(screen.getByTestId('model-import-file'), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId('model-import-invalid-warning')).toBeTruthy(),
+    )
+    expect(
+      screen.getByTestId('model-import-conflict-warning').textContent,
+    ).toContain('2 record berkonflik')
+    expect(
+      screen.getByTestId('model-import-invalid-records').textContent,
+    ).toContain('Baris 2')
+    expect(screen.getByTestId('model-import-conflicts').textContent).toContain(
+      'baris 1, 3',
+    )
+    expect(
+      (screen.getByTestId('model-import-apply') as HTMLButtonElement).disabled,
+    ).toBe(true)
+    expect(applyImport).not.toHaveBeenCalled()
   })
 
   it('disables controls while a mutation is pending', async () => {
