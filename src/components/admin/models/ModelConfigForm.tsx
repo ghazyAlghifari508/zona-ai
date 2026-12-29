@@ -146,6 +146,9 @@ export function ModelConfigForm({
               ? ' ID ini tidak dapat diubah dari form edit.'
               : ''}
           </p>
+          {errors.provider && (
+            <p className="text-[12px] text-coral">{errors.provider}</p>
+          )}
         </div>
 
         <AdminField

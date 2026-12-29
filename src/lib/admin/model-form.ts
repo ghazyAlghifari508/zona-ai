@@ -145,11 +145,12 @@ export function modelFormFromDiscovery(
     ? (modelId.split('/')[0]?.trim() ?? '')
     : ''
   const status = defaultCapabilityStatus()
+  const fallbackProvider = routeProvider || '9router'
   return {
     ...emptyModelForm(),
     displayName: suggestion?.displayName ?? identity.displayName ?? '',
     vendor: suggestion?.vendor ?? identity.vendor ?? '',
-    provider: suggestion?.provider ?? routeProvider,
+    provider: suggestion?.provider ?? fallbackProvider,
     iconKey: suggestion?.iconKey ?? identity.iconKey ?? null,
     capabilities: configurableFromStatus(status),
     filesCapability: status.files,
