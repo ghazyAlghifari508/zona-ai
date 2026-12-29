@@ -291,20 +291,18 @@ function DialogShell({
   footer: ReactNode
 }) {
   return (
-    <AdminDialogContent className="w-[min(760px,calc(100vw-1.5rem))] max-w-none max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 focus:outline-none">
-      <div className="flex min-h-0 flex-col">
-        <div className="border-b border-admin-border px-6 py-5">
-          <DialogHeader>
-            <AdminDialogTitle>{title}</AdminDialogTitle>
-            <AdminDialogDescription>{description}</AdminDialogDescription>
-          </DialogHeader>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {children}
-        </div>
-        <div className="border-t border-admin-border px-6 py-4">
-          <DialogFooter className="gap-2">{footer}</DialogFooter>
-        </div>
+    <AdminDialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(760px,calc(100vw-1.5rem))] max-w-none flex-col gap-0 overflow-hidden p-0 focus:outline-none">
+      <div className="shrink-0 border-b border-admin-border px-6 py-5">
+        <DialogHeader>
+          <AdminDialogTitle>{title}</AdminDialogTitle>
+          <AdminDialogDescription>{description}</AdminDialogDescription>
+        </DialogHeader>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5">
+        {children}
+      </div>
+      <div className="shrink-0 border-t border-admin-border bg-admin-surface px-6 py-4">
+        <DialogFooter className="gap-2">{footer}</DialogFooter>
       </div>
     </AdminDialogContent>
   )

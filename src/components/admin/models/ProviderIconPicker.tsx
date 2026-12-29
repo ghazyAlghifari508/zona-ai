@@ -35,21 +35,16 @@ export function ProviderIconPicker({
 
   return (
     <div className="space-y-2.5" data-testid={id}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-admin-text">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-admin-border bg-admin-surface">
-            <ProviderIcon
-              provider={selected?.key ?? 'neutral'}
-              iconKey={value}
-              size={17}
-            />
-          </span>
-          <span className="truncate">
-            {selected ? selected.label : 'Tanpa ikon khusus (netral)'}
-          </span>
-        </div>
-        <span className="shrink-0 text-[11.5px] text-admin-muted">
-          Ikon resmi
+      <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-admin-text">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-admin-border bg-admin-surface">
+          <ProviderIcon
+            provider={selected?.key ?? 'neutral'}
+            iconKey={value}
+            size={17}
+          />
+        </span>
+        <span className="truncate">
+          {selected ? selected.label : 'Tanpa ikon khusus (netral)'}
         </span>
       </div>
 

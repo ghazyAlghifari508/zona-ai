@@ -19,7 +19,6 @@ import {
   accessModeLabel,
 } from '@/lib/models/access-classification'
 import type { CapabilityStatus } from '@/lib/models/capabilities'
-import { PROVIDER_ICON_REGISTRY } from '@/lib/models/provider-icons'
 import { cn } from '@/lib/utils'
 import { ProviderIconPicker } from './ProviderIconPicker'
 
@@ -82,9 +81,6 @@ export function ModelConfigForm({
   const classification = classificationPreview(parsed)
   const update = (patch: Partial<ModelFormState>) =>
     onChange({ ...form, ...patch })
-  const selectedIcon = PROVIDER_ICON_REGISTRY.find(
-    (definition) => definition.key === form.iconKey,
-  )
 
   return (
     <div className="space-y-6 text-[13px]">
@@ -170,19 +166,12 @@ export function ModelConfigForm({
       <div className="h-px bg-admin-border" />
 
       <section className="space-y-2.5" aria-labelledby={`${idPrefix}-icon`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3
-            id={`${idPrefix}-icon`}
-            className="text-[13px] font-semibold text-admin-text"
-          >
-            Ikon provider
-          </h3>
-          {selectedIcon && (
-            <span className="text-[11.5px] text-admin-muted">
-              Terpilih: {selectedIcon.label}
-            </span>
-          )}
-        </div>
+        <h3
+          id={`${idPrefix}-icon`}
+          className="text-[13px] font-semibold text-admin-text"
+        >
+          Ikon provider
+        </h3>
         <ProviderIconPicker
           id={`${idPrefix}-icon-picker`}
           value={form.iconKey}

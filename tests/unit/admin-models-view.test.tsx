@@ -384,6 +384,31 @@ describe('Admin model management actions', () => {
     expect(calledData(retireModel).modelId).toBe(activeModel.id)
   })
 
+  it('saves a changed provider icon from the edit modal', async () => {
+    renderView()
+
+    fireEvent.click(screen.getByTestId(`model-edit-${activeModel.id}`))
+    await waitFor(() => {
+      expect(screen.getByTestId('edit-display-name')).toBeTruthy()
+    })
+
+    const iconOption = screen.getByRole('button', {
+      name: /Anthropic Claude/,
+    })
+    fireEvent.click(iconOption)
+    expect(iconOption.getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByTestId('submit-edit-model'))
+    await waitFor(() => expect(updateModel).toHaveBeenCalledTimes(1))
+    expect(calledData(updateModel)).toMatchObject({
+      modelId: activeModel.id,
+      iconKey: 'anthropic',
+    })
+    await waitFor(() => {
+      expect(screen.queryByTestId('edit-display-name')).toBeNull()
+    })
+  })
+
   it('names vision support on the model row', () => {
     const visionModel: ModelCatalogItem = {
       ...activeModel,
