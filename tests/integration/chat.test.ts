@@ -211,9 +211,7 @@ describe('sendMessage integration', () => {
     await db.delete(users).where(eq(users.id, mockUserId2))
   })
 
-  it(
-    'deducts the resolved auto reasoning route cost + creates generation_runs',
-    async () => {
+  it('deducts the resolved auto reasoning route cost + creates generation_runs', async () => {
     const { sendMessageCore } = await import('../../src/server/core/chat')
     const request = new Request('http://localhost:3000', {
       headers: { 'x-test-user': mockUserId },
@@ -282,9 +280,7 @@ describe('sendMessage integration', () => {
     expect(usageTx?.balanceAfter).toBe(100 - route.credit)
     const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
     expect(user.credits).toBe(100 - route.credit)
-    },
-    15_000,
-  )
+  }, 15_000)
 
   it('throws 402 if insufficient for premium', async () => {
     await db.update(users).set({ credits: 0 }).where(eq(users.id, mockUserId))
@@ -557,14 +553,7 @@ describe('sendMessage integration', () => {
     env.GENERATION_TIMEOUT_MS = 350
     let capturedSignal: AbortSignal | undefined
     try {
-      const pieces = [
-        'Halo ',
-        'dunia ',
-        'dari ',
-        'stream ',
-        'yang ',
-        'lambat',
-      ]
+      const pieces = ['Halo ', 'dunia ', 'dari ', 'stream ', 'yang ', 'lambat']
       const fullText = pieces.join('')
       mockState.streamOverrides.push((opts) => {
         capturedSignal = opts.abortSignal as AbortSignal
@@ -726,7 +715,7 @@ describe('sendMessage integration', () => {
     const response = await sendMessageCore({
       data: {
         conversationId: conversation.id,
-        modelId: 'zro-prod/zro/deepseek-v4.1-flash',
+        modelId: 'gh/gpt-4.1',
         content: 'native completion generation',
         skillId: 'none',
       },
@@ -817,7 +806,7 @@ describe('sendMessage integration', () => {
       const response = await sendMessageCore({
         data: {
           conversationId: conversation.id,
-          modelId: 'zro-prod/zro/deepseek-v4.1-flash',
+          modelId: 'gh/gpt-4.1',
           content: 'stalled native generation',
           skillId: 'none',
         },
@@ -848,7 +837,7 @@ describe('sendMessage integration', () => {
       expect(idleLogs).toHaveLength(1)
       expect(idleLogs[0]).toMatchObject({
         generationId: gens[0].id,
-        modelId: 'zro-prod/zro/deepseek-v4.1-flash',
+        modelId: 'gh/gpt-4.1',
       })
 
       const txs = await db
@@ -933,9 +922,7 @@ describe('sendMessage integration', () => {
         startedAt: new Date(),
         completedAt: new Date(),
       })
-      const { retryGenerationCore } = await import(
-        '../../src/server/core/chat'
-      )
+      const { retryGenerationCore } = await import('../../src/server/core/chat')
       const request = new Request('http://localhost:3000', {
         headers: { 'x-test-user': mockUserId },
       })
