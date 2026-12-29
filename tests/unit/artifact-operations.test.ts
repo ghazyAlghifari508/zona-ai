@@ -3,6 +3,7 @@
  */
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setSkillAvailabilityOverridesForTesting } from '../../src/lib/chat/skill-availability'
 import { db } from '../../src/lib/db/index'
 import {
   artifacts,
@@ -382,5 +383,26 @@ describe('planCompareArtifactOperations', () => {
         modelIds: ['gemini-3.7-flash-high', 'gemini-3.7-flash-high'],
       }),
     ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('rejects explicitly invoked disabled skills before planning', async () => {
+    setSkillAvailabilityOverridesForTesting(null)
+    try {
+      const { planArtifactOperations } = await import(
+        '../../src/server/core/artifact-operations'
+      )
+      await expect(
+        planArtifactOperations({
+          userId: OP_USER,
+          operation: { type: 'create', skillId: 'checklist' },
+        }),
+      ).rejects.toMatchObject({ code: 'ERR-SKILL-DISABLED', status: 400 })
+    } finally {
+      setSkillAvailabilityOverridesForTesting({
+        checklist: true,
+        'prd-plan': true,
+        'agent-skill': true,
+      })
+    }
   })
 })

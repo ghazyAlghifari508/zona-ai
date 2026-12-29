@@ -162,8 +162,8 @@ describe('P4 model selector semantics', () => {
       'Sedang dalam perbaikan koneksi',
     )
     expect(pendingOption.getAttribute('aria-disabled')).toBe('true')
-    expect(pendingOption.textContent).toContain('Klasifikasi belum ditentukan')
     expect(pendingOption.textContent).toContain('Belum dinilai')
+    expect(pendingOption.textContent).toContain('Isi Intelligence Index')
   })
 
   it('keeps route search working for duplicate display names', async () => {

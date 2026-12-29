@@ -56,6 +56,7 @@ const activeModel: ModelCatalogItem = {
   intelligenceIndex: 45.5,
   accessMode: 'auto',
   accessClass: 'premium',
+  modelTier: 'premium',
   creditTier: 'balanced',
   capabilityStatus: {
     text: 'supported',
@@ -106,6 +107,7 @@ function toListItem(model: ModelCatalogItem): AdminModelListItem {
     intelligenceScore: 2,
     intelligenceIndex: model.intelligenceIndex ?? null,
     intelligenceBars: model.intelligenceBars ?? null,
+    modelTier: model.modelTier ?? null,
     confidence: 'medium',
     iconKey: model.iconKey ?? null,
     benchmark: model.benchmark ?? {
@@ -263,23 +265,50 @@ describe('Admin model management actions', () => {
       'value',
       'Discovered Route',
     )
-    expect(screen.getByLabelText('Provider atau pengembang')).toHaveProperty(
-      'value',
-      'Custom',
-    )
+    expect(screen.getByLabelText('Provider')).toHaveProperty('value', 'Custom')
     expect(screen.getByTestId('add-activation-blockers').textContent).toContain(
-      'Tentukan klasifikasi akses',
+      'Isi Intelligence Index',
     )
+    expect(screen.queryByTestId('add-capability-tools')).toBeNull()
+    expect(screen.queryByTestId('add-capability-structuredOutput')).toBeNull()
+    expect(screen.queryByTestId('add-credit-cost')).toBeNull()
+    expect(screen.queryByTestId('add-benchmark-url')).toBeNull()
+    expect(screen.queryByTestId('add-access-auto')).toBeNull()
+    expect(screen.getByTestId('add-capability-vision')).toBeTruthy()
+    expect(screen.getByTestId('add-capability-reasoning')).toBeTruthy()
+    expect(screen.getByTestId('add-capability-text')).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId('add-intelligence-index'), {
+      target: { value: '35' },
+    })
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('3 dari 4 bar')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('Advanced')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('10 kredit')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('Semua paket')
 
     fireEvent.change(screen.getByTestId('add-intelligence-index'), {
       target: { value: '48.5' },
     })
     expect(
-      screen.getByTestId('add-classification-preview').textContent,
-    ).toContain('Premium — Pro dan Ultra')
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('4 dari 4 bar')
     expect(
       screen.getByTestId('add-intelligence-preview').textContent,
-    ).toContain('4 dari 5 bar')
+    ).toContain('Premium')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('20 kredit')
+    expect(
+      screen.getByTestId('add-intelligence-preview').textContent,
+    ).toContain('Pro dan Ultra')
 
     fireEvent.change(screen.getByLabelText('Nama model'), {
       target: { value: 'Custom Route' },
@@ -296,10 +325,10 @@ describe('Admin model management actions', () => {
       contextWindow: 128_000,
       maxOutput: null,
       intelligenceIndex: 48.5,
-      accessMode: 'auto',
-      creditCost: 0,
       isActive: true,
     })
+    expect(payload).not.toHaveProperty('accessMode')
+    expect(payload).not.toHaveProperty('creditCost')
     expect(payload.capabilities).toEqual({
       text: 'supported',
       vision: 'unknown',
@@ -341,10 +370,12 @@ describe('Admin model management actions', () => {
     fireEvent.change(screen.getByLabelText('Nama model'), {
       target: { value: 'DeepSeek' },
     })
-    fireEvent.change(screen.getByLabelText('Provider atau pengembang'), {
+    fireEvent.change(screen.getByLabelText('Provider'), {
       target: { value: 'DeepSeek' },
     })
-    fireEvent.click(screen.getByTestId('add-access-standard'))
+    fireEvent.change(screen.getByTestId('add-intelligence-index'), {
+      target: { value: '25' },
+    })
     fireEvent.click(screen.getByTestId('submit-add-model'))
 
     await waitFor(() => {
@@ -706,6 +737,69 @@ describe('Admin model management actions', () => {
       (screen.getByTestId('model-import-apply') as HTMLButtonElement).disabled,
     ).toBe(true)
     expect(applyImport).not.toHaveBeenCalled()
+  })
+
+  it('runs connection tests from the Model ID action with toast feedback and no save', async () => {
+    const gate = Promise.withResolvers<typeof probeResponse>()
+    probeModel.mockReturnValueOnce(gate.promise)
+    renderView()
+    fireEvent.click(screen.getByTestId('add-model-trigger'))
+    fireEvent.change(screen.getByLabelText('Model ID'), {
+      target: { value: 'custom/route:free' },
+    })
+    const probeButton = screen.getByTestId('probe-discovered-model')
+    fireEvent.click(probeButton)
+    fireEvent.click(probeButton)
+    await waitFor(() => expect(probeModel).toHaveBeenCalledTimes(1))
+    expect(calledData(probeModel).modelId).toBe('custom/route:free')
+    expect((probeButton as HTMLButtonElement).disabled).toBe(true)
+
+    gate.resolve(probeResponse)
+    await waitFor(() =>
+      expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+        'Koneksi berhasil',
+      ),
+    )
+    expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+      'Model berhasil merespons.',
+    )
+    expect(importModel).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Tutup notifikasi'))
+
+    probeModel.mockResolvedValueOnce({
+      ...probeResponse,
+      outcome: 'auth_failure',
+      httpStatus: 401,
+      identityModel: null,
+      provenanceVerified: false,
+      message: 'Autentikasi gateway ditolak. Periksa kredensial server.',
+    })
+    fireEvent.click(screen.getByTestId('probe-discovered-model'))
+    await waitFor(() =>
+      expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+        'Koneksi gagal',
+      ),
+    )
+    expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+      'Model tidak dapat merespons.',
+    )
+    expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+      'Autentikasi gateway ditolak',
+    )
+  })
+
+  it('runs connection tests from the Edit modal without saving changes', async () => {
+    renderView()
+    fireEvent.click(screen.getByTestId(`model-edit-${activeModel.id}`))
+    await waitFor(() => screen.getByTestId('edit-display-name'))
+    fireEvent.click(screen.getByTestId('edit-probe-model'))
+    await waitFor(() => expect(probeModel).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByTestId('connection-test-toast').textContent).toContain(
+        'Koneksi berhasil',
+      ),
+    )
+    expect(updateModel).not.toHaveBeenCalled()
   })
 
   it('disables controls while a mutation is pending', async () => {

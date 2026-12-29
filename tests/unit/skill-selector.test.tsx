@@ -1,10 +1,41 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SkillSelector } from '../../src/components/chat/SkillSelector'
+import { setSkillAvailabilityOverridesForTesting } from '../../src/lib/chat/skill-availability'
 
 describe('SkillSelector Compare Guard', () => {
   afterEach(() => {
     cleanup()
+    setSkillAvailabilityOverridesForTesting({
+      checklist: true,
+      'prd-plan': true,
+      'agent-skill': true,
+    })
+  })
+
+  it('shows disabled skills with muted lock state and keeps Tanpa skill enabled', () => {
+    setSkillAvailabilityOverridesForTesting(null)
+    const onChange = vi.fn()
+    render(
+      <SkillSelector value="none" onChange={onChange} compareEnabled={false} />,
+    )
+    fireEvent.click(screen.getByTestId('skill-selector-trigger'))
+    for (const id of ['checklist', 'prd-plan', 'agent-skill']) {
+      const option = screen.getByTestId(`skill-option-${id}`)
+      expect(option.hasAttribute('disabled')).toBe(true)
+      expect(option.getAttribute('title')).toBe(
+        'Fitur sementara dinonaktifkan.',
+      )
+      expect(option.getAttribute('aria-label')).toContain(
+        'Fitur sementara dinonaktifkan.',
+      )
+      fireEvent.click(option)
+    }
+    expect(onChange).not.toHaveBeenCalled()
+    const none = screen.getByTestId('skill-option-none')
+    expect(none.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(none)
+    expect(onChange).toHaveBeenCalledWith('none')
   })
 
   it('allows selecting prd-plan when compare mode is disabled', () => {

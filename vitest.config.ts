@@ -1,5 +1,5 @@
-import { defineConfig } from 'vitest/config'
 import dotenv from 'dotenv'
+import { defineConfig } from 'vitest/config'
 
 dotenv.config()
 
@@ -16,6 +16,7 @@ export default defineConfig({
       'src/**/*.test.ts',
     ],
     globals: false,
+    setupFiles: ['./tests/setup.ts'],
     maxWorkers: 6,
     // Hang detectors, not performance assertions: DB and jsdom cases outlast
     // the 5s and 10s defaults when the machine is busy with dev servers.

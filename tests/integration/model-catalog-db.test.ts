@@ -204,7 +204,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
       database,
     )
     expect(resolved?.routerModelId).toBe('cx/gpt-5.6-sol')
-    expect(resolved?.cost).toBe(15)
+    expect(resolved?.cost).toBe(20)
 
     await database
       .update(schema.modelSettings)
@@ -243,7 +243,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
     expect(alias).toMatchObject({
       modelId: 'cx/gpt-5.6-sol',
       routerModelId: 'cx/gpt-5.6-sol',
-      cost: 15,
+      cost: 20,
     })
 
     const auto = await resolveInferenceModel(
@@ -256,7 +256,7 @@ describeDb('model catalog on isolated PostgreSQL', () => {
       database,
     )
     expect(auto.routerModelId).toBe('cx/gpt-5.6-sol')
-    expect(auto.cost).toBe(15)
+    expect(auto.cost).toBe(20)
   })
 
   it('rejects unavailable models with a typed error before inference', async () => {
@@ -417,8 +417,9 @@ describeDb('model catalog on isolated PostgreSQL', () => {
     )
     expect(entry).toMatchObject({
       id: 'rollback/legacy-route',
-      accessMode: 'standard',
+      accessMode: 'auto',
       accessClass: 'standard',
+      modelTier: null,
       capabilities: { text: true, vision: false },
       status: 'active',
     })

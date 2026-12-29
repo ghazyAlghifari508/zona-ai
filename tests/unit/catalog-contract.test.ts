@@ -68,20 +68,29 @@ const seedRow: CatalogSeedRow = {
 }
 
 describe('catalog DTO boundary', () => {
-  it('omits credit cost for unconfigured models', () => {
+  it('keeps unresolved new models without score or credit', () => {
     const pending = toCatalogEntryDto({
       ...seedRow,
+      intelligenceIndex: null,
+      accessMode: 'auto',
       evaluationStatus: 'pending',
       creditCostConfigured: false,
     })
     expect(catalogEntryDtoSchema.safeParse(pending).success).toBe(true)
+    expect(pending.modelTier).toBeNull()
+    expect(pending.intelligenceBars).toBeNull()
+    expect(pending.accessClass).toBeNull()
     expect(pending.creditCost).toBeNull()
   })
 
-  it('returns configured credit for an admin-managed pending model', () => {
-    const pending = toCatalogEntryDto({ ...seedRow, evaluationStatus: 'pending' })
+  it('derives credit and tier for a scored pending model', () => {
+    const pending = toCatalogEntryDto({
+      ...seedRow,
+      evaluationStatus: 'pending',
+    })
     expect(catalogEntryDtoSchema.safeParse(pending).success).toBe(true)
-    expect(pending.creditCost).toBe(15)
+    expect(pending.modelTier).toBe('premium')
+    expect(pending.creditCost).toBe(20)
   })
 
   it('maps a catalog row to a safe DTO without secrets or internal notes', () => {
@@ -111,6 +120,7 @@ describe('catalog DTO boundary', () => {
         'isActive',
         'isDefault',
         'metadata',
+        'modelTier',
         'provider',
         'routerModelId',
         'searchAliases',
@@ -123,44 +133,83 @@ describe('catalog DTO boundary', () => {
     expect(JSON.stringify(dto)).not.toContain('provenance')
   })
 
-  it('derives five intelligence bars and strict premium classification', () => {
+  it('derives four tiers and ignores legacy manual overrides when scored', () => {
+    const basic = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 0,
+      accessMode: 'standard',
+    })
+    expect(basic).toMatchObject({
+      modelTier: 'basic',
+      intelligenceBars: 1,
+      accessClass: 'standard',
+      creditCost: 3,
+    })
+
+    const standard = toCatalogEntryDto({
+      ...seedRow,
+      intelligenceIndex: 20,
+      accessMode: 'premium',
+    })
+    expect(standard).toMatchObject({
+      modelTier: 'standard',
+      intelligenceBars: 2,
+      accessClass: 'standard',
+      creditCost: 5,
+    })
+
     const atThreshold = toCatalogEntryDto({
       ...seedRow,
       intelligenceIndex: 40,
       accessMode: 'auto',
     })
-    expect(atThreshold.intelligenceBars).toBe(4)
-    expect(atThreshold.accessClass).toBe('standard')
+    expect(atThreshold).toMatchObject({
+      modelTier: 'advanced',
+      intelligenceBars: 3,
+      accessClass: 'standard',
+      creditCost: 10,
+    })
 
     const aboveThreshold = toCatalogEntryDto({
       ...seedRow,
       intelligenceIndex: 40.01,
-      accessMode: 'auto',
+      accessMode: 'standard',
     })
-    expect(aboveThreshold.accessClass).toBe('premium')
-
-    const zero = toCatalogEntryDto({
-      ...seedRow,
-      intelligenceIndex: 0,
-      accessMode: 'auto',
+    expect(aboveThreshold).toMatchObject({
+      modelTier: 'premium',
+      intelligenceBars: 4,
+      accessClass: 'premium',
+      creditCost: 20,
     })
-    expect(zero.intelligenceBars).toBe(0)
-    expect(zero.accessClass).toBe('standard')
 
     const unknown = toCatalogEntryDto({
       ...seedRow,
       intelligenceIndex: null,
       accessMode: 'auto',
+      creditCostConfigured: false,
     })
-    expect(unknown.intelligenceBars).toBeNull()
-    expect(unknown.accessClass).toBeNull()
+    expect(unknown).toMatchObject({
+      modelTier: null,
+      intelligenceBars: null,
+      accessClass: null,
+      creditCost: null,
+    })
+  })
 
-    const manual = toCatalogEntryDto({
+  it('preserves safe legacy access and credit for unscored existing rows', () => {
+    const legacy = toCatalogEntryDto({
       ...seedRow,
-      intelligenceIndex: 80,
-      accessMode: 'standard',
+      intelligenceIndex: null,
+      accessMode: 'premium',
+      creditCostMin: 15,
+      creditCostMax: 15,
     })
-    expect(manual.accessClass).toBe('standard')
+    expect(legacy).toMatchObject({
+      modelTier: null,
+      intelligenceBars: null,
+      accessClass: 'premium',
+      creditCost: 15,
+    })
   })
 
   it('rejects a DTO carrying an unexpected credential field', () => {

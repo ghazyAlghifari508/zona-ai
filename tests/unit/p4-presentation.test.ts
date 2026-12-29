@@ -97,8 +97,8 @@ describe('P4 model presentation contracts', () => {
       ),
     ).toEqual({
       state: 'pending',
-      label: 'Belum dievaluasi',
-      reason: null,
+      label: 'Belum dinilai',
+      reason: 'Isi Intelligence Index untuk menentukan tier dan biaya kredit.',
       selectable: false,
     })
     expect(getModelAvailability(entry({ evaluationStatus: 'failed' }))).toEqual(

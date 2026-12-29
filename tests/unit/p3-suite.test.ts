@@ -32,10 +32,10 @@ it('distinguishes partial content, invalid answers and incomplete transport cove
 })
 
 it.each([
-  [64.999, 2, 3],
-  [65, 3, 6],
-  [84.999, 3, 6],
-  [85, 4, 15],
+  [64.999, 2, 5],
+  [65, 3, 10],
+  [84.999, 3, 10],
+  [85, 4, 20],
 ])('classifies raw score %s before display rounding', (score, bars, credit) => {
   expect(classifyScore(score)).toMatchObject({ bars, credit })
 })

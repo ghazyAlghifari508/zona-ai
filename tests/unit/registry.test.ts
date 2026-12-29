@@ -10,14 +10,14 @@ describe('registry', () => {
   it('getModelById throws ERR-003 for missing', () => {
     expect(() => getModelById('not-exist')).toThrow(/ERR-003/)
   })
-  it('creditCost auto {1,4}, gemini 6, gpt 15, qwen 3, mimo 3, hy3 6, glm 6', () => {
+  it('creditCost follows the shared tier policy', () => {
     expect(getModelById('auto').creditCost).toEqual({ min: 1, max: 4 })
-    expect(getModelById('gemini-3.7-flash-high').creditCost).toBe(6)
-    expect(getModelById('gpt-5.6-sol').creditCost).toBe(15)
-    expect(getModelById('qwen3.8-flash').creditCost).toBe(3)
-    expect(getModelById('mimo-v2.5').creditCost).toBe(3)
-    expect(getModelById('hy3').creditCost).toBe(6)
-    expect(getModelById('glm-5.3-flash').creditCost).toBe(6)
+    expect(getModelById('gemini-3.7-flash-high').creditCost).toBe(10)
+    expect(getModelById('gpt-5.6-sol').creditCost).toBe(20)
+    expect(getModelById('qwen3.8-flash').creditCost).toBe(5)
+    expect(getModelById('mimo-v2.5').creditCost).toBe(5)
+    expect(getModelById('hy3').creditCost).toBe(10)
+    expect(getModelById('glm-5.3-flash').creditCost).toBe(10)
   })
   it('maps correct 9router model IDs', () => {
     expect(getModelById('mimo-v2.5').routerModelId).toBe('bai/mimo-v2.5')
@@ -89,12 +89,8 @@ describe('registry', () => {
     expect(getModelById('cx/gpt-5.6-terra').intelligenceBars).toBe(4)
     expect(getModelById('cx/gpt-5.6-terra').vendor).toBe('OpenAI')
 
-    expect(
-      getModelById('ag/gemini-3.8-flash-high').intelligenceScore,
-    ).toBe(92)
-    expect(
-      getModelById('ag/gemini-3.8-flash-high').intelligenceBars,
-    ).toBe(4)
+    expect(getModelById('ag/gemini-3.8-flash-high').intelligenceScore).toBe(92)
+    expect(getModelById('ag/gemini-3.8-flash-high').intelligenceBars).toBe(4)
     expect(getModelById('ag/gemini-3.8-flash-high').vendor).toBe('Google')
 
     expect(getModelById('ag/claude-opus-4-6-thinking').intelligenceScore).toBe(

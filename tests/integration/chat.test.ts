@@ -4,6 +4,7 @@
 
 import { and, eq, inArray, ne, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setSkillAvailabilityOverridesForTesting } from '../../src/lib/chat/skill-availability'
 import { db } from '../../src/lib/db/index'
 import {
   conversations,
@@ -332,6 +333,63 @@ describe('sendMessage integration', () => {
     const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
     expect(user.credits).toBe(100)
     expect(user.planId).toBe('free')
+  })
+
+  it('rejects disabled skills before credits or generation side effects', async () => {
+    setSkillAvailabilityOverridesForTesting(null)
+    try {
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const sessionMod = await import('../../src/lib/auth/session')
+      vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
+        user: { id: mockUserId, email: 'test1@example.com' },
+      } as never)
+      await expect(
+        sendMessageCore({
+          data: {
+            modelId: 'auto',
+            content: 'buat checklist',
+            skillId: 'checklist',
+          },
+          request,
+        }) as unknown as Promise<Response>,
+      ).rejects.toMatchObject({ code: 'ERR-SKILL-DISABLED' })
+
+      vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
+        user: { id: mockUserId, email: 'test1@example.com' },
+      } as never)
+      const { sendCompareMessageCore } = await import(
+        '../../src/server/core/chat'
+      )
+      await expect(
+        sendCompareMessageCore({
+          data: {
+            modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+            content: 'buat prd',
+            skillId: 'prd-plan',
+          },
+          request,
+        }) as unknown as Promise<Response>,
+      ).rejects.toMatchObject({ code: 'ERR-SKILL-DISABLED' })
+
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      const convs = await db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.userId, mockUserId))
+      expect(user.credits).toBe(100)
+      expect(convs).toHaveLength(0)
+    } finally {
+      setSkillAvailabilityOverridesForTesting({
+        checklist: true,
+        'prd-plan': true,
+        'agent-skill': true,
+      })
+    }
   })
 
   it('rejects a premium model in Compare Mode for free accounts', async () => {

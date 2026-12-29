@@ -363,7 +363,8 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const entry = (await catalog.getPublicCatalog(undefined, true)).find(
       (item) => item.id === 'custom/route:free',
     )
-    expect(entry?.creditCost).toBe(0)
+    expect(entry?.creditCost).toBeNull()
+    expect(entry?.modelTier).toBeNull()
     expect(entry?.accessClass).toBeNull()
     expect(entry?.metadata.contextWindow).toBeNull()
     expect(await catalog.getEligibleModel('custom/route:free')).toBeNull()
@@ -605,6 +606,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         provider: 'custom',
         description: '',
         searchAliases: [],
+        intelligenceIndex: 45,
         isActive: false,
       },
     })
@@ -663,13 +665,14 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       ).toBe('verified')
       expect(await catalog.getEligibleModel(modelId)).toMatchObject({
         routerModelId: modelId,
-        creditCost: 15,
+        modelTier: 'premium',
+        creditCost: 20,
         visionStatus: 'supported',
       })
       expect(
         (await catalog.getPublicCatalog()).find((item) => item.id === modelId)
           ?.creditCost,
-      ).toBe(15)
+      ).toBe(20)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -698,6 +701,10 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     await expect(
       adminModels.cutoverP3CatalogCore(request, p3Manifest.version),
     ).rejects.toThrow('No verified active new route')
+    await adminModels.updateAdminModelCore({
+      request,
+      input: { modelId: pending, intelligenceIndex: 35, isActive: false },
+    })
     const run = `fixture-${randomUUID()}`
     const dir = path.join('test-results', 'p3', run)
     const frozen = {
@@ -766,11 +773,11 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       ).toMatchObject({ status: 'retired' })
       expect(await catalog.resolveTitleModel()).toBe(pending)
       expect(
-        await catalog.resolveAutoForInference({ prompt: 'Hello', credits: 2 }),
+        await catalog.resolveAutoForInference({ prompt: 'Hello', credits: 4 }),
       ).toBeNull()
       expect(
-        await catalog.resolveAutoForInference({ prompt: 'Hello', credits: 3 }),
-      ).toMatchObject({ routerModelId: pending, cost: 3 })
+        await catalog.resolveAutoForInference({ prompt: 'Hello', credits: 5 }),
+      ).toMatchObject({ routerModelId: 'gh/gpt-4.1', cost: 5 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -929,7 +936,6 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         searchAliases: ['grok'],
         iconKey: 'xai',
         intelligenceIndex: 45.5,
-        accessMode: 'auto',
         capabilities: {
           text: 'supported',
           vision: 'supported',
@@ -937,7 +943,6 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
           tools: 'supported',
           structuredOutput: 'supported',
         },
-        creditCost: 15,
         isActive: true,
       },
     })
@@ -953,9 +958,10 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       iconKey: 'xai',
       intelligenceIndex: 45.5,
       intelligenceBars: 4,
+      modelTier: 'premium',
       accessMode: 'auto',
       accessClass: 'premium',
-      creditCost: 15,
+      creditCost: 20,
     })
     expect(enabled?.capabilities.vision).toBe(true)
 
@@ -966,12 +972,10 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
         displayName: 'Grok 4.7 Mini',
         iconKey: 'openai',
         intelligenceIndex: 12.2,
-        accessMode: 'auto',
         capabilities: {
           vision: 'unsupported',
           tools: 'unknown',
         },
-        creditCost: 3,
         isActive: true,
       },
     })
@@ -981,6 +985,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       iconKey: 'openai',
       intelligenceIndex: 12.2,
       intelligenceBars: 1,
+      modelTier: 'basic',
       accessClass: 'standard',
       creditCost: 3,
     })
@@ -1095,7 +1100,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
       update: 1,
       unchanged: 0,
       unavailable: 1,
-      blockedActivation: 1,
+      blockedActivation: 2,
     })
     const newPreview = preview.records.find(
       (record) => record.upstreamModelId === 'custom/new:free',
@@ -1160,27 +1165,30 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     )
     expect(secondApply).toMatchObject({
       created: 1,
-      updated: 1,
-      skipped: 0,
+      updated: 0,
+      skipped: 1,
     })
     expect(
       (await catalog.getPublicCatalog()).find(
         (entry) => entry.id === 'cx/gpt-5.6-sol',
       )?.displayName,
-    ).toBe('GPT 5.6 Sol Updated')
+    ).toBe('GPT 5.6 Sol')
+    const scoredExisting = {
+      ...existing,
+      displayName: 'GPT 5.6 Sol Final',
+      intelligenceIndex: 35,
+    }
     expect(await catalog.getEligibleModel('custom/new:free')).toMatchObject({
       displayName: 'New Route',
+      modelTier: 'premium',
       accessClass: 'premium',
       intelligenceBars: 4,
-      creditCost: 6,
+      creditCost: 20,
     })
 
     const updateDoc = {
       ...document,
-      models: [
-        { ...existing, displayName: 'GPT 5.6 Sol Final' },
-        { ...newModel, displayName: 'New Route Final' },
-      ],
+      models: [scoredExisting, { ...newModel, displayName: 'New Route Final' }],
     }
     const updated = await transferCore.applyModelImportCore(
       {
@@ -1204,7 +1212,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const disableDoc = JSON.stringify({
       ...updateDoc,
       models: [
-        { ...existing, displayName: 'GPT 5.6 Sol Final' },
+        scoredExisting,
         {
           ...newModel,
           displayName: 'New Route Final',
@@ -1227,7 +1235,7 @@ describeDb('Admin model availability on isolated PostgreSQL', () => {
     const reenableDoc = JSON.stringify({
       ...updateDoc,
       models: [
-        { ...existing, displayName: 'GPT 5.6 Sol Final' },
+        scoredExisting,
         { ...newModel, displayName: 'New Route Final', enabled: true },
       ],
     })

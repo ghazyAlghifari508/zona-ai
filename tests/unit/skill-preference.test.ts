@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setSkillAvailabilityOverridesForTesting } from '../../src/lib/chat/skill-availability'
 import {
+  consumeSkillResetNotice,
   getSelectedSkillPreference,
   resetSkillPreferenceForTesting,
   SKILL_PREFERENCE_KEY,
@@ -15,7 +17,20 @@ describe('skill preference store', () => {
 
   afterEach(() => {
     resetSkillPreferenceForTesting()
+    setSkillAvailabilityOverridesForTesting({
+      checklist: true,
+      'prd-plan': true,
+      'agent-skill': true,
+    })
     vi.restoreAllMocks()
+  })
+  it('resets a persisted disabled skill to none and reports the change', () => {
+    setSkillAvailabilityOverridesForTesting(null)
+    localStorage.setItem(SKILL_PREFERENCE_KEY, 'checklist')
+    expect(getSelectedSkillPreference()).toBe('none')
+    expect(localStorage.getItem(SKILL_PREFERENCE_KEY)).toBe('none')
+    expect(consumeSkillResetNotice()).toBe(true)
+    expect(consumeSkillResetNotice()).toBe(false)
   })
 
   it('defaults to none', () => {

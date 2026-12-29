@@ -18,7 +18,7 @@ it('recomputes complete evidence and rejects missing or substituted routes', () 
   expect(validateEvaluation(route, 12, rows)).toMatchObject({
     score: 100,
     bars: 4,
-    credit: 15,
+    credit: 20,
     vision: 'supported',
   })
   expect(() => validateEvaluation(route, 12, rows.slice(1))).toThrow()
