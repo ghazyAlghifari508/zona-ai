@@ -76,6 +76,12 @@ function SettingsPage() {
   const [defaultModel, setDefaultModel] = useDefaultModel()
   const [defaultSkill, setDefaultSkill] = useDefaultSkill()
   const catalog = useModelCatalog()
+  const defaultModelOptions = catalog.filter((entry) => {
+    if (entry.id === 'auto' || entry.isDefault) return true
+    if (entry.status === 'retired' || entry.status === 'inactive') return false
+    if (entry.isActive === false) return false
+    return entry.capabilities?.text !== false
+  })
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -339,7 +345,7 @@ function SettingsPage() {
                 value={defaultModel}
                 onChange={(e) => setDefaultModel(e.target.value)}
               >
-                {catalog.map((m) => (
+                {defaultModelOptions.map((m) => (
                   <NativeSelectOption key={m.id} value={m.id}>
                     {m.displayName}
                   </NativeSelectOption>

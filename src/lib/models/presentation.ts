@@ -89,6 +89,40 @@ export function getModelAvailability(
       selectable: false,
     }
   }
+  const hasCanonicalConfiguration =
+    entry.capabilityStatus !== undefined || entry.accessMode !== undefined
+  if (!hasCanonicalConfiguration) {
+    if (entry.evaluationStatus === 'pending') {
+      return {
+        state: 'pending',
+        label: 'Belum dievaluasi',
+        reason: null,
+        selectable: false,
+      }
+    }
+    if (
+      entry.evaluationStatus === 'failed' ||
+      entry.evaluationStatus === 'inconclusive'
+    ) {
+      return {
+        state: 'unverified',
+        label: 'Koneksi belum terverifikasi',
+        reason: null,
+        selectable: false,
+      }
+    }
+    if (
+      entry.evaluationStatus === 'verified' &&
+      (entry.creditCost === null || entry.creditCost === undefined)
+    ) {
+      return {
+        state: 'unverified',
+        label: 'Koneksi belum terverifikasi',
+        reason: null,
+        selectable: false,
+      }
+    }
+  }
   if (entry.creditCost === null || entry.creditCost === undefined) {
     return {
       state: 'unverified',
