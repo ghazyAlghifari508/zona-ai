@@ -335,7 +335,7 @@ function MessageListView({
       snapToBottom(container)
       lastScrollTopRef.current = container.scrollTop
     })
-    observer.observe(contentEl)
+    observer.observe(contentEl, { box: 'border-box' })
     observer.observe(container)
     return () => observer.disconnect()
   }, [scrollRef])
