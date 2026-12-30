@@ -47,6 +47,7 @@ import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
   id: string
+  clientKey?: string
   serverGenerationId?: string | null
   responseRating?: ResponseRatingState
   modelId: string
@@ -97,7 +98,7 @@ export const ModelColumn = memo(function ModelColumn({
   const contentRef = useRef<HTMLDivElement>(null)
   const hasHiddenContent = useCompareCardOverflow(scrollRef, contentRef)
   const { isReading, startReading, stopReading } = useCompareReadingMode(
-    generation.id,
+    generation.clientKey ?? generation.id,
   )
 
   useEffect(() => {
@@ -321,7 +322,7 @@ export const ModelColumn = memo(function ModelColumn({
                   content={generation.content ?? ''}
                   contentParts={generation.contentParts}
                   isStreaming={generation.status === 'streaming'}
-                  storageKey={`gen:${generation.id}`}
+                  storageKey={`gen:${generation.serverGenerationId ?? generation.id}`}
                   modelLabel={entry?.displayName ?? 'Model AI'}
                   renderMarkdown={(text) => (
                     <div className="min-w-0">

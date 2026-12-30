@@ -156,6 +156,21 @@ import type { RouterContext } from '../__root'
 
 type CompareColumn = NonNullable<ChatMessage['compareGenerations']>[number]
 
+function createOptimisticCompareColumn(
+  modelId: string,
+  activity?: ResponseActivityState,
+): CompareColumn {
+  const id = crypto.randomUUID()
+  return {
+    id,
+    clientKey: id,
+    modelId,
+    status: 'streaming',
+    content: '',
+    activity,
+  }
+}
+
 const EMPTY_ANSWER_FAILURE: StreamFailure = {
   code: 'ERR-001',
   message: 'Model tidak menghasilkan jawaban akhir. Coba lagi.',
@@ -1155,12 +1170,9 @@ function ChatThread() {
       })),
     }
     const compareAssistantId = crypto.randomUUID()
-    const initialGens = modelIds.map((mid) => ({
-      id: crypto.randomUUID(),
-      modelId: mid,
-      status: 'streaming',
-      content: '',
-    }))
+    const initialGens = modelIds.map((mid) =>
+      createOptimisticCompareColumn(mid),
+    )
     const compareMsg: ChatMessage = {
       id: compareAssistantId,
       role: 'assistant',
@@ -1809,12 +1821,9 @@ function ChatThread() {
       role: 'assistant',
       content: '',
       streaming: true,
-      compareGenerations: modelIds.map((selectedModelId) => ({
-        id: crypto.randomUUID(),
-        modelId: selectedModelId,
-        status: 'streaming',
-        content: '',
-      })),
+      compareGenerations: modelIds.map((selectedModelId) =>
+        createOptimisticCompareColumn(selectedModelId),
+      ),
     }
     setMessages((current) => [...current, userMsg, compareMsg])
     setIsStreaming(true)
@@ -1978,13 +1987,12 @@ function ChatThread() {
     }
     const compareAssistantId = crypto.randomUUID()
     const compareStartedAt = Date.now()
-    const initialGens = modelIds.map((mid) => ({
-      id: crypto.randomUUID(),
-      modelId: mid,
-      status: 'streaming',
-      content: '',
-      activity: createInitialResponseActivity(compareStartedAt),
-    }))
+    const initialGens = modelIds.map((mid) =>
+      createOptimisticCompareColumn(
+        mid,
+        createInitialResponseActivity(compareStartedAt),
+      ),
+    )
     const compareMsg: ChatMessage = {
       id: compareAssistantId,
       role: 'assistant',
@@ -2062,6 +2070,16 @@ function ChatThread() {
       })) as Response
       accepted = true
       markPromptAccepted(userMsg.id)
+      const comparisonRunId = response.headers.get('X-Comparison-Id')
+      if (comparisonRunId) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === compareAssistantId
+              ? { ...message, comparisonRunId }
+              : message,
+          ),
+        )
+      }
 
       const legacyCompareSearchUnavailable =
         response.headers.get('X-Web-Search-Status') === 'unavailable'
@@ -2162,6 +2180,28 @@ function ChatThread() {
               continue
             }
             const s = modelStats.get(event.modelId)
+            const modelIndex = modelIds.indexOf(event.modelId)
+            const knownIndex = genIdToIndex.get(event.generationId)
+            if (
+              modelIndex === -1 ||
+              (knownIndex !== undefined && knownIndex !== modelIndex)
+            )
+              continue
+            if (knownIndex === undefined) {
+              genIdToIndex.set(event.generationId, modelIndex)
+              updateCompareGen((gens) =>
+                gens.map((g, i) =>
+                  i === modelIndex && !g.serverGenerationId
+                    ? {
+                        ...g,
+                        clientKey: g.clientKey ?? g.id,
+                        id: event.generationId,
+                        serverGenerationId: event.generationId,
+                      }
+                    : g,
+                ),
+              )
+            }
 
             if (event.type === 'generation-start') {
               const nextShared = transitionSearchPhase(
@@ -2179,22 +2219,13 @@ function ChatThread() {
                 )
               }
               if (s) s.eventTypes.add('generation-start')
-              const modelIdx = modelIds.indexOf(event.modelId)
-              if (modelIdx !== -1) {
-                genIdToIndex.set(event.generationId, modelIdx)
-                updateCompareGen((gens) =>
-                  gens.map((g, i) =>
-                    i === modelIdx
-                      ? {
-                          ...g,
-                          id: event.generationId,
-                          serverGenerationId: event.generationId,
-                          activity: modelActivities[modelIdx],
-                        }
-                      : g,
-                  ),
-                )
-              }
+              updateCompareGen((gens) =>
+                gens.map((g, i) =>
+                  i === modelIndex
+                    ? { ...g, activity: modelActivities[modelIndex] }
+                    : g,
+                ),
+              )
             } else if (event.type === 'reasoning-status') {
               const idx =
                 genIdToIndex.get(event.generationId) ??
@@ -2798,12 +2829,11 @@ function ChatThread() {
       single.onRetry()
       return
     }
-    const retriedRunId = column ? genId : single?.generationRunId
+    const retriedRunId = column
+      ? (column.serverGenerationId ?? column.id)
+      : single?.generationRunId
     if (!retriedRunId) return
-    // An answer already on screen stays; the retry streams beside it as a new
-    // version.
-    const keepsPrevious = !column || hasResponseOutput(column)
-    const versionId = column && !keepsPrevious ? column.id : crypto.randomUUID()
+    const versionId = crypto.randomUUID()
     const messageId = compareMessage?.id ?? versionId
     let activity: ResponseActivityState = createInitialResponseActivity(
       Date.now(),
@@ -2826,25 +2856,29 @@ function ChatThread() {
       }
       const fresh: CompareColumn = {
         id: versionId,
+        clientKey: versionId,
         modelId: column.modelId,
         status: 'streaming',
         content: '',
         activity,
       }
-      return prev.map((m) =>
-        m.id === compareMessage.id && m.compareGenerations
-          ? {
-              ...m,
-              streaming: true,
-              liveStream: true,
-              compareGenerations: keepsPrevious
-                ? [...m.compareGenerations, fresh]
-                : m.compareGenerations.map((g) =>
-                    g.id === column.id ? fresh : g,
-                  ),
-            }
-          : m,
-      )
+      return prev.map((m) => {
+        if (m.id !== compareMessage.id || !m.compareGenerations) return m
+        const after =
+          m.compareGenerations.findLastIndex(
+            (g) => g.modelId === column.modelId,
+          ) + 1
+        return {
+          ...m,
+          streaming: true,
+          liveStream: true,
+          compareGenerations: [
+            ...m.compareGenerations.slice(0, after),
+            fresh,
+            ...m.compareGenerations.slice(after),
+          ],
+        }
+      })
     })
 
     type VersionPatch = Partial<

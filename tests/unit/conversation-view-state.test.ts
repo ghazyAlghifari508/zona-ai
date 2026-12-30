@@ -242,6 +242,74 @@ describe('conversation view state', () => {
     expect(result).toEqual([current[0]])
   })
 
+  it('preserves each response client key when a compare snapshot replaces optimistic IDs', () => {
+    const current = [
+      {
+        id: 'local-compare',
+        role: 'assistant' as const,
+        content: '',
+        comparisonRunId: 'comparison',
+        compareGenerations: [
+          {
+            id: 'server-a',
+            clientKey: 'local-a',
+            serverGenerationId: 'server-a',
+            modelId: 'model-a',
+            status: 'failed',
+            content: '',
+          },
+          {
+            id: 'local-b',
+            serverGenerationId: 'server-b',
+            modelId: 'model-b',
+            status: 'cancelled',
+            content: '',
+          },
+        ],
+      },
+    ]
+    const persisted = [
+      {
+        id: 'server-compare',
+        role: 'assistant' as const,
+        content: '',
+        comparisonRunId: 'comparison',
+        compareGenerations: [
+          {
+            id: 'server-a',
+            serverGenerationId: 'server-a',
+            modelId: 'model-a',
+            status: 'failed',
+            content: '',
+          },
+          {
+            id: 'server-b',
+            serverGenerationId: 'server-b',
+            modelId: 'model-b',
+            status: 'cancelled',
+            content: '',
+          },
+        ],
+      },
+    ]
+    const reconciled = reconcileConversationMessages(persisted, current)
+    expect(reconciled).toHaveLength(1)
+    expect(reconciled[0].clientKey).toBe('local-compare')
+    expect(
+      reconciled[0].compareGenerations?.map((generation) => [
+        generation.id,
+        generation.clientKey,
+      ]),
+    ).toEqual([
+      ['server-a', 'local-a'],
+      ['server-b', 'local-b'],
+    ])
+    expect(
+      reconcileConversationMessages(persisted, reconciled)[0]
+        .compareGenerations,
+    ).toEqual(reconciled[0].compareGenerations)
+  })
+
   it('replaces only absent or empty cached data with a non-empty loader snapshot', () => {
     const history = [
       { id: 'message', role: 'user' as const, content: 'Persisted' },

@@ -131,6 +131,7 @@ function applyPreservedClientKeys(
   const existingById = new Map<string, ChatMessage>()
   const existingByGenerationRunId = new Map<string, ChatMessage>()
   const existingByCompareGenId = new Map<string, ChatMessage>()
+  const existingByComparisonId = new Map<string, ChatMessage>()
   const existingIndexById = new Map<string, number>()
 
   for (let index = 0; index < current.length; index += 1) {
@@ -139,6 +140,9 @@ function applyPreservedClientKeys(
     existingIndexById.set(message.id, index)
     if (message.generationRunId) {
       existingByGenerationRunId.set(message.generationRunId, message)
+    }
+    if (message.comparisonRunId) {
+      existingByComparisonId.set(message.comparisonRunId, message)
     }
     for (const compareGenId of getCompareGenerationIds(message)) {
       existingByCompareGenId.set(compareGenId, message)
@@ -171,7 +175,10 @@ function applyPreservedClientKeys(
           .map((id) => existingByCompareGenId.get(id))
           .find(Boolean)
       : undefined
-    const matched = genMatch ?? compareMatch
+    const groupMatch = message.comparisonRunId
+      ? existingByComparisonId.get(message.comparisonRunId)
+      : undefined
+    const matched = genMatch ?? compareMatch ?? groupMatch
     if (!matched) return message
 
     const key = getMessageClientKey(matched)
@@ -252,6 +259,8 @@ function keepLiveMessages(
     const owner = live.find(
       (candidate) =>
         candidate.id === message.id ||
+        (message.comparisonRunId &&
+          candidate.comparisonRunId === message.comparisonRunId) ||
         correlatedGenerationIds(candidate).some((id) => ids.includes(id)),
     )
     if (!owner) return [message]
@@ -355,9 +364,7 @@ function keepLocalOutput(
       localByRunId.set(message.generationRunId, message)
     }
     for (const column of message.compareGenerations ?? []) {
-      if (column.serverGenerationId) {
-        localColumns.set(column.serverGenerationId, column)
-      }
+      localColumns.set(column.serverGenerationId ?? column.id, column)
     }
   }
   return persisted.map((message) => {
@@ -367,8 +374,13 @@ function keepLocalOutput(
         const local = localColumns.get(column.serverGenerationId ?? column.id)
         if (!local || local === column) return column
         const kept = preserveColumnOutput(column, local)
-        changed ||= kept !== column
-        return kept
+        const clientKey = local.clientKey ?? local.id
+        const keyed =
+          clientKey === kept.id && !kept.clientKey
+            ? kept
+            : { ...kept, clientKey }
+        changed ||= keyed !== column
+        return keyed
       })
       return changed
         ? {

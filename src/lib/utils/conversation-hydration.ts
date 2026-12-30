@@ -57,6 +57,7 @@ type PersistedMessage = {
     contentParts?: unknown
     reasoningContent?: string | null
     comparisonRunId?: string | null
+    comparisonModelIds?: string[] | null
     messageId?: string
     promptTokens?: number | null
     completionTokens?: number | null
@@ -81,6 +82,15 @@ function toResponseRatingState(run: {
 
 export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
   const result: ChatMessage[] = []
+  const comparisonMessages = new Map<string, PersistedMessage[]>()
+  for (const message of messages) {
+    const comparisonId = message.generationRuns[0]?.comparisonRunId
+    if (message.role !== 'assistant' || !comparisonId) continue
+    const group = comparisonMessages.get(comparisonId) ?? []
+    group.push(message)
+    comparisonMessages.set(comparisonId, group)
+  }
+  const hydratedComparisons = new Set<string>()
   let i = 0
 
   while (i < messages.length) {
@@ -195,13 +205,18 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
       continue
     }
 
+    i++
+    if (hydratedComparisons.has(compRunId)) continue
+    hydratedComparisons.add(compRunId)
+    const group = comparisonMessages.get(compRunId) ?? []
+    const modelIds = run.comparisonModelIds ?? []
+    const positions = new Map(
+      modelIds.map((modelId, index) => [modelId, index]),
+    )
     const compareGenerations: NonNullable<ChatMessage['compareGenerations']> =
       []
-    const groupId = message.id
-    while (i < messages.length) {
-      const m = messages[i]
+    for (const m of group) {
       const r = m.generationRuns[0]
-      if (m.role !== 'assistant' || r?.comparisonRunId !== compRunId) break
 
       const runArtifact = r?.status === 'completed' ? r.artifact : undefined
       const hasRunArtifact = Boolean(runArtifact)
@@ -247,11 +262,17 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
         ...(hasRunArtifact && runArtifact ? { artifact: runArtifact } : {}),
         ...(responseRating ? { responseRating } : {}),
       })
-      i++
     }
 
+    // The server timeline is the deterministic fallback and orders retries within each model.
+    compareGenerations.sort(
+      (a, b) =>
+        (positions.get(a.modelId) ?? modelIds.length) -
+        (positions.get(b.modelId) ?? modelIds.length),
+    )
     result.push({
-      id: groupId,
+      id: message.id,
+      comparisonRunId: compRunId,
       role: 'assistant',
       content: '',
       streaming: compareGenerations.some((generation) =>

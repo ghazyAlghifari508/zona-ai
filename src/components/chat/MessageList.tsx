@@ -105,8 +105,10 @@ export type ChatMessage = {
   generationRunId?: string
   responseRating?: ResponseRatingState
   artifact?: ChatMessageArtifact
+  comparisonRunId?: string
   compareGenerations?: Array<{
     id: string
+    clientKey?: string
     serverGenerationId?: string
     responseRating?: ResponseRatingState
     modelId: string

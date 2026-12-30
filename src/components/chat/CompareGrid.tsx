@@ -20,6 +20,7 @@ import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Generation = {
   id: string
+  clientKey?: string
   serverGenerationId?: string | null
   responseRating?: ResponseRatingState
   modelId: string
@@ -75,6 +76,12 @@ export function CompareGrid({
     comparisonRun?.content ??
     ''
 
+  const modelSlots = new Map<string, Generation[]>()
+  for (const generation of generations) {
+    const responses = modelSlots.get(generation.modelId) ?? []
+    responses.push(generation)
+    modelSlots.set(generation.modelId, responses)
+  }
   const { containerClass, gridClass } = getCompareGridClasses(generations)
   const successfulArtifacts = generations.flatMap((generation) =>
     generation.status === 'completed' && generation.artifact
@@ -139,18 +146,18 @@ export function CompareGrid({
       )}
       <div className={COMPARE_SCROLL_CLASS}>
         <div data-testid="compare-grid" className={gridClass}>
-          {generations.map((g) => {
-            const entry = findCatalogEntry(catalog, g.modelId)
+          {Array.from(modelSlots, ([modelId, responses]) => {
+            const entry = findCatalogEntry(catalog, modelId)
             const isDisabled = entry?.isActive === false
             return (
               <div
-                key={g.id}
-                data-testid={`compare-column-${g.modelId}`}
+                key={modelId}
+                data-testid={`compare-column-${modelId}`}
                 className="flex flex-col min-w-0"
               >
                 {isDisabled && (
                   <div
-                    data-testid={`column-disabled-indicator-${g.modelId}`}
+                    data-testid={`column-disabled-indicator-${modelId}`}
                     className="mb-2.5 flex items-start gap-1.5 text-[11.5px] leading-snug text-coral"
                   >
                     <HugeiconsIcon
@@ -166,16 +173,21 @@ export function CompareGrid({
                     </span>
                   </div>
                 )}
-                <ModelColumn
-                  generation={g}
-                  suppressWaitingDots={suppressWaitingDots}
-                  sharedSearchPhase={sharedSearchState?.phase}
-                  hasSharedSearch={Boolean(persistedSharedSearch)}
-                  onRetry={isDisabled ? undefined : onRetry}
-                  onStop={onStop}
-                  onOpenArtifact={onOpenArtifact}
-                  onRateResponse={onRateResponse}
-                />
+                <div className="flex min-w-0 flex-col gap-4 md:gap-5">
+                  {responses.map((generation) => (
+                    <ModelColumn
+                      key={generation.clientKey ?? generation.id}
+                      generation={generation}
+                      suppressWaitingDots={suppressWaitingDots}
+                      sharedSearchPhase={sharedSearchState?.phase}
+                      hasSharedSearch={Boolean(persistedSharedSearch)}
+                      onRetry={isDisabled ? undefined : onRetry}
+                      onStop={onStop}
+                      onOpenArtifact={onOpenArtifact}
+                      onRateResponse={onRateResponse}
+                    />
+                  ))}
+                </div>
               </div>
             )
           })}

@@ -13,6 +13,7 @@ import {
   artifacts,
   artifactVersions,
   attachments,
+  comparisonRuns,
   conversations,
   generationFeedback,
   generationRuns,
@@ -59,6 +60,7 @@ export async function getMessagesCore({
         id: generationRuns.id,
         messageId: generationRuns.messageId,
         comparisonRunId: generationRuns.comparisonRunId,
+        comparisonModelIds: comparisonRuns.modelIds,
         modelId: generationRuns.modelId,
         routerModelId: generationRuns.routerModelId,
         skillId: generationRuns.skillId,
@@ -78,6 +80,13 @@ export async function getMessagesCore({
         ratingReason: generationFeedback.reason,
       })
       .from(generationRuns)
+      .leftJoin(
+        comparisonRuns,
+        and(
+          eq(comparisonRuns.id, generationRuns.comparisonRunId),
+          eq(comparisonRuns.conversationId, generationRuns.conversationId),
+        ),
+      )
       .leftJoin(
         generationFeedback,
         and(

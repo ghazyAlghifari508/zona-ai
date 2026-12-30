@@ -143,6 +143,71 @@ describe('conversation reload hydration', () => {
     })
   })
 
+  it('restores request order independently of assistant message order and groups later retries', () => {
+    const modelIds = ['model-c', 'model-a', 'model-b']
+    const response = (
+      id: string,
+      modelId: string,
+      comparisonRunId: string,
+      comparisonModelIds: string[],
+      status: string,
+    ) => ({
+      id: `message-${id}`,
+      role: 'assistant',
+      content: '',
+      generationRuns: [
+        {
+          id,
+          modelId,
+          routerModelId: modelId,
+          comparisonRunId,
+          comparisonModelIds,
+          status,
+        },
+      ],
+    })
+    const hydrated = hydrateMessages([
+      response('a', 'model-a', 'first', modelIds, 'failed'),
+      response('b', 'model-b', 'first', modelIds, 'cancelled'),
+      response('c', 'model-c', 'first', modelIds, 'streaming'),
+      { id: 'next-prompt', role: 'user', content: '', generationRuns: [] },
+      response(
+        'other-b',
+        'model-b',
+        'second',
+        ['model-a', 'model-b'],
+        'streaming',
+      ),
+      response(
+        'other-a',
+        'model-a',
+        'second',
+        ['model-a', 'model-b'],
+        'streaming',
+      ),
+      response('retry-a', 'model-a', 'first', modelIds, 'streaming'),
+    ])
+    expect(hydrated.map((message) => message.id)).toEqual([
+      'message-a',
+      'next-prompt',
+      'message-other-b',
+    ])
+    expect(
+      hydrated[0].compareGenerations?.map((generation) => [
+        generation.id,
+        generation.status,
+      ]),
+    ).toEqual([
+      ['c', 'streaming'],
+      ['a', 'failed'],
+      ['retry-a', 'streaming'],
+      ['b', 'cancelled'],
+    ])
+    expect(
+      hydrated[2].compareGenerations?.map((generation) => generation.id),
+    ).toEqual(['other-a', 'other-b'])
+  })
+
   it('hydrates artifact from persisted attachments for PRD Plan assistant messages', () => {
     const hydrated = hydrateMessages([
       {
