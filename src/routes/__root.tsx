@@ -21,7 +21,14 @@ export const Route = createRootRouteWithContext<RouterContext>()({
         rel: 'icon',
         type: 'image/png',
         sizes: '96x96',
-        href: '/favicon-96.png',
+        href: '/favicon-96.png?v=2',
+      },
+      {
+        rel: 'icon',
+        type: 'image/png',
+        sizes: '96x96',
+        href: '/favicon-dark-96.png',
+        media: '(prefers-color-scheme: dark)',
       },
       {
         rel: 'apple-touch-icon',

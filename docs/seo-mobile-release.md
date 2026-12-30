@@ -27,9 +27,12 @@ halaman error tidak masuk inventaris halaman publik yang layak diindeks.
   Open Graph, Twitter Card dan robots. Homepage memiliki WebSite serta
   WebApplication JSON-LD dari data produk statis.
 - Favicon menggunakan simbol asli public/assets/zonaai-logo.png tanpa
-  mengganti logo aplikasi. Aset turunan dengan latar putih mempertahankan
-  warna dan proporsi simbol.
-  - https://zonallm.my.id/favicon-96.png (96 × 96)
+  mengganti logo aplikasi. Favicon PNG dan ICO mempertahankan
+  transparansi, warna, dan proporsi simbol. Browser dengan tema gelap
+  menggunakan varian logo putih resmi. Parameter v=2 memperbarui cache
+  favicon yang sebelumnya memiliki latar putih.
+  - https://zonallm.my.id/favicon-96.png?v=2 (96 × 96)
+  - https://zonallm.my.id/favicon-dark-96.png (96 × 96)
   - https://zonallm.my.id/favicon.ico (16, 32, 48, 64, 96)
   - https://zonallm.my.id/apple-touch-icon.png (180 × 180)
   - https://zonallm.my.id/social-preview.png (1200 × 630)

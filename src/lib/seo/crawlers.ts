@@ -49,6 +49,7 @@ export function applyIndexingPolicy(
       ![
         '/favicon.ico',
         '/favicon-96.png',
+        '/favicon-dark-96.png',
         '/apple-touch-icon.png',
         '/social-preview.png',
       ].includes(path) &&
