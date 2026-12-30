@@ -11,6 +11,7 @@ import {
   isBillingPeriod,
   isPlanId,
 } from '@/lib/pricing/plans'
+import { publicPageHead } from '@/lib/seo/public-pages'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getModelCatalog } from '@/server/functions/models'
 import {
@@ -20,6 +21,7 @@ import {
 import { getOptionalSession } from '@/server/functions/session'
 
 export const Route = createFileRoute('/pricing')({
+  head: () => publicPageHead('/pricing'),
   staleTime: 60_000,
   loader: async () => {
     const session = await getOptionalSession()

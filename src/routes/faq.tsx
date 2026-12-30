@@ -3,9 +3,11 @@ import { useEffect } from 'react'
 import { MarketingLayout } from '@/components/layout/MarketingLayout'
 import { FaqSection } from '@/components/pricing/FaqSection'
 import { authClient } from '@/lib/auth/auth-client'
+import { publicPageHead } from '@/lib/seo/public-pages'
 import { getOptionalSession } from '@/server/functions/session'
 
 export const Route = createFileRoute('/faq')({
+  head: () => publicPageHead('/faq'),
   staleTime: 60_000,
   loader: async () => {
     const session = await getOptionalSession()

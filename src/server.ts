@@ -3,6 +3,8 @@ import { env } from './lib/env.server'
 import { getSnapBaseUrl } from './lib/midtrans/client'
 import { requestNonce } from './lib/security/nonce.server'
 import { isTrustedApiRequest, securityHeaders } from './lib/security/response'
+import { applyIndexingPolicy, crawlerDocument } from './lib/seo/crawlers'
+import { SITE_ORIGIN } from './lib/seo/public-pages'
 import { logServerFailure } from './lib/utils/server-log'
 
 if (import.meta.env.PROD && env.NODE_ENV !== 'production') {
@@ -12,7 +14,20 @@ if (import.meta.env.PROD && env.NODE_ENV !== 'production') {
 
 export default createServerEntry({
   async fetch(request, options) {
-    if (env.NODE_ENV !== 'production') return handler.fetch(request, options)
+    const production = env.NODE_ENV === 'production'
+    const indexable = production && new URL(env.APP_URL).origin === SITE_ORIGIN
+    const document = crawlerDocument(request, indexable)
+    if (document) return document
+    if (!production) {
+      const response = await handler.fetch(request, options)
+      const headers = new Headers(response.headers)
+      applyIndexingPolicy(headers, request, response.status, false)
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      })
+    }
 
     const nonce = Buffer.from(
       crypto.getRandomValues(new Uint8Array(18)),
@@ -27,6 +42,7 @@ export default createServerEntry({
       response = Response.json({ status: 'error' }, { status: 500 })
     }
     const headers = new Headers(response.headers)
+    applyIndexingPolicy(headers, request, response.status, indexable)
     const snapOrigin =
       env.PAYMENTS_ENABLED === 'true'
         ? getSnapBaseUrl(env.MIDTRANS_IS_PRODUCTION === 'true')

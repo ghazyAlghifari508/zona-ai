@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router'
 import { ErrorView } from '@/components/layout/ErrorView'
 import { NotFoundView } from '@/components/layout/NotFoundView'
+import { NOINDEX } from '@/lib/seo/public-pages'
 import '../styles/app.css'
 
 export type RouterContext = { queryClient: QueryClient }
@@ -19,18 +20,17 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       {
         rel: 'icon',
         type: 'image/png',
-        href: '/assets/zonaai-logo.png',
-        media: '(prefers-color-scheme: light)',
+        sizes: '96x96',
+        href: '/favicon-96.png',
       },
       {
-        rel: 'icon',
-        type: 'image/png',
-        href: '/assets/zonaai-logo-white.png',
-        media: '(prefers-color-scheme: dark)',
+        rel: 'apple-touch-icon',
+        sizes: '180x180',
+        href: '/apple-touch-icon.png',
       },
     ],
     meta: [
-      { charSet: 'utf-8' },
+      { name: 'robots', content: NOINDEX },
       { title: 'ZonaLLM — Ruang kerja AI multi-model' },
       {
         name: 'description',

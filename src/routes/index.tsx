@@ -5,7 +5,7 @@ import {
   SourceCodeIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { Composer } from '@/components/chat/Composer'
 import { GlobalNav } from '@/components/layout/GlobalNav'
@@ -19,6 +19,7 @@ import {
 } from '@/lib/chat/guest-draft'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
 import { getDefaultModelPreference } from '@/lib/models/preference'
+import { homeStructuredData, publicPageHead } from '@/lib/seo/public-pages'
 import { createConversation } from '@/server/functions/conversations'
 import { getCreditBalanceFn } from '@/server/functions/credits'
 import { getOptionalSession } from '@/server/functions/session'
@@ -86,6 +87,10 @@ Tolong review ide ini dari perspektif Product & VC:
 ] as const
 
 export const Route = createFileRoute('/')({
+  head: () => ({
+    ...publicPageHead('/'),
+    scripts: [{ type: 'application/ld+json', children: homeStructuredData }],
+  }),
   staleTime: 60_000,
   loader: async () => {
     const session = await getOptionalSession()
@@ -302,11 +307,11 @@ function ChatHome() {
             <div className="w-full max-w-[820px] px-1 sm:px-4">
               <div className="flex flex-col items-center text-center">
                 <h1 className="text-[clamp(26px,3.6vw,36px)] leading-[1.2] font-bold tracking-[-0.03em] text-ink">
-                  Ada yang bisa dibantu?
+                  ZonaLLM — Chat AI multi-model
                 </h1>
                 <p className="mt-2.5 max-w-[620px] font-editorial text-[16px] leading-[1.5] text-graphite">
-                  Tanya apa saja, bandingkan ide, riset teknologi, bantu coding,
-                  atau ubah gagasan mentah jadi sesuatu yang siap dibangun.
+                  Bandingkan jawaban berbagai model AI, lakukan riset dengan
+                  pencarian web, coding, dan eksplorasi visualisasi interaktif.
                 </p>
               </div>
               <div className="mt-4 sm:mt-6 grid grid-cols-1 gap-2 sm:gap-2.5 sm:grid-cols-2">
@@ -368,6 +373,16 @@ function ChatHome() {
                   onSendCompare={handleSendCompare}
                 />
               </div>
+              {authStatus === 'unauthenticated' && (
+                <nav
+                  aria-label="Informasi ZonaLLM"
+                  className="mt-3 flex justify-center gap-4 text-[13px] text-graphite"
+                >
+                  <Link to="/pricing">Harga &amp; Paket</Link>
+                  <Link to="/faq">FAQ</Link>
+                  <Link to="/bantuan">Bantuan</Link>
+                </nav>
+              )}
               {authError && (
                 <p
                   role="alert"
