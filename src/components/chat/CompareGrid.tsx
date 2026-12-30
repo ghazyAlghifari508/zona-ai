@@ -144,8 +144,11 @@ export function CompareGrid({
           hidePreviewDomains={anyColumnHasContent}
         />
       )}
-      <div className={COMPARE_SCROLL_CLASS}>
-        <div data-testid="compare-grid" className={gridClass}>
+      <div className={`@container/compare ${COMPARE_SCROLL_CLASS}`}>
+        <div
+          data-testid="compare-grid"
+          className={`${gridClass} @max-[1080px]/compare:grid-cols-1`}
+        >
           {Array.from(modelSlots, ([modelId, responses]) => {
             const entry = findCatalogEntry(catalog, modelId)
             const isDisabled = entry?.isActive === false

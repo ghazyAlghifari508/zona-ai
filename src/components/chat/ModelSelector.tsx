@@ -5,7 +5,15 @@ import {
   Tick01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useState } from 'react'
+import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Dialog,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { IntelligenceBars } from '@/components/ui/IntelligenceBars'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import {
@@ -50,6 +58,23 @@ const VENDOR_ORDER = [
   'Zhipu AI',
 ]
 
+const MOBILE_SELECTOR_QUERY =
+  '(max-width: 767px), (max-width: 1023px) and (max-height: 500px)'
+
+function subscribeToSelectorViewport(callback: () => void) {
+  const query = window.matchMedia?.(MOBILE_SELECTOR_QUERY)
+  query?.addEventListener('change', callback)
+  return () => query?.removeEventListener('change', callback)
+}
+
+function useMobileSelector() {
+  return useSyncExternalStore(
+    subscribeToSelectorViewport,
+    () => window.matchMedia?.(MOBILE_SELECTOR_QUERY).matches ?? false,
+    () => false,
+  )
+}
+
 type Props = {
   value: string
   onChange: (id: string) => void
@@ -71,6 +96,8 @@ export function ModelSelector({
   compareModelIds,
   onCompareModelIdsChange,
 }: Props) {
+  const mobile = useMobileSelector()
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const catalog = useModelCatalog()
   const [open, setOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -188,7 +215,7 @@ export function ModelSelector({
           if (compareEnabled) toggleCompareModelById(m.id)
           else {
             onChange(m.id)
-            setOpen(false)
+            handleOpenChange(false)
           }
         }}
         disabled={blocked}
@@ -202,7 +229,7 @@ export function ModelSelector({
                 : undefined
         }
         className={cn(
-          'relative flex w-full items-start gap-3 rounded-md px-2.5 py-2 text-left transition-colors duration-200',
+          'relative flex w-full items-start gap-2 sm:gap-3 rounded-md px-2.5 py-2 text-left transition-colors duration-200',
           blocked && 'cursor-not-allowed opacity-50',
         )}
       >
@@ -229,7 +256,7 @@ export function ModelSelector({
           />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px] leading-snug font-bold tracking-[-0.015em] text-ink break-words">
+          <span className="block text-[14px] leading-snug font-bold tracking-[-0.015em] text-ink [overflow-wrap:anywhere]">
             {m.displayName}
           </span>
           {m.id === 'auto' && (
@@ -337,198 +364,257 @@ export function ModelSelector({
     )
   }
 
-  return (
-    <div className="min-w-0 shrink">
-      <Popover open={open} onOpenChange={handleOpenChange}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            data-testid="model-selector-trigger"
-            aria-label={
-              compareEnabled
-                ? `Pilih model, ${compareModelIds.length} dipilih`
-                : `Pilih model: ${selected?.displayName ?? 'Auto'}${selectedAvailability && selectedAvailability.state !== 'ready' ? `, ${selectedAvailability.label}` : ''}`
-            }
-            className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[22rem]:gap-1.5 @[22rem]:px-2.5 max-w-[170px] @[22rem]:max-w-[240px]"
-          >
-            {compareEnabled && compareModelIds.length > 0 ? (
-              <div
-                data-testid="compare-stacked-icons"
-                className="flex shrink-0 items-center -space-x-1.5"
+  const selectorTrigger = (
+    <button
+      type="button"
+      data-testid="model-selector-trigger"
+      aria-label={
+        compareEnabled
+          ? `Pilih model, ${compareModelIds.length} dipilih`
+          : `Pilih model: ${selected?.displayName ?? 'Auto'}${selectedAvailability && selectedAvailability.state !== 'ready' ? `, ${selectedAvailability.label}` : ''}`
+      }
+      className="flex h-10 @[31rem]:h-8 max-w-full @[31rem]:max-w-[240px] min-w-0 items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[22rem]:gap-1.5 @[22rem]:px-2.5"
+    >
+      {compareEnabled && compareModelIds.length > 0 ? (
+        <div
+          data-testid="compare-stacked-icons"
+          className="flex shrink-0 items-center -space-x-1.5"
+        >
+          {compareModelIds.map((id, index) => {
+            const entry = findCatalogEntry(catalog, id)
+            const provider = entry?.provider ?? 'zona-router'
+            return (
+              <span
+                key={id}
+                data-testid={`stacked-icon-${id}`}
+                title={entry?.displayName ?? 'Model AI'}
+                style={{ zIndex: index + 1 }}
+                className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-pure-white bg-paper text-ink ring-1 ring-hairline"
               >
-                {compareModelIds.map((id, index) => {
-                  const entry = findCatalogEntry(catalog, id)
-                  const provider = entry?.provider ?? 'zona-router'
-                  return (
-                    <span
-                      key={id}
-                      data-testid={`stacked-icon-${id}`}
-                      title={entry?.displayName ?? 'Model AI'}
-                      style={{ zIndex: index + 1 }}
-                      className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-pure-white bg-paper text-ink ring-1 ring-hairline"
-                    >
-                      <ProviderIcon
-                        provider={provider}
-                        vendor={entry?.vendor}
-                        iconKey={entry?.iconKey}
-                        size={12}
-                      />
-                    </span>
-                  )
-                })}
-              </div>
-            ) : (
-              <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink">
                 <ProviderIcon
-                  provider={selected?.provider ?? 'zona-router'}
-                  vendor={selected?.vendor}
-                  iconKey={selected?.iconKey}
-                  size={14}
+                  provider={provider}
+                  vendor={entry?.vendor}
+                  iconKey={entry?.iconKey}
+                  size={12}
                 />
               </span>
-            )}
-            {compareEnabled ? (
-              <span
-                data-testid="compare-trigger-label"
-                className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[22rem]:text-[13px]"
-              >
-                {compareModelIds.length} model dipilih
-              </span>
-            ) : (
-              <span className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[22rem]:text-[13px]">
-                {selected?.displayName ??
-                  (catalog.length === 0 ? 'Memuat...' : 'Auto')}
-              </span>
-            )}
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              size={13}
-              strokeWidth={1.75}
-              className="shrink-0 text-stone"
-            />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          side="top"
-          align="start"
-          sideOffset={8}
-          className="w-[min(340px,calc(100vw-1.5rem))] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+            )
+          })}
+        </div>
+      ) : (
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-ink">
+          <ProviderIcon
+            provider={selected?.provider ?? 'zona-router'}
+            vendor={selected?.vendor}
+            iconKey={selected?.iconKey}
+            size={14}
+          />
+        </span>
+      )}
+      {compareEnabled ? (
+        <span
+          data-testid="compare-trigger-label"
+          className="min-w-0 truncate text-[13px] font-medium tracking-[-0.01em]"
         >
-          <div className="flex items-center justify-between px-2 py-1">
-            <span className="text-[10px] font-bold tracking-[0.11em] text-stone uppercase">
-              {compareEnabled
-                ? `PILIH ${COMPARE_MIN_MODELS}-${COMPARE_MAX_MODELS} MODEL`
-                : 'PILIH MODEL AI'}
-            </span>
-            {compareEnabled && (
-              <span
-                data-testid="compare-counter"
-                className={cn(
-                  'text-xs font-bold',
-                  isCompareSelectionValid(compareModelIds)
-                    ? 'text-ink'
-                    : 'text-coral',
-                )}
-              >
-                {compareModelIds.length}/{COMPARE_MAX_MODELS}
+          {compareModelIds.length} model dipilih
+        </span>
+      ) : (
+        <span className="min-w-0 truncate text-[13px] font-medium tracking-[-0.01em]">
+          {selected?.displayName ??
+            (catalog.length === 0 ? 'Memuat...' : 'Auto')}
+        </span>
+      )}
+      <HugeiconsIcon
+        icon={ArrowDown01Icon}
+        size={13}
+        strokeWidth={1.75}
+        className="shrink-0 text-stone"
+      />
+    </button>
+  )
+
+  const selectorContent = (
+    <>
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-2 px-2 py-1',
+          mobile && !compareEnabled && hasPremiumAccess(planId) && 'hidden',
+        )}
+      >
+        <span
+          className={cn(
+            'text-[10px] font-bold tracking-[0.11em] text-stone uppercase',
+            mobile && !compareEnabled && 'invisible',
+          )}
+        >
+          {compareEnabled
+            ? `PILIH ${COMPARE_MIN_MODELS}-${COMPARE_MAX_MODELS} MODEL`
+            : 'PILIH MODEL AI'}
+        </span>
+        {compareEnabled && (
+          <span
+            data-testid="compare-counter"
+            className={cn(
+              'text-xs font-bold',
+              isCompareSelectionValid(compareModelIds)
+                ? 'text-ink'
+                : 'text-coral',
+            )}
+          >
+            {compareModelIds.length}/{COMPARE_MAX_MODELS}
+          </span>
+        )}
+        {!hasPremiumAccess(planId) && (
+          <a
+            data-testid="model-upgrade-link"
+            href="/pricing"
+            className="text-[10px] font-semibold text-notion-blue underline underline-offset-2"
+          >
+            Upgrade
+          </a>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center justify-between rounded-md bg-paper px-3 py-2">
+        <span className="text-[13px] font-medium text-ink">Bandingkan</span>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Bandingkan model"
+          aria-checked={compareEnabled}
+          data-testid="compare-switch"
+          onClick={toggleCompare}
+          className={cn(
+            'relative h-5 w-9 rounded-full transition-colors duration-200 before:absolute before:-inset-y-2 before:inset-x-0 before:content-[""]',
+            compareEnabled ? 'bg-accent' : 'bg-hairline-strong',
+          )}
+        >
+          <span
+            className={cn(
+              'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-pure-white transition-transform duration-200',
+              compareEnabled ? 'translate-x-4' : 'translate-x-0',
+            )}
+          />
+        </button>
+      </div>
+      <label className="relative mt-2 block shrink-0">
+        <span className="sr-only">Cari model</span>
+        <HugeiconsIcon
+          icon={Search01Icon}
+          size={14}
+          strokeWidth={1.75}
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-stone"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          data-testid="model-search-input"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Cari model..."
+          autoComplete="off"
+          spellCheck={false}
+          className="w-full rounded-md border border-hairline bg-paper/50 py-1.5 pl-8 pr-2.5 text-[16px] md:text-[12.5px] text-ink outline-none placeholder:text-stone transition-colors duration-150 focus:border-notion-blue focus:bg-pure-white"
+        />
+      </label>
+      <div
+        className={cn(
+          'mt-2 min-h-0 space-y-2.5 overflow-y-auto overscroll-contain pr-0.5',
+          mobile ? 'flex-1' : 'max-h-[min(380px,50dvh)]',
+        )}
+      >
+        {autoModel && (
+          <div className="space-y-1">
+            {!compareEnabled && (
+              <div className="px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-stone uppercase">
+                Smart Router
+              </div>
+            )}
+            {renderModelOption(autoModel)}
+          </div>
+        )}
+
+        {sortedVendors.map((vendor) => (
+          <div
+            key={vendor}
+            data-testid={`vendor-group-${vendor.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
+            className="space-y-1"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline/60 bg-pure-white/95 px-2.5 py-1 backdrop-blur-[2px]">
+              <span className="text-[10px] font-bold tracking-[0.08em] text-stone uppercase">
+                {vendor}
               </span>
-            )}
-            {!hasPremiumAccess(planId) && (
-              <a
-                data-testid="model-upgrade-link"
-                href="/pricing"
-                className="text-[10px] font-semibold text-notion-blue underline underline-offset-2"
-              >
-                Upgrade
-              </a>
-            )}
+              <span className="text-[10px] font-semibold text-stone">
+                {groupedModels[vendor].length}
+              </span>
+            </div>
+            <div className="space-y-0.5">
+              {groupedModels[vendor].map(renderModelOption)}
+            </div>
           </div>
-          <div className="flex items-center justify-between rounded-md bg-paper px-3 py-2">
-            <span className="text-[13px] font-medium text-ink">Bandingkan</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={compareEnabled}
-              data-testid="compare-switch"
-              onClick={toggleCompare}
-              className={cn(
-                'relative h-5 w-9 rounded-full transition-colors duration-200',
-                compareEnabled ? 'bg-accent' : 'bg-hairline-strong',
-              )}
+        ))}
+
+        {catalog.length === 0 ? (
+          <div className="p-3 text-sm text-stone">Memuat model...</div>
+        ) : !autoModel && sortedVendors.length === 0 ? (
+          <div
+            data-testid="model-search-empty"
+            className="py-6 text-center text-xs text-stone"
+          >
+            Tidak ada model ditemukan.
+          </div>
+        ) : null}
+      </div>
+    </>
+  )
+
+  return (
+    <div className="min-w-0 shrink">
+      {mobile ? (
+        <Dialog open={open} onOpenChange={handleOpenChange}>
+          <DialogTrigger asChild>{selectorTrigger}</DialogTrigger>
+          <DialogPortal>
+            <DialogOverlay />
+            <DialogPrimitive.Content
+              className="model-selector-sheet fixed z-50 flex min-h-0 w-full flex-col overflow-hidden rounded-t-xl border border-hairline bg-pure-white p-3"
+              aria-describedby={undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault()
+                titleRef.current?.focus()
+              }}
             >
-              <span
-                className={cn(
-                  'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-pure-white transition-transform duration-200',
-                  compareEnabled ? 'translate-x-4' : 'translate-x-0',
-                )}
-              />
-            </button>
-          </div>
-          <label className="relative mt-2 block">
-            <span className="sr-only">Cari model</span>
-            <HugeiconsIcon
-              icon={Search01Icon}
-              size={14}
-              strokeWidth={1.75}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-stone"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              data-testid="model-search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari model..."
-              autoComplete="off"
-              spellCheck={false}
-              className="w-full rounded-md border border-hairline bg-paper/50 py-1.5 pl-8 pr-2.5 text-[12.5px] text-ink outline-none placeholder:text-stone transition-colors duration-150 focus:border-notion-blue focus:bg-pure-white"
-            />
-          </label>
-          <div className="mt-2 max-h-[min(380px,50dvh)] space-y-2.5 overflow-y-auto pr-0.5">
-            {autoModel && (
-              <div className="space-y-1">
-                {!compareEnabled && (
-                  <div className="px-2.5 py-0.5 text-[10px] font-bold tracking-[0.08em] text-stone uppercase">
-                    Smart Router
-                  </div>
-                )}
-                {renderModelOption(autoModel)}
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <DialogTitle
+                  ref={titleRef}
+                  tabIndex={-1}
+                  className="min-w-0 text-base outline-none"
+                >
+                  Pilih model AI
+                </DialogTitle>
+                <button
+                  type="button"
+                  className="min-h-10 shrink-0 rounded-md bg-accent px-3 text-sm font-medium text-white"
+                  onClick={() => handleOpenChange(false)}
+                >
+                  Selesai
+                </button>
               </div>
-            )}
-
-            {sortedVendors.map((vendor) => (
-              <div
-                key={vendor}
-                data-testid={`vendor-group-${vendor.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
-                className="space-y-1"
-              >
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-hairline/60 bg-pure-white/95 px-2.5 py-1 backdrop-blur-[2px]">
-                  <span className="text-[10px] font-bold tracking-[0.08em] text-stone uppercase">
-                    {vendor}
-                  </span>
-                  <span className="text-[10px] font-semibold text-stone">
-                    {groupedModels[vendor].length}
-                  </span>
-                </div>
-                <div className="space-y-0.5">
-                  {groupedModels[vendor].map(renderModelOption)}
-                </div>
-              </div>
-            ))}
-
-            {catalog.length === 0 ? (
-              <div className="p-3 text-sm text-stone">Memuat model...</div>
-            ) : !autoModel && sortedVendors.length === 0 ? (
-              <div
-                data-testid="model-search-empty"
-                className="py-6 text-center text-xs text-stone"
-              >
-                Tidak ada model ditemukan.
-              </div>
-            ) : null}
-          </div>
-        </PopoverContent>
-      </Popover>
+              {selectorContent}
+            </DialogPrimitive.Content>
+          </DialogPortal>
+        </Dialog>
+      ) : (
+        <Popover open={open} onOpenChange={handleOpenChange}>
+          <PopoverTrigger asChild>{selectorTrigger}</PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="w-[min(340px,calc(100vw-1.5rem))] rounded-lg border border-hairline bg-pure-white p-2 shadow-[0_8px_24px_rgba(0,0,0,0.08)]"
+          >
+            {selectorContent}
+          </PopoverContent>
+        </Popover>
+      )}
       {!compareEnabled &&
         selected &&
         isPremiumModel(selected) &&

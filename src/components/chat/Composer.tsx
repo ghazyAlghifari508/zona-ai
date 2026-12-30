@@ -253,7 +253,8 @@ export function Composer({
       appliedHeightRef.current = nextHeight
       el.style.height = `${nextHeight}px`
     }
-    const nextOverflow = scrollHeight > MAX_TEXTAREA_HEIGHT ? 'auto' : 'hidden'
+    const nextOverflow =
+      scrollHeight > (el.clientHeight || nextHeight) ? 'auto' : 'hidden'
     if (el.style.overflowY !== nextOverflow) {
       el.style.overflowY = nextOverflow
     }
@@ -296,8 +297,19 @@ export function Composer({
   }, [content, resizeTextarea])
 
   useEffect(() => {
-    if (autoFocusInput) textareaRef.current?.focus()
+    if (autoFocusInput && !window.matchMedia?.('(pointer: coarse)').matches)
+      textareaRef.current?.focus()
   }, [autoFocusInput])
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    viewport?.addEventListener('resize', resizeTextarea)
+    window.addEventListener('resize', resizeTextarea)
+    return () => {
+      viewport?.removeEventListener('resize', resizeTextarea)
+      window.removeEventListener('resize', resizeTextarea)
+    }
+  }, [resizeTextarea])
 
   // Poll attachments processing status when any is pending/processing
   useEffect(() => {
@@ -869,31 +881,8 @@ export function Composer({
           onDragLeave={handleDragLeave}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
-          className="@container relative flex flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 dark:shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
+          className="@container relative flex min-h-0 max-h-[var(--composer-max-height,none)] flex-col gap-2 rounded-xl border border-hairline-strong bg-pure-white p-2.5 dark:shadow-[0_4px_12px_rgba(0,0,0,0.07)] transition-colors duration-200 focus-within:border-ink/30"
         >
-          {compareEnabled && compareModelIds.length >= 2 && (
-            <div
-              data-testid="composer-compare-status"
-              className="flex items-center justify-between border-b border-hairline/60 px-1 pb-1.5 text-[12px]"
-            >
-              <span
-                data-testid="composer-compare-banner"
-                className="flex items-center gap-1.5 font-medium text-ink/75"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-notion-blue" />
-                <span>{compareModelIds.length} model</span>
-                <span className="text-stone/40">•</span>
-                <span className="font-semibold text-ink">
-                  {compareTotal} kredit
-                </span>
-              </span>
-              {compareInsufficient && (
-                <span className="text-[11px] font-medium text-coral">
-                  Butuh {compareTotal} (Sisa {credits})
-                </span>
-              )}
-            </div>
-          )}
           {dragOver && (
             <div
               data-testid="drag-overlay"
@@ -913,140 +902,136 @@ export function Composer({
               }}
             />
           )}
-          {mentions.length > 0 && (
-            <ArtifactMentionChips
-              mentions={mentions}
-              onRemove={(id) => {
-                const nextState = removeArtifactMention(
-                  {
-                    mentions,
-                    activeQuery: activeQueryRange,
-                    selectedIndex: pickerSelectedIndex,
-                    feedback: mentionFeedback,
-                  },
-                  id,
-                )
-                setMentions(nextState.mentions)
-                setMentionFeedback(nextState.feedback)
-              }}
-              onModeChange={(id, mode) => {
-                const nextState = setArtifactMentionMode(
-                  {
-                    mentions,
-                    activeQuery: activeQueryRange,
-                    selectedIndex: pickerSelectedIndex,
-                    feedback: mentionFeedback,
-                  },
-                  id,
-                  mode,
-                )
-                setMentions(nextState.mentions)
-                setMentionFeedback(nextState.feedback)
-              }}
-            />
-          )}
-          {mentionFeedback && (
-            <div
-              role="alert"
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-800"
-            >
-              {mentionFeedback}
+          <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain">
+            {compareEnabled && compareModelIds.length >= 2 && (
+              <div
+                data-testid="composer-compare-status"
+                className="flex items-center justify-between border-b border-hairline/60 px-1 pb-1.5 text-[12px]"
+              >
+                <span
+                  data-testid="composer-compare-banner"
+                  className="flex items-center gap-1.5 font-medium text-ink/75"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-notion-blue" />
+                  <span>{compareModelIds.length} model</span>
+                  <span className="text-stone/40">•</span>
+                  <span className="font-semibold text-ink">
+                    {compareTotal} kredit
+                  </span>
+                </span>
+                {compareInsufficient && (
+                  <span className="text-[11px] font-medium text-coral">
+                    Butuh {compareTotal} (Sisa {credits})
+                  </span>
+                )}
+              </div>
+            )}
+            {mentions.length > 0 && (
+              <ArtifactMentionChips
+                mentions={mentions}
+                onRemove={(id) => {
+                  const nextState = removeArtifactMention(
+                    {
+                      mentions,
+                      activeQuery: activeQueryRange,
+                      selectedIndex: pickerSelectedIndex,
+                      feedback: mentionFeedback,
+                    },
+                    id,
+                  )
+                  setMentions(nextState.mentions)
+                  setMentionFeedback(nextState.feedback)
+                }}
+                onModeChange={(id, mode) => {
+                  const nextState = setArtifactMentionMode(
+                    {
+                      mentions,
+                      activeQuery: activeQueryRange,
+                      selectedIndex: pickerSelectedIndex,
+                      feedback: mentionFeedback,
+                    },
+                    id,
+                    mode,
+                  )
+                  setMentions(nextState.mentions)
+                  setMentionFeedback(nextState.feedback)
+                }}
+              />
+            )}
+            {mentionFeedback && (
+              <div
+                role="alert"
+                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-800"
+              >
+                {mentionFeedback}
+              </div>
+            )}
+            {attachments.length > 0 && (
+              <AttachmentPreview
+                attachments={attachments}
+                onRemove={handleRemove}
+                onRetry={handleRetry}
+              />
+            )}
+            {skillResetNotice && (
+              <p
+                data-testid="skill-reset-notice"
+                role="status"
+                className="px-3 pb-1 text-[12px] text-stone"
+              >
+                Skill sebelumnya dinonaktifkan. Beralih ke Tanpa skill.
+              </p>
+            )}
+            {error && (
+              <div
+                data-testid="composer-error"
+                className="rounded-md border border-hairline bg-paper px-3 py-2 text-[13px] text-ink"
+              >
+                {error}
+              </div>
+            )}
+            <div className="px-2 pt-1">
+              <textarea
+                ref={textareaRef}
+                value={content}
+                onChange={handleInput}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  SKILLS.find((s) => s.id === skillId)?.example ??
+                  'Tanyakan apa saja ke ZonaLLM...'
+                }
+                rows={1}
+                data-testid="composer-input"
+                className="min-h-[56px] max-h-[min(240px,30dvh)] sm:max-h-[240px] w-full resize-none bg-transparent text-[16px] sm:text-[15px] leading-[1.5] text-ink placeholder:text-ink/35 focus:outline-none"
+              />
             </div>
-          )}
-          {attachments.length > 0 && (
-            <AttachmentPreview
-              attachments={attachments}
-              onRemove={handleRemove}
-              onRetry={handleRetry}
-            />
-          )}
-          {skillResetNotice && (
-            <p
-              data-testid="skill-reset-notice"
-              role="status"
-              className="px-3 pb-1 text-[12px] text-stone"
-            >
-              Skill sebelumnya dinonaktifkan. Beralih ke Tanpa skill.
-            </p>
-          )}
-          {error && (
-            <div
-              data-testid="composer-error"
-              className="rounded-md border border-hairline bg-paper px-3 py-2 text-[13px] text-ink"
-            >
-              {error}
-            </div>
-          )}
-          <div className="px-2 pt-1">
-            <textarea
-              ref={textareaRef}
-              value={content}
-              onChange={handleInput}
-              onKeyDown={handleKeyDown}
-              placeholder={
-                SKILLS.find((s) => s.id === skillId)?.example ??
-                'Tanyakan apa saja ke ZonaLLM...'
-              }
-              rows={1}
-              data-testid="composer-input"
-              className="min-h-[56px] max-h-[240px] w-full resize-none bg-transparent text-[15px] leading-[1.5] text-ink placeholder:text-ink/35 focus:outline-none"
-            />
           </div>
           <div
             data-testid="composer-toolbar"
-            className="flex min-w-0 flex-wrap items-center gap-1.5 px-1 pt-1"
+            className="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-1.5 px-1 pt-1 @[31rem]:grid-cols-[auto_minmax(0,1fr)_auto] @[31rem]:items-center"
           >
-            <ModelSelector
-              value={modelId}
-              onChange={changeModel}
-              credits={credits}
-              planId={planId}
-              compareEnabled={compareEnabled}
-              onCompareEnabledChange={(enabled) => {
-                if (enabled && !skillSupportsCompare(skillId)) {
-                  changeSkill('none')
+            <div className="col-span-2 min-w-0 @[31rem]:col-span-1">
+              <ModelSelector
+                value={modelId}
+                onChange={changeModel}
+                credits={credits}
+                planId={planId}
+                compareEnabled={compareEnabled}
+                onCompareEnabledChange={(enabled) => {
+                  if (enabled && !skillSupportsCompare(skillId)) {
+                    changeSkill('none')
+                  }
+                  onCompareEnabledChange?.(enabled)
+                }}
+                compareModelIds={compareModelIds}
+                onCompareModelIdsChange={(ids) =>
+                  onCompareModelIdsChange?.(ids)
                 }
-                onCompareEnabledChange?.(enabled)
-              }}
-              compareModelIds={compareModelIds}
-              onCompareModelIdsChange={(ids) => onCompareModelIdsChange?.(ids)}
-            />
-            <div className="order-2 flex shrink-0 items-center">
-              {isStreaming ? (
-                <button
-                  type="button"
-                  data-testid="stop-button"
-                  onClick={onStop}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink text-pure-white transition-all duration-200 hover:bg-ink/80 active:scale-95"
-                  aria-label="Stop generation"
-                >
-                  <HugeiconsIcon
-                    icon={StopIcon}
-                    size={14}
-                    strokeWidth={1.75}
-                    fill="currentColor"
-                  />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="send-button"
-                  onClick={handleSend}
-                  disabled={compareEnabled ? !canSendCompare : !canSendNormal}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-200 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label="Send message"
-                >
-                  <HugeiconsIcon
-                    icon={ArrowUp02Icon}
-                    size={16}
-                    strokeWidth={2}
-                  />
-                </button>
-              )}
+              />
             </div>
             <div
               data-testid="composer-secondary-controls"
-              className="order-3 flex w-full min-w-0 items-center gap-1.5 @[26rem]:order-1 @[26rem]:w-auto @[26rem]:flex-1"
+              className="flex min-w-0 items-center gap-1.5"
             >
               <SkillSelector
                 value={skillId}
@@ -1074,7 +1059,7 @@ export function Composer({
                   }
                   fileRef.current?.click()
                 }}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-pure-white text-ink/70 transition-all duration-200 hover:bg-ink/5 hover:text-ink active:scale-95"
+                className="flex h-10 w-10 @[31rem]:h-8 @[31rem]:w-8 shrink-0 items-center justify-center rounded-full border border-hairline bg-pure-white text-ink/70 transition-all duration-200 hover:bg-ink/5 hover:text-ink active:scale-95"
                 title={guest ? 'Masuk untuk melampirkan file' : 'Attachment'}
                 aria-label="Attach file"
               >
@@ -1098,7 +1083,7 @@ export function Composer({
                 data-testid="web-toggle"
                 aria-pressed={enableWebSearch}
                 onClick={() => setEnableWebSearch((v) => !v)}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 active:scale-95 ${
+                className={`flex h-10 w-10 @[31rem]:h-8 @[31rem]:w-8 shrink-0 items-center justify-center rounded-full border transition-all duration-200 active:scale-95 ${
                   enableWebSearch
                     ? 'border-notion-blue/40 bg-sky-tint text-notion-blue shadow-none'
                     : 'border-hairline bg-pure-white text-ink/60 hover:bg-ink/5 hover:text-ink'
@@ -1120,6 +1105,39 @@ export function Composer({
                   strokeWidth={1.75}
                 />
               </button>
+            </div>
+            <div className="flex shrink-0 justify-end items-center">
+              {isStreaming ? (
+                <button
+                  type="button"
+                  data-testid="stop-button"
+                  onClick={onStop}
+                  className="flex h-10 w-10 @[31rem]:h-8 @[31rem]:w-8 shrink-0 items-center justify-center rounded-full bg-ink text-pure-white transition-all duration-200 hover:bg-ink/80 active:scale-95"
+                  aria-label="Stop generation"
+                >
+                  <HugeiconsIcon
+                    icon={StopIcon}
+                    size={14}
+                    strokeWidth={1.75}
+                    fill="currentColor"
+                  />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="send-button"
+                  onClick={handleSend}
+                  disabled={compareEnabled ? !canSendCompare : !canSendNormal}
+                  className="flex h-10 w-10 @[31rem]:h-8 @[31rem]:w-8 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-all duration-200 hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Send message"
+                >
+                  <HugeiconsIcon
+                    icon={ArrowUp02Icon}
+                    size={16}
+                    strokeWidth={2}
+                  />
+                </button>
+              )}
             </div>
           </div>
         </div>

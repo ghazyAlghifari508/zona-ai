@@ -44,7 +44,7 @@ const DropdownMenuSubContent = React.forwardRef<
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      'z-50 min-w-[8rem] overflow-hidden rounded-lg border border-hairline bg-pure-white p-1 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.08)]',
+      'z-50 min-w-[8rem] max-w-[calc(100vw-1rem)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-lg border border-hairline bg-pure-white p-1 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.08)]',
       className,
     )}
     {...props}
@@ -62,7 +62,7 @@ const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[8rem] overflow-hidden rounded-lg border border-hairline bg-pure-white p-1 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.08)]',
+        'z-50 min-w-[8rem] max-w-[calc(100vw-1rem)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-lg border border-hairline bg-pure-white p-1 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.08)]',
         className,
       )}
       {...props}

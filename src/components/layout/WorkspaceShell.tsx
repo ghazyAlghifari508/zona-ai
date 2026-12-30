@@ -9,7 +9,7 @@ import {
   SidebarRight01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { EntitlementSummary } from '@/lib/pricing/entitlement-summary'
 import type { PlanId } from '@/lib/pricing/plans'
 import { BrandLogo } from '../ui/BrandLogo'
@@ -46,17 +46,35 @@ export function WorkspaceShell({
 }: Props) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const root = document.documentElement
+    const syncViewport = () => {
+      root.style.setProperty('--visual-viewport-height', `${viewport.height}px`)
+      root.style.setProperty('--visual-viewport-top', `${viewport.offsetTop}px`)
+    }
+    syncViewport()
+    viewport.addEventListener('resize', syncViewport)
+    viewport.addEventListener('scroll', syncViewport)
+    return () => {
+      viewport.removeEventListener('resize', syncViewport)
+      viewport.removeEventListener('scroll', syncViewport)
+      root.style.removeProperty('--visual-viewport-height')
+      root.style.removeProperty('--visual-viewport-top')
+    }
+  }, [])
   const effectiveAuthState =
     authState ?? (guest ? 'unauthenticated' : 'authenticated')
   return (
-    <div className="flex h-screen h-[100dvh] overflow-hidden bg-pure-white">
+    <div className="workspace-viewport flex overflow-hidden bg-pure-white">
       <button
         type="button"
         data-testid="hamburger"
         aria-label={sidebarOpen ? 'Tutup sidebar' : 'Buka sidebar'}
         aria-expanded={sidebarOpen}
         onClick={() => setSidebarOpen((v) => !v)}
-        className="fixed top-3 left-3 z-40 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-pure-white text-ink transition-colors hover:bg-paper lg:hidden"
+        className="absolute top-[max(0.5rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] z-40 flex h-10 w-10 items-center justify-center rounded-full border border-hairline bg-pure-white text-ink transition-colors hover:bg-paper lg:hidden"
       >
         <HugeiconsIcon
           icon={Menu01Icon}
@@ -78,11 +96,11 @@ export function WorkspaceShell({
       {effectiveAuthState === 'loading' ? (
         <aside
           data-testid="loading-sidebar"
-          className={`${sidebarOpen ? 'fixed z-50' : 'hidden'} inset-y-0 left-0 flex h-screen h-[100dvh] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
+          className={`${sidebarOpen ? 'absolute z-50' : 'hidden'} inset-y-0 left-0 flex h-full max-w-[calc(100vw-2rem)] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
             collapsed ? 'w-[76px]' : 'w-[280px]'
           }`}
         >
-          <div className="flex h-full flex-col p-3">
+          <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain p-3">
             <div
               className={`flex items-center ${
                 collapsed ? 'justify-center' : 'gap-2'
@@ -127,11 +145,11 @@ export function WorkspaceShell({
       ) : effectiveAuthState === 'unauthenticated' ? (
         <aside
           data-testid="guest-sidebar"
-          className={`${sidebarOpen ? 'fixed z-50' : 'hidden'} inset-y-0 left-0 flex h-screen h-[100dvh] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
+          className={`${sidebarOpen ? 'absolute z-50' : 'hidden'} inset-y-0 left-0 flex h-full max-w-[calc(100vw-2rem)] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
             collapsed ? 'w-[76px]' : 'w-[280px]'
           }`}
         >
-          <div className="flex h-full flex-col p-3">
+          <div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-contain p-3">
             <div
               className={`flex items-center ${
                 collapsed ? 'justify-center' : 'gap-2'
@@ -295,7 +313,7 @@ export function WorkspaceShell({
           onToggleCollapse={() => setCollapsed((v) => !v)}
         />
       )}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-pure-white">
+      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-pure-white">
         {children}
       </main>
     </div>

@@ -118,7 +118,7 @@ export function SourcePreviews({ sources, compact = false }: Props) {
           </DialogTrigger>
           <DialogContent
             data-testid="sources-dialog"
-            className="w-[calc(100vw-2rem)] max-w-lg max-h-[80vh] gap-3 overflow-y-auto p-5"
+            className="w-[calc(100vw-2rem)] max-w-lg max-h-[min(80dvh,calc(var(--visual-viewport-height,100dvh)-1rem))] gap-3 overflow-y-auto p-5"
           >
             <DialogHeader className="text-left">
               <DialogTitle className="text-[16px]">

@@ -222,13 +222,13 @@ function ActiveArtifactCanvas({
       className="flex h-full min-h-0 flex-col bg-paper"
     >
       <div className="shrink-0 border-b border-hairline bg-pure-white">
-        <div className="flex min-h-12 shrink-0 items-center gap-2 pl-14 pr-2 py-1 md:px-2">
+        <div className="flex min-h-12 shrink-0 items-center gap-2 pl-14 pr-2 py-1 xl:px-2">
           <button
             type="button"
             aria-label="Back to chat"
             data-testid="artifact-back-to-chat"
             onClick={onBackToChat}
-            className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[13px] font-medium text-stone hover:text-ink md:hidden"
+            className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[13px] font-medium text-stone hover:text-ink xl:hidden"
           >
             Back
           </button>
@@ -255,7 +255,7 @@ function ActiveArtifactCanvas({
       <div
         ref={previewRef}
         data-testid="artifact-preview"
-        className="zona-scroll min-h-0 flex-1 overflow-y-auto bg-pure-white p-4"
+        className="zona-scroll min-h-0 flex-1 overflow-auto bg-pure-white p-4"
       >
         {content.isPending ? (
           <p role="status" data-testid="artifact-preview-loading">

@@ -394,7 +394,7 @@ function MessageListView({
         className={`mx-auto w-full transition-[max-width,padding] duration-200 ${
           hasUsedCompareMode
             ? `${COMPARE_MAX_WIDTH_CLASS} ${COMPARE_GUTTER_CLASS}`
-            : 'max-w-[860px] px-4 lg:px-6'
+            : 'max-w-[860px] px-3 sm:px-4 lg:px-6'
         } pt-2 ${scrollRef ? 'pb-[calc(1rem+var(--chat-composer-overlap,0px))]' : 'pb-6'}`}
       >
         {shouldVirtualize ? (
@@ -625,7 +625,7 @@ const MessageItem = memo(function MessageItem({
             />
           </span>
           <div className="flex flex-col min-w-0">
-            <span className="text-[13px] font-bold leading-tight text-ink">
+            <span className="text-[13px] font-bold leading-tight text-ink [overflow-wrap:anywhere]">
               {entry?.displayName ?? 'Model AI'}
             </span>
             <span className="text-[11px] font-medium leading-tight text-stone">
@@ -633,7 +633,7 @@ const MessageItem = memo(function MessageItem({
             </span>
           </div>
         </div>
-        <div className="min-w-0 space-y-2 pl-9">
+        <div className="min-w-0 space-y-2 sm:pl-9">
           {effectiveSearchState && (
             <SearchActivity
               state={effectiveSearchState}
@@ -661,7 +661,7 @@ const MessageItem = memo(function MessageItem({
               {message.artifactStatus === 'failed' &&
                 message.generationRunId &&
                 onRetryArtifact && (
-                  <div className="pl-9">
+                  <div className="sm:pl-9">
                     <button
                       type="button"
                       data-testid="artifact-retry-btn"

@@ -49,7 +49,7 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
         <button
           type="button"
           data-testid="skill-selector-trigger"
-          className="flex h-8 min-w-0 shrink items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[27rem]:gap-1.5 @[27rem]:px-2.5 max-w-[140px] @[27rem]:max-w-[200px]"
+          className="flex h-10 @[31rem]:h-8 min-w-0 shrink items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[27rem]:gap-1.5 @[27rem]:px-2.5 max-w-[140px] @[27rem]:max-w-[200px]"
         >
           <HugeiconsIcon
             icon={selected.icon}

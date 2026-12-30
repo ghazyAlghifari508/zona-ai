@@ -263,7 +263,7 @@ export function Sidebar({
   return (
     <aside
       data-testid="sidebar"
-      className={`${mobileOpen ? 'fixed z-50' : 'hidden'} inset-y-0 left-0 flex h-screen h-[100dvh] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
+      className={`${mobileOpen ? 'absolute z-50' : 'hidden'} inset-y-0 left-0 flex h-full max-w-[calc(100vw-2rem)] shrink-0 flex-col border-r border-hairline bg-sidebar transition-[width] duration-200 lg:sticky lg:z-30 lg:flex ${
         collapsed ? 'w-[76px]' : 'w-[280px]'
       }`}
     >

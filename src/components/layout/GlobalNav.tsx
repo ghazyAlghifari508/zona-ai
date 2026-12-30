@@ -73,7 +73,7 @@ export function GlobalNav({
     <div
       className={
         className ??
-        'fixed top-3 right-0 z-50 flex items-center gap-2.5 sm:gap-3 pr-4 lg:pr-6'
+        'fixed top-[max(0.75rem,env(safe-area-inset-top))] right-0 z-50 flex items-center gap-2.5 sm:gap-3 pr-4 lg:pr-6'
       }
     >
       {mode === 'app' && leading}

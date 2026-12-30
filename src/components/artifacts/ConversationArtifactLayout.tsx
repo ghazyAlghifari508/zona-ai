@@ -194,7 +194,7 @@ export function ConversationArtifactLayout({
       <div
         data-testid="chat-pane"
         className={`relative h-full min-h-0 min-w-0 overflow-hidden flex-1 flex flex-col ${
-          canvasOpen ? 'hidden md:flex' : 'flex'
+          canvasOpen ? 'hidden xl:flex' : 'flex'
         }`}
       >
         {chatPane}
@@ -212,7 +212,7 @@ export function ConversationArtifactLayout({
           data-testid="artifact-layout-separator"
           onPointerDown={handlePointerDown}
           onKeyDown={handleKeyDown}
-          className={`relative hidden md:flex items-center justify-center w-2 -mx-1 shrink-0 z-30 cursor-col-resize select-none touch-none group outline-none ${
+          className={`relative hidden xl:flex items-center justify-center w-2 -mx-1 shrink-0 z-30 cursor-col-resize select-none touch-none group outline-none ${
             isDragging
               ? ''
               : isExpanded
@@ -226,13 +226,14 @@ export function ConversationArtifactLayout({
 
       <div
         data-testid="canvas-pane"
+        data-expanded={isExpanded}
         style={
           isMounted
             ? { width: isExpanded ? `${canvasWidth}px` : 0 }
             : { width: 0 }
         }
-        className={`h-full min-h-0 min-w-0 overflow-hidden shrink-0 ${
-          isMounted ? 'flex flex-col w-full md:w-auto' : 'hidden'
+        className={`artifact-canvas-pane h-full min-h-0 min-w-0 overflow-hidden shrink-0 ${
+          isMounted ? 'flex flex-col max-w-full w-full xl:w-auto' : 'hidden'
         } ${
           isDragging
             ? ''
@@ -242,8 +243,11 @@ export function ConversationArtifactLayout({
         }`}
       >
         <div
-          style={{ width: `${canvasWidth}px`, maxWidth: '100vw' }}
-          className={`h-full min-h-0 flex flex-col shrink-0 ${
+          style={{
+            width: `${canvasWidth}px`,
+            maxWidth: '100%',
+          }}
+          className={`artifact-canvas-inner h-full min-h-0 flex flex-col shrink-0 ${
             isDragging
               ? ''
               : isExpanded

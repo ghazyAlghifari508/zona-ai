@@ -343,7 +343,7 @@ export function ExpandableVisualization({
           'min-w-0',
           // The dialog itself takes focus on open; its controls show the ring.
           expanded
-            ? 'fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-pure-white focus-visible:outline-hidden sm:inset-6'
+            ? 'visualization-dialog fixed inset-2 z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-hairline-strong bg-pure-white focus-visible:outline-hidden sm:inset-6'
             : undefined,
         )}
       >
@@ -359,7 +359,7 @@ export function ExpandableVisualization({
                 </span>
               ) : null}
             </div>
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-0.5">
+            <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-0.5">
               {policy.viewportSelectable
                 ? VIEWPORT_OPTIONS.map((option) => (
                     <button
@@ -467,7 +467,7 @@ export function ExpandableVisualization({
           className={
             expanded
               ? 'flex min-h-0 flex-1 overflow-auto p-3 [scrollbar-gutter:stable_both-edges]'
-              : 'min-w-0'
+              : 'min-w-0 max-w-full overflow-x-auto'
           }
         >
           <div

@@ -294,15 +294,18 @@ function ChatHome() {
         })
       }}
     >
-      <div className="zona-scroll flex h-full min-h-full flex-col justify-between overflow-y-auto p-3 sm:p-4 lg:p-6">
-        <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-col justify-between pt-12 lg:pt-0">
-          <GlobalNav
-            user={activeSession?.user}
-            authState={authStatus}
-            onSignIn={() => void signIn()}
-            signingIn={signingIn}
-            mode="app"
-          />
+      <header className="workspace-header flex shrink-0 items-center justify-end px-3 pl-14 lg:px-6">
+        <GlobalNav
+          user={activeSession?.user}
+          authState={authStatus}
+          onSignIn={() => void signIn()}
+          signingIn={signingIn}
+          mode="app"
+          className="flex min-w-0 items-center gap-2 sm:gap-3"
+        />
+      </header>
+      <div className="zona-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-3 sm:p-4 lg:p-6">
+        <div className="mx-auto flex min-h-full w-full max-w-[920px] flex-col justify-between">
           <div className="flex flex-1 items-center justify-center py-2 sm:px-4">
             <div className="w-full max-w-[820px] px-1 sm:px-4">
               <div className="flex flex-col items-center text-center">
@@ -376,7 +379,7 @@ function ChatHome() {
               {authStatus === 'unauthenticated' && (
                 <nav
                   aria-label="Informasi ZonaLLM"
-                  className="mt-3 flex justify-center gap-4 text-[13px] text-graphite"
+                  className="mt-3 flex flex-wrap justify-center gap-4 text-[13px] text-graphite"
                 >
                   <Link to="/pricing">Harga &amp; Paket</Link>
                   <Link to="/faq">FAQ</Link>

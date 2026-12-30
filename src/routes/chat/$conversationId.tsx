@@ -3321,7 +3321,7 @@ function ChatThread() {
           <div
             role="status"
             data-testid="web-search-toast"
-            className="fixed right-6 top-6 z-50 rounded-md border border-hairline bg-pure-white px-4 py-3 text-[13px] text-ink shadow-sm"
+            className="absolute right-3 top-14 z-30 max-w-[calc(100%-1.5rem)] rounded-md border border-hairline bg-pure-white px-4 py-3 text-[13px] text-ink shadow-sm"
           >
             Web search tidak tersedia. Melanjutkan tanpa hasil web.
           </div>
@@ -3329,113 +3329,117 @@ function ChatThread() {
         <ConversationArtifactLayout
           canvasOpen={artifactWorkspace.isArtifactPanelOpen}
           chatPane={
-            <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              <div
-                ref={scrollRef}
-                data-testid="chat-messages-scroll-area"
-                className="zona-scroll col-start-1 row-start-1 row-span-2 flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto"
-              >
-                <header
-                  className={`sticky top-0 z-10 flex h-12 shrink-0 items-center justify-end bg-pure-white transition-[padding] duration-200 pl-14 lg:pl-6 ${
-                    hasUsedCompareMode
-                      ? 'pr-4 sm:pr-6 lg:pr-10 xl:pr-12'
-                      : 'pr-4 lg:pr-6'
-                  }`}
-                >
-                  <GlobalNav
-                    user={user}
-                    authState="authenticated"
-                    mode="app"
-                    className="flex items-center gap-2.5 sm:gap-3"
-                  />
-                </header>
-
-                {messageViewState === 'loading' ? (
-                  <ConversationLoading />
-                ) : messageViewState === 'error' && messages.length === 0 ? (
-                  <ConversationLoadError
-                    onRetry={() => void messagesQuery.refetch()}
-                  />
-                ) : (
-                  <MessageList
-                    messages={messages}
-                    onRetryGeneration={isStreaming ? undefined : handleRetry}
-                    onRateResponse={handleRateResponse}
-                    responseRatingPendingIds={responseRatingPendingIds}
-                    onStopGeneration={handleStopPerModel}
-                    onRetryArtifact={handleRetryArtifact}
-                    onOpenArtifact={handleOpenArtifact}
-                    onOpenArtifacts={handleOpenArtifacts}
-                    scrollRef={scrollRef}
-                    hasUsedCompareMode={hasUsedCompareMode}
-                  />
-                )}
-              </div>
-
-              <div
-                ref={composerContainerRef}
-                data-testid="chat-composer-container"
-                className={`pointer-events-none relative z-20 col-start-1 row-start-2 pt-2 transition-[padding] duration-200 ${
-                  hasUsedCompareMode ? COMPARE_GUTTER_CLASS : 'px-4 lg:px-6'
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <header
+                className={`workspace-header flex shrink-0 items-center justify-end transition-[padding] duration-200 pl-14 lg:pl-6 ${
+                  hasUsedCompareMode
+                    ? 'pr-4 sm:pr-6 lg:pr-10 xl:pr-12'
+                    : 'pr-4 lg:pr-6'
                 }`}
               >
+                <GlobalNav
+                  user={user}
+                  authState="authenticated"
+                  mode="app"
+                  className="flex min-w-0 items-center gap-2 sm:gap-3"
+                />
+              </header>
+
+              <div className="chat-composer-viewport grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <div
-                  className={`pointer-events-auto mx-auto w-full transition-[max-width] duration-200 ${
-                    hasUsedCompareMode
-                      ? COMPARE_MAX_WIDTH_CLASS
-                      : 'max-w-[860px]'
-                  }`}
+                  ref={scrollRef}
+                  data-testid="chat-messages-scroll-area"
+                  className="zona-scroll col-start-1 row-start-1 row-span-2 flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto"
                 >
-                  {responseRatingNotice && (
-                    <p
-                      role="status"
-                      data-testid="response-rating-notice"
-                      className="mb-2 text-center text-[12px] text-stone"
-                    >
-                      {responseRatingNotice}
-                    </p>
-                  )}
-                  {showLimitNotice && (
-                    <ConversationLimitNotice
-                      state={conversationLimit}
-                      onNewChat={() => {
-                        void navigate({ to: '/' })
-                      }}
-                      onViewPlans={() => {
-                        void navigate({ to: '/pricing' })
-                      }}
+                  {messageViewState === 'loading' ? (
+                    <ConversationLoading />
+                  ) : messageViewState === 'error' && messages.length === 0 ? (
+                    <ConversationLoadError
+                      onRetry={() => void messagesQuery.refetch()}
+                    />
+                  ) : (
+                    <MessageList
+                      messages={messages}
+                      onRetryGeneration={isStreaming ? undefined : handleRetry}
+                      onRateResponse={handleRateResponse}
+                      responseRatingPendingIds={responseRatingPendingIds}
+                      onStopGeneration={handleStopPerModel}
+                      onRetryArtifact={handleRetryArtifact}
+                      onOpenArtifact={handleOpenArtifact}
+                      onOpenArtifacts={handleOpenArtifacts}
+                      scrollRef={scrollRef}
+                      hasUsedCompareMode={hasUsedCompareMode}
                     />
                   )}
-                  <Composer
-                    onSend={handleSend}
-                    onSendCompare={handleSendCompare}
-                    onStop={handleStop}
-                    isStreaming={isStreaming}
-                    disabled={
-                      navigationPending ||
-                      messageViewState === 'loading' ||
-                      messageViewState === 'error' ||
-                      limitReached
-                    }
-                    credits={credits}
-                    planId={activePlanId}
-                    value={composerDraft}
-                    onChange={setComposerDraft}
-                    modelValue={modelId}
-                    onModelChange={handleModelChange}
-                    skillValue={skillId}
-                    onSkillChange={setSkillId}
-                    compareEnabled={compareEnabled}
-                    onCompareEnabledChange={setCompareEnabled}
-                    compareModelIds={compareModelIds}
-                    onCompareModelIdsChange={setCompareModelIds}
-                    conversationId={conversationId}
-                    promptHistory={promptHistory}
-                    placement="inline"
-                    availableArtifacts={artifactSummaries}
-                    mentionsValue={composerMentions}
-                    onMentionsChange={setComposerMentions}
-                  />
+                </div>
+
+                <div
+                  ref={composerContainerRef}
+                  data-testid="chat-composer-container"
+                  className={`pointer-events-none relative z-20 col-start-1 row-start-2 pt-2 transition-[padding] duration-200 ${
+                    hasUsedCompareMode
+                      ? COMPARE_GUTTER_CLASS
+                      : 'px-2 sm:px-4 lg:px-6'
+                  }`}
+                >
+                  <div
+                    className={`pointer-events-auto mx-auto w-full transition-[max-width] duration-200 ${
+                      hasUsedCompareMode
+                        ? COMPARE_MAX_WIDTH_CLASS
+                        : 'max-w-[860px]'
+                    }`}
+                  >
+                    {responseRatingNotice && (
+                      <p
+                        role="status"
+                        data-testid="response-rating-notice"
+                        className="mb-2 text-center text-[12px] text-stone"
+                      >
+                        {responseRatingNotice}
+                      </p>
+                    )}
+                    {showLimitNotice && (
+                      <ConversationLimitNotice
+                        state={conversationLimit}
+                        onNewChat={() => {
+                          void navigate({ to: '/' })
+                        }}
+                        onViewPlans={() => {
+                          void navigate({ to: '/pricing' })
+                        }}
+                      />
+                    )}
+                    <Composer
+                      onSend={handleSend}
+                      onSendCompare={handleSendCompare}
+                      onStop={handleStop}
+                      isStreaming={isStreaming}
+                      disabled={
+                        navigationPending ||
+                        messageViewState === 'loading' ||
+                        messageViewState === 'error' ||
+                        limitReached
+                      }
+                      credits={credits}
+                      planId={activePlanId}
+                      value={composerDraft}
+                      onChange={setComposerDraft}
+                      modelValue={modelId}
+                      onModelChange={handleModelChange}
+                      skillValue={skillId}
+                      onSkillChange={setSkillId}
+                      compareEnabled={compareEnabled}
+                      onCompareEnabledChange={setCompareEnabled}
+                      compareModelIds={compareModelIds}
+                      onCompareModelIdsChange={setCompareModelIds}
+                      conversationId={conversationId}
+                      promptHistory={promptHistory}
+                      placement="inline"
+                      availableArtifacts={artifactSummaries}
+                      mentionsValue={composerMentions}
+                      onMentionsChange={setComposerMentions}
+                    />
+                  </div>
                 </div>
               </div>
             </div>

@@ -185,7 +185,7 @@ export const ModelColumn = memo(function ModelColumn({
     <div
       ref={cardRef}
       data-testid="model-column"
-      className="flex min-h-[140px] max-h-[640px] sm:max-h-[680px] min-w-0 max-w-full w-full flex-col overflow-hidden rounded-lg border border-hairline bg-pure-white"
+      className="flex min-h-[140px] max-h-[640px] max-sm:max-h-[min(640px,85dvh)] sm:max-h-[680px] min-w-0 max-w-full w-full flex-col overflow-hidden rounded-lg border border-hairline bg-pure-white"
     >
       <div
         data-testid="model-column-header"
@@ -215,7 +215,7 @@ export const ModelColumn = memo(function ModelColumn({
               type="button"
               data-testid={`stop-${generation.id}`}
               onClick={() => onStop(generation.id)}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-stone hover:bg-ink/5 hover:text-ink"
+              className="inline-flex h-9 w-9 sm:h-7 sm:w-7 items-center justify-center rounded-md text-stone hover:bg-ink/5 hover:text-ink"
               aria-label="Stop"
             >
               <HugeiconsIcon

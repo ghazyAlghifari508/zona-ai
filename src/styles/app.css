@@ -697,3 +697,110 @@ textarea::-webkit-scrollbar-button {
     color: CanvasText;
   }
 }
+
+.workspace-viewport {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--visual-viewport-top, 0px);
+  height: var(--visual-viewport-height, 100dvh);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+.workspace-header {
+  min-height: calc(3.5rem + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+}
+
+.chat-composer-viewport {
+  --composer-max-height: min(
+    420px,
+    calc(
+      var(--visual-viewport-height, 100dvh) -
+      5rem -
+      env(safe-area-inset-top) -
+      env(safe-area-inset-bottom)
+    )
+  );
+}
+
+.model-selector-sheet {
+  top: calc(
+    var(--visual-viewport-top, 0px) +
+    var(--visual-viewport-height, 100dvh)
+  );
+  left: 0;
+  transform: none;
+  translate: 0 -100%;
+  height: min(640px, var(--visual-viewport-height, 100dvh));
+  max-height: var(--visual-viewport-height, 100dvh);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-inline: max(0.75rem, env(safe-area-inset-left))
+    max(0.75rem, env(safe-area-inset-right));
+}
+
+.visualization-dialog {
+  top: max(
+    0.5rem,
+    calc(var(--visual-viewport-top, 0px) + env(safe-area-inset-top))
+  );
+  bottom: auto;
+  height: calc(
+    var(--visual-viewport-height, 100dvh) -
+    1rem -
+    env(safe-area-inset-top) -
+    env(safe-area-inset-bottom)
+  );
+}
+
+.chat-prose {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
+.chat-prose .katex-display {
+  max-width: 100%;
+}
+
+.chat-prose .katex-display > .katex {
+  min-width: max-content;
+}
+
+@media (min-width: 640px) {
+  .visualization-dialog {
+    top: max(
+      1.5rem,
+      calc(var(--visual-viewport-top, 0px) + env(safe-area-inset-top))
+    );
+    height: calc(
+      var(--visual-viewport-height, 100dvh) -
+      3rem -
+      env(safe-area-inset-top) -
+      env(safe-area-inset-bottom)
+    );
+  }
+}
+
+@media (min-width: 1024px) {
+  .workspace-header {
+    min-height: 3rem;
+  }
+}
+
+@media (max-width: 1279px) {
+  .artifact-canvas-pane[data-expanded="true"],
+  .artifact-canvas-pane[data-expanded="true"] .artifact-canvas-inner {
+    min-width: 100%;
+  }
+}
+
+@media (max-height: 500px) {
+  .model-selector-sheet {
+    padding-top: 0.5rem;
+    gap: 0;
+  }
+}
