@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { UserAvatar } from '@/components/ui/UserAvatar'
+import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
 import { authClient } from '@/lib/auth/auth-client'
 import { useDefaultSkill } from '@/lib/chat/skill-preference'
 import { getSkillDefinition, SKILL_IDS } from '@/lib/chat/skills'
@@ -264,6 +265,7 @@ function SettingsPage() {
                 </span>
                 <Link
                   to="/pricing"
+                  onClick={() => trackAnalyticsEvent('upgrade_clicked')}
                   className="rounded-md border border-notion-blue/30 bg-sky-tint px-2.5 py-1 text-[12px] font-semibold text-notion-blue transition-colors hover:bg-sky-tint/70"
                 >
                   Lihat Paket

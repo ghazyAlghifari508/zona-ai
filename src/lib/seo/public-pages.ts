@@ -23,6 +23,11 @@ export const PUBLIC_PAGES = {
     description:
       'Temukan panduan penggunaan ZonaLLM dan bantuan untuk mengatasi kendala penggunaan aplikasi.',
   },
+  '/privasi': {
+    title: 'Kebijakan Privasi — ZonaLLM',
+    description:
+      'Pelajari data analytics yang digunakan ZonaLLM serta cara mengizinkan, menolak, atau menarik persetujuan.',
+  },
 } as const
 
 export type PublicPath = keyof typeof PUBLIC_PAGES

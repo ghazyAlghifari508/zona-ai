@@ -4,6 +4,7 @@ import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 import { authClient } from '@/lib/auth/auth-client'
+import { beginAuthAttempt, clearAuthAttempt } from '@/lib/auth/auth-intent'
 
 export const Route = createFileRoute('/auth/sign-up')({
   beforeLoad: async () => {
@@ -22,17 +23,21 @@ function SignUp() {
   const handleGoogle = async () => {
     setLoading(true)
     setError(null)
+    beginAuthAttempt()
     try {
       const result = await authClient.signIn.social({
         provider: 'google',
-        callbackURL: '/',
+        callbackURL: '/auth/complete?result=login',
+        newUserCallbackURL: '/auth/complete?result=sign_up',
       })
       if (result?.error) {
+        clearAuthAttempt()
         setError(
           result.error.message ?? 'Gagal memulai pendaftaran dengan Google.',
         )
       }
     } catch {
+      clearAuthAttempt()
       setError('Terjadi kesalahan saat memulai pendaftaran. Silakan coba lagi.')
     } finally {
       setLoading(false)
@@ -120,8 +125,11 @@ function SignUp() {
 
         {/* Legal notice */}
         <p className="mt-6 text-[11.5px] leading-relaxed text-stone">
-          Dengan mendaftar, Anda menyetujui Ketentuan Layanan dan Kebijakan
-          Privasi ZonaLLM.
+          Dengan mendaftar, Anda menyetujui Ketentuan Layanan dan{' '}
+          <Link to="/privasi" className="underline underline-offset-2">
+            Kebijakan Privasi ZonaLLM
+          </Link>
+          .
         </p>
       </div>
     </div>

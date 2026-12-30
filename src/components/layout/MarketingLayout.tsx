@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { GlobalNav } from './GlobalNav'
 
@@ -67,6 +68,11 @@ export function MarketingLayout({
           {children}
         </div>
       </main>
+      <footer className="border-t border-hairline px-4 py-5 text-center text-[12px] text-graphite">
+        <Link to="/privasi" className="underline underline-offset-2">
+          Kebijakan Privasi
+        </Link>
+      </footer>
     </div>
   )
 }

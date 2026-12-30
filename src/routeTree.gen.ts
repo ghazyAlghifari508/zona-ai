@@ -19,6 +19,7 @@ import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FeedbackRouteImport } from './routes/feedback'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivasiRouteImport } from './routes/privasi'
 import { Route as ReadyzRouteImport } from './routes/readyz'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
@@ -28,6 +29,7 @@ import { Route as AdminFeedbackRouteImport } from './routes/admin/feedback'
 import { Route as AdminModelsRouteImport } from './routes/admin/models'
 import { Route as AdminPaymentsRouteImport } from './routes/admin/payments'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
+import { Route as AuthCompleteRouteImport } from './routes/auth/complete'
 import { Route as AuthSignInRouteImport } from './routes/auth/sign-in'
 import { Route as AuthSignUpRouteImport } from './routes/auth/sign-up'
 import { Route as ChatIndexRouteImport } from './routes/chat/index'
@@ -95,6 +97,11 @@ const PricingRoute = PricingRouteImport.update({
   path: '/pricing',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivasiRoute = PrivasiRouteImport.update({
+  id: '/privasi',
+  path: '/privasi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReadyzRoute = ReadyzRouteImport.update({
   id: '/readyz',
   path: '/readyz',
@@ -139,6 +146,11 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
   id: '/users',
   path: '/users',
   getParentRoute: () => AdminRoute,
+} as any)
+const AuthCompleteRoute = AuthCompleteRouteImport.update({
+  id: '/auth/complete',
+  path: '/auth/complete',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthSignInRoute = AuthSignInRouteImport.update({
   id: '/auth/sign-in',
@@ -235,6 +247,7 @@ export interface FileRoutesByFullPath {
   '/feedback': typeof FeedbackRoute
   '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/privasi': typeof PrivasiRoute
   '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
@@ -243,6 +256,7 @@ export interface FileRoutesByFullPath {
   '/admin/models': typeof AdminModelsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -271,6 +285,7 @@ export interface FileRoutesByTo {
   '/feedback': typeof FeedbackRoute
   '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/privasi': typeof PrivasiRoute
   '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
@@ -279,6 +294,7 @@ export interface FileRoutesByTo {
   '/admin/models': typeof AdminModelsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -309,6 +325,7 @@ export interface FileRoutesById {
   '/feedback': typeof FeedbackRoute
   '/healthz': typeof HealthzRoute
   '/pricing': typeof PricingRoute
+  '/privasi': typeof PrivasiRoute
   '/readyz': typeof ReadyzRoute
   '/settings': typeof SettingsRoute
   '/admin/audit-log': typeof AdminAuditLogRoute
@@ -317,6 +334,7 @@ export interface FileRoutesById {
   '/admin/models': typeof AdminModelsRoute
   '/admin/payments': typeof AdminPaymentsRoute
   '/admin/users': typeof AdminUsersRoute
+  '/auth/complete': typeof AuthCompleteRoute
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/sign-up': typeof AuthSignUpRoute
   '/chat/$conversationId': typeof ChatConversationIdRoute
@@ -348,6 +366,7 @@ export interface FileRouteTypes {
     | '/feedback'
     | '/healthz'
     | '/pricing'
+    | '/privasi'
     | '/readyz'
     | '/settings'
     | '/admin/audit-log'
@@ -356,6 +375,7 @@ export interface FileRouteTypes {
     | '/admin/models'
     | '/admin/payments'
     | '/admin/users'
+    | '/auth/complete'
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
@@ -384,6 +404,7 @@ export interface FileRouteTypes {
     | '/feedback'
     | '/healthz'
     | '/pricing'
+    | '/privasi'
     | '/readyz'
     | '/settings'
     | '/admin/audit-log'
@@ -392,6 +413,7 @@ export interface FileRouteTypes {
     | '/admin/models'
     | '/admin/payments'
     | '/admin/users'
+    | '/auth/complete'
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
@@ -421,6 +443,7 @@ export interface FileRouteTypes {
     | '/feedback'
     | '/healthz'
     | '/pricing'
+    | '/privasi'
     | '/readyz'
     | '/settings'
     | '/admin/audit-log'
@@ -429,6 +452,7 @@ export interface FileRouteTypes {
     | '/admin/models'
     | '/admin/payments'
     | '/admin/users'
+    | '/auth/complete'
     | '/auth/sign-in'
     | '/auth/sign-up'
     | '/chat/$conversationId'
@@ -459,8 +483,10 @@ export interface RootRouteChildren {
   FeedbackRoute: typeof FeedbackRoute
   HealthzRoute: typeof HealthzRoute
   PricingRoute: typeof PricingRoute
+  PrivasiRoute: typeof PrivasiRoute
   ReadyzRoute: typeof ReadyzRoute
   SettingsRoute: typeof SettingsRoute
+  AuthCompleteRoute: typeof AuthCompleteRoute
   AuthSignInRoute: typeof AuthSignInRoute
   AuthSignUpRoute: typeof AuthSignUpRoute
   ChatConversationIdRoute: typeof ChatConversationIdRoute
@@ -551,6 +577,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PricingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privasi': {
+      id: '/privasi'
+      path: '/privasi'
+      fullPath: '/privasi'
+      preLoaderRoute: typeof PrivasiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/readyz': {
       id: '/readyz'
       path: '/readyz'
@@ -613,6 +646,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/users'
       preLoaderRoute: typeof AdminUsersRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/auth/complete': {
+      id: '/auth/complete'
+      path: '/auth/complete'
+      fullPath: '/auth/complete'
+      preLoaderRoute: typeof AuthCompleteRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/auth/sign-in': {
       id: '/auth/sign-in'
@@ -762,8 +802,10 @@ const rootRouteChildren: RootRouteChildren = {
   FeedbackRoute: FeedbackRoute,
   HealthzRoute: HealthzRoute,
   PricingRoute: PricingRoute,
+  PrivasiRoute: PrivasiRoute,
   ReadyzRoute: ReadyzRoute,
   SettingsRoute: SettingsRoute,
+  AuthCompleteRoute: AuthCompleteRoute,
   AuthSignInRoute: AuthSignInRoute,
   AuthSignUpRoute: AuthSignUpRoute,
   ChatConversationIdRoute: ChatConversationIdRoute,

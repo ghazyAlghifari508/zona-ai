@@ -2,6 +2,7 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
+import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
 import { loadSnapJs } from '@/lib/midtrans/snap-client'
 import type { EntitlementModel } from '@/lib/pricing/entitlement'
 import {
@@ -477,6 +478,12 @@ export function PricingSection({
               premiumModels={premiumModels}
               onPurchase={(billingPeriod) => {
                 if (isPurchasablePlan(plan.id)) {
+                  if (
+                    planRank(plan.id) > planRank(activePlanId) ||
+                    (plan.id === activePlanId && isTrialGoverning)
+                  ) {
+                    trackAnalyticsEvent('upgrade_clicked')
+                  }
                   void handlePurchase(plan.id, billingPeriod)
                 }
               }}

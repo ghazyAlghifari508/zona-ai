@@ -5,11 +5,11 @@ export function securityHeaders(nonce: string, snapOrigin?: string): Headers {
   return new Headers({
     'Content-Security-Policy': [
       "default-src 'self'",
-      `script-src ${scripts}`,
+      `script-src ${scripts} https://www.googletagmanager.com`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https:",
-      `connect-src 'self'${snapOrigin ? ` ${snapOrigin}` : ''}`,
+      `connect-src 'self'${snapOrigin ? ` ${snapOrigin}` : ''} https://www.googletagmanager.com https://www.google-analytics.com https://region1.google-analytics.com https://analytics.google.com`,
       `frame-src ${snapOrigin ?? "'none'"}`,
       "frame-ancestors 'none'",
       "object-src 'none'",

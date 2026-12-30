@@ -107,6 +107,14 @@ cloudflared is configured with Access token validation at the tunnel connector. 
 
 Variabel berikut diatur otomatis oleh image dan tidak perlu diisi di Altare: `NODE_ENV=production`, `DATABASE_URL`, `ZONA_LOCAL_DATABASE=1`, `NINE_ROUTER_BASE_URL=http://127.0.0.1:20128/v1`.
 
+### Konfigurasi analytics untuk build produksi
+
+`VITE_GA_MEASUREMENT_ID` adalah variabel publik yang disisipkan ke asset browser ketika workflow membangun image. Job image CI menggunakan `G-WRK8ND67MS`; variabel ini tidak perlu ditambahkan di Altare karena nilai runtime baru tidak dapat mengubah asset yang sudah dibangun. Ubah sumber build CI jika Measurement ID berganti.
+
+Di lokal, biarkan `VITE_GA_MEASUREMENT_ID` tidak diatur agar development tidak mengirim data ke stream produksi. Untuk pengujian analytics lokal, gunakan Measurement ID stream pengujian di `.env.local` dan set `VITE_GA_DEBUG_MODE=true` untuk DebugView. Jangan gunakan Measurement ID produksi untuk uji lokal.
+
+Sebelum menerima data produksi, pemilik properti GA4 perlu meninjau Web data stream untuk Measurement ID tersebut, memastikan Enhanced Measurement nonaktif sampai tiap fitur disetujui, dan memeriksa Realtime/DebugView. Implementasi mengirim page view secara manual dengan `send_page_view=false`; Google mendokumentasikan bahwa page view berbasis perubahan history tetap dapat berjalan jika Enhanced Measurement aktif.
+
 ## Credential management
 
 - **Jangan pernah menyimpan kredensial di kode sumber, Git history, log, atau Docker image.**

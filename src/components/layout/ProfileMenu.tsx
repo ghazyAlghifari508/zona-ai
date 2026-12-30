@@ -91,6 +91,21 @@ export function ProfileMenu({ user }: Props) {
             Bantuan
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuItem asChild className="sm:hidden">
+          <Link
+            to="/privasi"
+            data-testid="profile-privacy"
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] text-ink cursor-pointer transition-colors duration-200 hover:bg-ink/5 focus:bg-ink/5"
+          >
+            <HugeiconsIcon
+              icon={Shield01Icon}
+              size={16}
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            Privasi
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link
             to="/settings"

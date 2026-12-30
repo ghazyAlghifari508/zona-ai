@@ -384,6 +384,7 @@ function ChatHome() {
                   <Link to="/pricing">Harga &amp; Paket</Link>
                   <Link to="/faq">FAQ</Link>
                   <Link to="/bantuan">Bantuan</Link>
+                  <Link to="/privasi">Privasi</Link>
                 </nav>
               )}
               {authError && (

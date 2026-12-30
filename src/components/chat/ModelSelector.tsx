@@ -21,6 +21,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
 import {
   isCompareModelBlocked,
   isCompareSelectionValid,
@@ -468,6 +469,7 @@ export function ModelSelector({
           <a
             data-testid="model-upgrade-link"
             href="/pricing"
+            onClick={() => trackAnalyticsEvent('upgrade_clicked')}
             className="text-[10px] font-semibold text-notion-blue underline underline-offset-2"
           >
             Upgrade

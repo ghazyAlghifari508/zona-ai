@@ -32,6 +32,7 @@ import {
 } from '@/lib/ai/artifact-stream'
 import { parseStreamEvent } from '@/lib/ai/multiplex'
 import { parseSseDataLine } from '@/lib/ai/sse-hardening'
+import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
 import {
   consumeArtifactEventResponse,
   stopConfirmedCompareGenerations,
@@ -396,6 +397,11 @@ function ChatThread() {
       hasActiveGeneration(query.state.data) ? 1500 : false,
   })
   const messages = messagesQuery.data
+  const hasAcceptedUserMessageRef = useRef(
+    messages.some(
+      (message) => message.role === 'user' && message.promptAccepted !== false,
+    ),
+  )
   const promptHistory = useMemo(
     () => getAcceptedPromptHistory(messages),
     [messages],
@@ -407,7 +413,22 @@ function ChatThread() {
       typeof update === 'function' ? update(current ?? []) : update,
     )
   }
-  const markPromptAccepted = (messageId: string) => {
+  const markPromptAccepted = (messageId: string, compareStarted = false) => {
+    const currentMessages =
+      queryClient.getQueryData<ChatMessage[]>(messageQueryKey) ?? messages
+    const priorAcceptedUserMessage = currentMessages.some(
+      (message) =>
+        message.id !== messageId &&
+        message.role === 'user' &&
+        message.promptAccepted !== false,
+    )
+    if (!hasAcceptedUserMessageRef.current) {
+      if (!priorAcceptedUserMessage) {
+        trackAnalyticsEvent('chat_started')
+      }
+      hasAcceptedUserMessageRef.current = true
+    }
+    if (compareStarted) trackAnalyticsEvent('compare_started')
     setMessages((current) =>
       current.map((message) =>
         message.id === messageId
@@ -714,6 +735,7 @@ function ChatThread() {
     }),
   )
   const handleModelChange = (id: string) => {
+    trackAnalyticsEvent('model_selected')
     setModelId(id)
     void setConversationModel({
       data: { id: conversationId, modelId: id },
@@ -1198,7 +1220,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })) as Response
-      markPromptAccepted(userMsg.id)
+      markPromptAccepted(userMsg.id, true)
 
       const reader = response.body?.getReader()
       if (!reader) throw new Error('Response stream not readable')
@@ -1397,6 +1419,7 @@ function ChatThread() {
       let streamCancelled = false
       let searchState: WebSearchActivityState | undefined
       let sawSearchStatus = false
+      let searchAnalyticsTracked = false
       const advanceSearchToGenerating = () => {
         const next = transitionSearchPhase(searchState, 'generating')
         if (next && next !== searchState) {
@@ -1419,6 +1442,10 @@ function ChatThread() {
               sawSearchStatus = true
               searchState = applySearchEvent(searchState, event)
               if (event.phase === 'started') {
+                if (!searchAnalyticsTracked) {
+                  trackAnalyticsEvent('web_search_used')
+                  searchAnalyticsTracked = true
+                }
                 activityState = pauseResponseWaitingClock(activityState)
               } else if (
                 event.phase === 'completed' ||
@@ -1861,7 +1888,7 @@ function ChatThread() {
           enableWebSearch: enableWebSearch ?? false,
         },
       })
-      markPromptAccepted(userMsg.id)
+      markPromptAccepted(userMsg.id, true)
       refreshConversationList()
       setTimeout(refreshConversationList, 3000)
 
@@ -2069,7 +2096,7 @@ function ChatThread() {
         },
       })) as Response
       accepted = true
-      markPromptAccepted(userMsg.id)
+      markPromptAccepted(userMsg.id, true)
       const comparisonRunId = response.headers.get('X-Comparison-Id')
       if (comparisonRunId) {
         setMessages((current) =>
@@ -2107,6 +2134,7 @@ function ChatThread() {
       let buffer = ''
       let sharedSearchState: WebSearchActivityState | undefined
       let sawCompareSearchStatus = false
+      let compareSearchAnalyticsTracked = false
       const genIdToIndex = new Map<string, number>()
       const modelStats = new Map<
         string,
@@ -2142,6 +2170,10 @@ function ChatThread() {
               sharedSearchState = applySearchEvent(sharedSearchState, event)
               const nextShared = sharedSearchState
               if (event.phase === 'started') {
+                if (!compareSearchAnalyticsTracked) {
+                  trackAnalyticsEvent('web_search_used')
+                  compareSearchAnalyticsTracked = true
+                }
                 for (let idx = 0; idx < modelActivities.length; idx += 1) {
                   modelActivities[idx] = pauseResponseWaitingClock(
                     modelActivities[idx],
@@ -3405,6 +3437,7 @@ function ChatThread() {
                           void navigate({ to: '/' })
                         }}
                         onViewPlans={() => {
+                          trackAnalyticsEvent('upgrade_clicked')
                           void navigate({ to: '/pricing' })
                         }}
                       />
@@ -3465,6 +3498,7 @@ function ChatThread() {
         open={upgradeOpen}
         onOpenChange={setUpgradeOpen}
         onViewPlans={() => {
+          trackAnalyticsEvent('upgrade_clicked')
           setUpgradeOpen(false)
           void navigate({ to: '/pricing' })
         }}

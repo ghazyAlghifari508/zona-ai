@@ -7,6 +7,7 @@ import {
   Scripts,
   useRouter,
 } from '@tanstack/react-router'
+import { AnalyticsConsentManager } from '@/components/analytics/AnalyticsConsentManager'
 import { ErrorView } from '@/components/layout/ErrorView'
 import { NotFoundView } from '@/components/layout/NotFoundView'
 import { NOINDEX } from '@/lib/seo/public-pages'
@@ -83,7 +84,9 @@ function Root() {
       </head>
       <body>
         <QueryClientProvider client={queryClient}>
-          <Outlet />
+          <AnalyticsConsentManager>
+            <Outlet />
+          </AnalyticsConsentManager>
         </QueryClientProvider>
         <Scripts />
       </body>

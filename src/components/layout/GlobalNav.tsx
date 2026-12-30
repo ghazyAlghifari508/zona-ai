@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useContext } from 'react'
+import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
 import type { PlanId } from '@/lib/pricing/plans'
 import { getPricingSummaryFn } from '@/server/functions/payments'
 import { ProfileMenu } from './ProfileMenu'
@@ -90,6 +91,12 @@ export function GlobalNav({
         >
           Bantuan
         </Link>
+        <Link
+          to="/privasi"
+          className="flex h-8 items-center rounded-full px-3 text-[13px] font-medium text-ink/60 transition-colors duration-200 hover:bg-ink/5 hover:text-ink"
+        >
+          Privasi
+        </Link>
       </div>
 
       {mode === 'marketing' ? (
@@ -111,6 +118,11 @@ export function GlobalNav({
           <Link
             to="/pricing"
             data-testid="topnav-upgrade"
+            onClick={() => {
+              if (effectivePlanId === 'free') {
+                trackAnalyticsEvent('upgrade_clicked')
+              }
+            }}
             className="flex h-8 shrink-0 whitespace-nowrap items-center rounded-full border border-notion-blue/20 bg-sky-tint px-3 sm:px-4 text-[13px] font-semibold text-notion-blue transition-colors duration-200 hover:bg-sky-tint/70"
           >
             {planLabel}

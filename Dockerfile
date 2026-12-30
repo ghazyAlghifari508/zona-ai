@@ -5,6 +5,7 @@ RUN bun install --frozen-lockfile
 
 FROM dependencies AS build
 COPY . .
+ARG VITE_GA_MEASUREMENT_ID
 RUN bun run build && bun build deploy/config.ts deploy/database.ts deploy/gateway.ts deploy/storage.ts src/lib/db/catalog-cli.ts --target=bun --entry-naming='[name].[ext]' --outdir=/out
 
 FROM decolua/9router:0.6.3@sha256:7a64df2a3ab1bade7a2177c368b4c2d3e3f3f41f2896d207a7f89bde446210ea AS router
