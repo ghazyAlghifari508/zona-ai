@@ -393,7 +393,7 @@ function MessageListView({
           hasUsedCompareMode
             ? `${COMPARE_MAX_WIDTH_CLASS} ${COMPARE_GUTTER_CLASS}`
             : 'max-w-[860px] px-4 lg:px-6'
-        } pt-2 ${scrollRef ? 'pb-4' : 'pb-6'}`}
+        } pt-2 ${scrollRef ? 'pb-[calc(1rem+var(--chat-composer-overlap,0px))]' : 'pb-6'}`}
       >
         {shouldVirtualize ? (
           <div

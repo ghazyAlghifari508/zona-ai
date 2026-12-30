@@ -6,7 +6,14 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { ArtifactCanvas } from '@/components/artifacts/ArtifactCanvas'
 import { ConversationArtifactLayout } from '@/components/artifacts/ConversationArtifactLayout'
 import { Composer } from '@/components/chat/Composer'
@@ -276,6 +283,24 @@ function ChatThread() {
     select: (state) => state.isLoading,
   })
   const scrollRef = useRef<HTMLDivElement>(null)
+  const composerContainerRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    const composer = composerContainerRef.current
+    if (!viewport || !composer) return
+
+    const measure = () => {
+      viewport.style.setProperty(
+        '--chat-composer-overlap',
+        `${composer.getBoundingClientRect().height}px`,
+      )
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(composer)
+    return () => observer.disconnect()
+  }, [])
   const activeConversationRef = useRef(conversationId)
   const forceMessageRefreshRef = useRef(false)
   // Message and generation ids the user stopped on purpose.
@@ -3270,11 +3295,11 @@ function ChatThread() {
         <ConversationArtifactLayout
           canvasOpen={artifactWorkspace.isArtifactPanelOpen}
           chatPane={
-            <>
+            <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <div
                 ref={scrollRef}
                 data-testid="chat-messages-scroll-area"
-                className="zona-scroll flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                className="zona-scroll col-start-1 row-start-1 row-span-2 flex min-h-0 min-w-0 flex-col overflow-x-hidden overflow-y-auto"
               >
                 <header
                   className={`sticky top-0 z-10 flex h-12 shrink-0 items-center justify-end bg-pure-white transition-[padding] duration-200 pl-14 lg:pl-6 ${
@@ -3314,13 +3339,14 @@ function ChatThread() {
               </div>
 
               <div
+                ref={composerContainerRef}
                 data-testid="chat-composer-container"
-                className={`relative z-20 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 transition-[padding] duration-200 ${
+                className={`pointer-events-none relative z-20 col-start-1 row-start-2 pt-2 transition-[padding] duration-200 ${
                   hasUsedCompareMode ? COMPARE_GUTTER_CLASS : 'px-4 lg:px-6'
                 }`}
               >
                 <div
-                  className={`mx-auto w-full transition-[max-width] duration-200 ${
+                  className={`pointer-events-auto mx-auto w-full transition-[max-width] duration-200 ${
                     hasUsedCompareMode
                       ? COMPARE_MAX_WIDTH_CLASS
                       : 'max-w-[860px]'
@@ -3378,7 +3404,7 @@ function ChatThread() {
                   />
                 </div>
               </div>
-            </>
+            </div>
           }
           canvasPane={
             <ArtifactCanvas
