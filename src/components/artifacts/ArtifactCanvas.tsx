@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -11,7 +13,11 @@ import {
   getStoredArtifactChecklist,
   setStoredArtifactChecklist,
 } from '@/lib/artifacts/checklist-toggle'
-import type { ArtifactDetail, ArtifactSummary } from '@/lib/artifacts/contracts'
+import {
+  type ArtifactDetail,
+  type ArtifactSummary,
+  isNativeDocumentKind,
+} from '@/lib/artifacts/contracts'
 import {
   type ArtifactWorkspaceState,
   artifactVersionKey,
@@ -19,6 +25,10 @@ import {
 import { ArtifactHeader } from './ArtifactHeader'
 import { ArtifactTabs } from './ArtifactTabs'
 import { useArtifactContent } from './useArtifactContent'
+
+const PdfPreview = lazy(() => import('./PdfPreview'))
+const DocxPreview = lazy(() => import('./DocxPreview'))
+const XlsxPreview = lazy(() => import('./XlsxPreview'))
 
 export type ArtifactCanvasProps = {
   summaries: ArtifactSummary[]
@@ -145,10 +155,16 @@ function ActiveArtifactCanvas({
   const activeVersionId =
     workspace.activeVersionByArtifactId[activeSummary.artifactId] ??
     activeSummary.currentVersionId
+  const selectedVersion =
+    versions.find((v) => v.versionId === activeVersionId) ?? null
+  const isNativeDocument = isNativeDocumentKind(activeSummary.kind)
+  const activeAttachmentId =
+    selectedVersion?.attachmentId ?? activeSummary.attachmentId
+  const activeFileName = selectedVersion?.fileName ?? activeSummary.fileName
   const content = useArtifactContent({
     artifactId: activeSummary.artifactId,
     versionId: activeVersionId,
-    enabled: activeVersionId.length > 0,
+    enabled: !isNativeDocument && activeVersionId.length > 0,
   })
   const previewRef = useRef<HTMLDivElement>(null)
   const versionKey = artifactVersionKey(
@@ -276,52 +292,94 @@ function ActiveArtifactCanvas({
         />
       </div>
 
-      <div
-        ref={previewRef}
-        data-testid="artifact-preview"
-        className="zona-scroll min-h-0 flex-1 overflow-auto bg-pure-white p-4"
-      >
-        {content.isPending ? (
-          <p role="status" data-testid="artifact-preview-loading">
-            Loading artifact preview…
-          </p>
-        ) : content.error ? (
-          <div role="alert" data-testid="artifact-preview-error">
-            <p>{content.error}</p>
-            <button
-              type="button"
-              aria-label={`Retry loading ${activeSummary.title}`}
-              data-testid="artifact-preview-retry"
-              onClick={() => content.refetch()}
-              className="mt-2 inline-flex h-8 items-center rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-medium text-ink"
-            >
-              Retry
-            </button>
-          </div>
-        ) : (
-          <>
-            {checklistProgress && checklistProgress.total > 0 && (
-              <div className="mb-4 flex items-center gap-3 text-[12px] text-stone">
-                <progress
-                  aria-label="Checklist progress"
-                  value={checklistProgress.completed}
-                  max={checklistProgress.total}
-                  className="h-1.5 min-w-0 flex-1 accent-notion-blue"
-                />
-                <span aria-live="polite">
-                  {checklistProgress.completed}/{checklistProgress.total}{' '}
-                  selesai
-                </span>
-              </div>
+      {isNativeDocument ? (
+        <div
+          data-testid="artifact-preview"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pure-white"
+        >
+          <Suspense
+            fallback={
+              <p
+                role="status"
+                data-testid="artifact-preview-loading"
+                className="p-4 text-[13px] text-stone"
+              >
+                Memuat pratinjau dokumen…
+              </p>
+            }
+          >
+            {activeSummary.kind === 'pdf' ? (
+              <PdfPreview
+                artifactId={activeSummary.artifactId}
+                versionId={activeVersionId}
+                attachmentId={activeAttachmentId}
+                fileName={activeFileName}
+              />
+            ) : activeSummary.kind === 'docx' ? (
+              <DocxPreview
+                artifactId={activeSummary.artifactId}
+                versionId={activeVersionId}
+                attachmentId={activeAttachmentId}
+                fileName={activeFileName}
+              />
+            ) : (
+              <XlsxPreview
+                artifactId={activeSummary.artifactId}
+                versionId={activeVersionId}
+                attachmentId={activeAttachmentId}
+                fileName={activeFileName}
+              />
             )}
-            <MarkdownContent
-              text={previewSource}
-              taskOverrides={checklistState}
-              onToggleTask={handleToggleTask}
-            />
-          </>
-        )}
-      </div>
+          </Suspense>
+        </div>
+      ) : (
+        <div
+          ref={previewRef}
+          data-testid="artifact-preview"
+          className="zona-scroll min-h-0 flex-1 overflow-auto bg-pure-white p-4"
+        >
+          {content.isPending ? (
+            <p role="status" data-testid="artifact-preview-loading">
+              Loading artifact preview…
+            </p>
+          ) : content.error ? (
+            <div role="alert" data-testid="artifact-preview-error">
+              <p>{content.error}</p>
+              <button
+                type="button"
+                aria-label={`Retry loading ${activeSummary.title}`}
+                data-testid="artifact-preview-retry"
+                onClick={() => content.refetch()}
+                className="mt-2 inline-flex h-8 items-center rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-medium text-ink"
+              >
+                Retry
+              </button>
+            </div>
+          ) : (
+            <>
+              {checklistProgress && checklistProgress.total > 0 && (
+                <div className="mb-4 flex items-center gap-3 text-[12px] text-stone">
+                  <progress
+                    aria-label="Checklist progress"
+                    value={checklistProgress.completed}
+                    max={checklistProgress.total}
+                    className="h-1.5 min-w-0 flex-1 accent-notion-blue"
+                  />
+                  <span aria-live="polite">
+                    {checklistProgress.completed}/{checklistProgress.total}{' '}
+                    selesai
+                  </span>
+                </div>
+              )}
+              <MarkdownContent
+                text={previewSource}
+                taskOverrides={checklistState}
+                onToggleTask={handleToggleTask}
+              />
+            </>
+          )}
+        </div>
+      )}
     </section>
   )
 }

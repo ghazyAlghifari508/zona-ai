@@ -1,7 +1,13 @@
 import { Download01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { FileSpreadsheet, FileText } from 'lucide-react'
 import type { KeyboardEvent, MouseEvent } from 'react'
-import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
+import {
+  type ArtifactDescriptor,
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from '@/lib/artifacts/contracts'
 import type { ArtifactKind } from '@/lib/chat/skills'
 
 type LegacyArtifactDescriptor = {
@@ -25,13 +31,48 @@ export function formatFileSize(bytes: number): string {
   return `${mb.toFixed(1)} MB`
 }
 
+function getFileTypeMeta(
+  artifact: ArtifactDescriptor | LegacyArtifactDescriptor,
+): {
+  label: string
+  toneClass: string
+  iconKind: 'pdf' | 'docx' | 'xlsx' | 'markdown'
+} {
+  if (artifact.kind === 'pdf' || artifact.mimeType === PDF_MIME_TYPE) {
+    return {
+      label: 'PDF',
+      toneClass: 'text-coral',
+      iconKind: 'pdf',
+    }
+  }
+  if (artifact.kind === 'docx' || artifact.mimeType === DOCX_MIME_TYPE) {
+    return {
+      label: 'DOCX',
+      toneClass: 'text-notion-blue',
+      iconKind: 'docx',
+    }
+  }
+  if (artifact.kind === 'xlsx' || artifact.mimeType === XLSX_MIME_TYPE) {
+    return {
+      label: 'XLSX',
+      toneClass: 'text-emerald-700 dark:text-emerald-400',
+      iconKind: 'xlsx',
+    }
+  }
+  return {
+    label:
+      artifact.mimeType === 'text/markdown'
+        ? 'Markdown'
+        : (artifact.fileName.split('.').pop()?.toUpperCase() ?? 'File'),
+    toneClass: 'text-ink',
+    iconKind: 'markdown',
+  }
+}
+
 export function FileCard({ artifact, onOpen }: FileCardProps) {
   const downloadUrl = `/api/attachments/${artifact.attachmentId}?download=1`
   const openableArtifact = 'artifactId' in artifact ? artifact : null
-  const badgeLabel =
-    artifact.mimeType === 'text/markdown'
-      ? 'Markdown'
-      : (artifact.fileName.split('.').pop()?.toUpperCase() ?? 'File')
+  const fileMeta = getFileTypeMeta(artifact)
 
   const openArtifact = () => {
     if (openableArtifact) onOpen?.(openableArtifact)
@@ -45,33 +86,48 @@ export function FileCard({ artifact, onOpen }: FileCardProps) {
     event.stopPropagation()
   }
 
+  const icon =
+    fileMeta.iconKind === 'xlsx' ? (
+      <FileSpreadsheet size={18} strokeWidth={1.75} aria-hidden="true" />
+    ) : fileMeta.iconKind === 'pdf' || fileMeta.iconKind === 'docx' ? (
+      <FileText size={18} strokeWidth={1.75} aria-hidden="true" />
+    ) : (
+      <HugeiconsIcon
+        icon={File01Icon}
+        size={18}
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+    )
+
   const content = (
     <>
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-hairline bg-paper text-ink">
-        <HugeiconsIcon
-          icon={File01Icon}
-          size={20}
-          strokeWidth={1.75}
-          aria-hidden="true"
-        />
+      <div
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-paper ${fileMeta.toneClass}`}
+      >
+        {icon}
       </div>
 
       <div className="min-w-0 text-left">
         <p
           data-testid="artifact-file-name"
-          className="truncate text-[14px] font-semibold text-ink"
+          className="truncate text-[13.5px] font-semibold leading-tight text-ink"
           title={artifact.fileName}
         >
           {artifact.fileName}
         </p>
         <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-stone">
-          <span className="rounded bg-paper px-1.5 py-0.2 font-mono text-[10px] font-medium uppercase text-stone">
-            {badgeLabel}
+          <span className="font-medium uppercase tracking-[0.02em]">
+            {fileMeta.label}
           </span>
-          <span aria-hidden="true">•</span>
-          <span data-testid="artifact-file-size">
-            {formatFileSize(artifact.fileSize)}
-          </span>
+          {artifact.fileSize > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span data-testid="artifact-file-size">
+                {formatFileSize(artifact.fileSize)}
+              </span>
+            </>
+          )}
         </div>
       </div>
     </>
@@ -80,19 +136,21 @@ export function FileCard({ artifact, onOpen }: FileCardProps) {
   return (
     <div
       data-testid="artifact-file-card"
-      className="my-3 flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-hairline bg-pure-white p-2 transition-colors hover:border-hairline-strong"
+      data-file-format={fileMeta.iconKind}
+      className="my-2.5 flex w-full max-w-md items-center justify-between gap-2 rounded-xl border border-hairline bg-pure-white px-2 py-1.5 transition-colors duration-200 hover:border-hairline-strong"
     >
       {openableArtifact && onOpen ? (
         <button
           type="button"
           onClick={openArtifact}
           onKeyDown={handleOpenKeyDown}
-          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-1.5 text-left hover:bg-paper"
+          aria-label={`Buka ${artifact.fileName}`}
+          className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 text-left transition-colors duration-150 hover:bg-paper focus-visible:outline-2 focus-visible:outline-notion-blue"
         >
           {content}
         </button>
       ) : (
-        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-1.5">
+        <div className="flex min-h-10 min-w-0 flex-1 items-center gap-2.5 px-1.5 py-1">
           {content}
         </div>
       )}
@@ -100,17 +158,18 @@ export function FileCard({ artifact, onOpen }: FileCardProps) {
       <a
         href={downloadUrl}
         download={artifact.fileName}
+        aria-label={`Download ${artifact.fileName}`}
+        title={`Unduh ${artifact.fileName}`}
         data-testid="artifact-download-btn"
         onClick={stopDownloadPropagation}
-        className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink transition-colors duration-150 hover:bg-paper"
+        className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-hairline bg-pure-white text-stone transition-colors duration-150 hover:border-hairline-strong hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-notion-blue"
       >
         <HugeiconsIcon
           icon={Download01Icon}
-          size={15}
+          size={16}
           strokeWidth={1.75}
           aria-hidden="true"
         />
-        <span>Download</span>
       </a>
     </div>
   )

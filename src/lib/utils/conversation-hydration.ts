@@ -2,7 +2,10 @@ import type {
   ChatMessage,
   ChatMessageArtifactGeneration,
 } from '../../components/chat/MessageList'
-import type { ArtifactDescriptor } from '../artifacts/contracts'
+import {
+  type ArtifactDescriptor,
+  isNativeDocumentKind,
+} from '../artifacts/contracts'
 import type { SafeArtifactMention } from '../artifacts/mentions'
 import type {
   DislikeReason,
@@ -133,6 +136,10 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
         Boolean(candidate.artifact) ||
         artifactKindForSkill(candidate.skillId ?? 'none') !== null,
     )
+    const hasNativeDocArtifact = allArtifactRuns.some(
+      (candidate) =>
+        candidate.artifact && isNativeDocumentKind(candidate.artifact.kind),
+    )
     const artifactRuns = allArtifactRuns.filter(
       (candidate, index) =>
         candidate.status !== 'failed' ||
@@ -146,7 +153,7 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
                 (candidate.sourceArtifactId ?? null),
           ),
     )
-    if (!compRunId && artifactRuns.length > 0) {
+    if (!compRunId && artifactRuns.length > 0 && !hasNativeDocArtifact) {
       const artifactGenerations = artifactRuns.flatMap((candidate) => {
         const kind =
           candidate.artifact?.kind ??

@@ -15,6 +15,26 @@ export function getArtifactStatusText(
   phase: ArtifactPhase,
   section?: string,
 ): string {
+  if (kind === 'pdf' || kind === 'docx' || kind === 'xlsx') {
+    const label =
+      kind === 'pdf' ? 'PDF' : kind === 'docx' ? 'Word (DOCX)' : 'Excel (XLSX)'
+    switch (phase) {
+      case 'preparing':
+        return `Menyiapkan ${label}...`
+      case 'generating':
+        return `Membuat file ${label}...`
+      case 'validating':
+        return `Memvalidasi file ${label}...`
+      case 'saving':
+        return `Menyimpan file ${label}...`
+      case 'completed':
+        return `File ${label} selesai dibuat.`
+      case 'failed':
+        return `Pembuatan file ${label} gagal.`
+      case 'cancelled':
+        return `Pembuatan file ${label} dibatalkan.`
+    }
+  }
   if (kind === 'agent-skill') {
     switch (phase) {
       case 'preparing':

@@ -654,7 +654,9 @@ function ChatThread() {
           ? 'Plan'
           : summary.kind === 'agent-skill'
             ? 'Agent Skill'
-            : 'Checklist',
+            : summary.kind === 'checklist'
+              ? 'Checklist'
+              : summary.kind.toUpperCase(),
       modelDisplayName: summary.modelId,
     }
     const nextState = addOrFocusArtifactMention(
@@ -989,15 +991,14 @@ function ChatThread() {
             }),
           )
         },
-        onError: () => {
+        onError: () =>
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
                 ? { ...m, artifactStatus: 'failed' as const, streaming: false }
                 : m,
             ),
-          )
-        },
+          ),
       })
 
       while (true) {
@@ -1450,6 +1451,7 @@ function ChatThread() {
       const decoder = new TextDecoder()
       let fullText = ''
       let streamParts: ResponsePart[] = []
+      let receivedArtifact: ArtifactDescriptor | null = null
       let sseBuffer = ''
       let streamError: StreamFailure | null = null
       let streamCancelled = false
@@ -1703,6 +1705,64 @@ function ChatThread() {
             )
             return
           }
+          if (parsed.type === 'artifact-status') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      artifactKind: parsed.kind,
+                      artifactStatus: parsed.phase,
+                      ...(parsed.section
+                        ? { artifactSection: parsed.section }
+                        : {}),
+                      ...(parsed.phase === 'failed' && parsed.message
+                        ? { errorMessage: parsed.message }
+                        : {}),
+                    }
+                  : m,
+              ),
+            )
+            return
+          }
+          if (parsed.type === 'artifact-created') {
+            const descriptor = mergeCreatedArtifact(
+              parsed as Extract<
+                ArtifactStreamEvent,
+                { type: 'artifact-created' }
+              >,
+            )
+            receivedArtifact = descriptor
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      artifactKind: descriptor.kind,
+                      artifactStatus: 'completed',
+                      artifact: descriptor,
+                    }
+                  : m,
+              ),
+            )
+            return
+          }
+          if (parsed.type === 'artifact-error') {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? {
+                      ...m,
+                      artifactKind: parsed.kind,
+                      artifactStatus: 'failed',
+                      errorMessage:
+                        parsed.message ?? 'Gagal membuat file dokumen.',
+                    }
+                  : m,
+              ),
+            )
+            return
+          }
           if (parsed.type === 'text-delta' && parsed.delta) delta = parsed.delta
           else if (parsed.textDelta) delta = parsed.textDelta
           else if (typeof parsed === 'string') delta = parsed
@@ -1755,10 +1815,11 @@ function ChatThread() {
         searchState,
         'completed',
       )
-      const hasOutput = hasResponseOutput({
-        content: fullText,
-        contentParts: streamParts,
-      })
+      const hasOutput =
+        hasResponseOutput({
+          content: fullText,
+          contentParts: streamParts,
+        }) || Boolean(receivedArtifact)
       // Stopping is intentional: it never reads as a provider failure.
       const stopped = streamCancelled || userStoppedRef.current.has(assistantId)
       const failure = stopped
@@ -2090,7 +2151,7 @@ function ChatThread() {
           activity: finalizeResponseActivity(activity, 'cancelled'),
         }
       }
-      if (!hasResponseOutput(column)) {
+      if (!hasResponseOutput(column) && !column.artifact) {
         return {
           ...column,
           status: 'failed',
@@ -2513,6 +2574,78 @@ function ChatThread() {
                           contentParts: appendVisualFallbackPart(
                             g.contentParts ?? [],
                           ),
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'artifact-status') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          artifactKind: event.kind,
+                          artifactPhase: event.phase,
+                          artifactSection: event.section,
+                          artifactErrorMessage: event.message,
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'artifact-created') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                const descriptor = mergeCreatedArtifact(event)
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          artifact: descriptor,
+                          artifactKind: descriptor.kind,
+                          artifactPhase: 'completed',
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'artifact-error') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          artifactKind: event.kind,
+                          artifactPhase: 'failed',
+                          artifactErrorMessage: event.message,
+                        }
+                      : g,
+                  ),
+                )
+              }
+            } else if (event.type === 'artifact-done') {
+              const idx =
+                genIdToIndex.get(event.generationId) ??
+                modelIds.indexOf(event.modelId)
+              if (idx !== -1) {
+                updateCompareGen((gens) =>
+                  gens.map((g, i) =>
+                    i === idx
+                      ? {
+                          ...g,
+                          artifactPhase: event.status,
                         }
                       : g,
                   ),
@@ -2990,6 +3123,7 @@ function ChatThread() {
 
     let full = ''
     let retryParts: ResponsePart[] = []
+    let retryArtifact: ArtifactDescriptor | null = null
     let streamError: StreamFailure | null = null
     let streamCancelled = false
     let serverGenerationId: string | null = null
@@ -3091,6 +3225,69 @@ function ChatThread() {
             : appendVisualFallbackPart(retryParts)
         } else if (parsed?.type === 'visual-fallback') {
           retryParts = appendVisualFallbackPart(retryParts)
+        } else if (parsed?.type === 'artifact-status') {
+          const event = parsed as Extract<
+            ArtifactStreamEvent,
+            { type: 'artifact-status' }
+          >
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    artifactKind: event.kind,
+                    artifactStatus: event.phase,
+                    ...(event.section
+                      ? { artifactSection: event.section }
+                      : {}),
+                    ...(event.phase === 'failed' && event.message
+                      ? { errorMessage: event.message }
+                      : {}),
+                  }
+                : m,
+            ),
+          )
+          return
+        } else if (parsed?.type === 'artifact-created') {
+          const descriptor = mergeCreatedArtifact(
+            parsed as Extract<
+              ArtifactStreamEvent,
+              { type: 'artifact-created' }
+            >,
+          )
+          retryArtifact = descriptor
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    artifactKind: descriptor.kind,
+                    artifactStatus: 'completed',
+                    artifact: descriptor,
+                  }
+                : m,
+            ),
+          )
+          return
+        } else if (parsed?.type === 'artifact-error') {
+          const event = parsed as Extract<
+            ArtifactStreamEvent,
+            { type: 'artifact-error' }
+          >
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    artifactKind: event.kind,
+                    artifactStatus: 'failed',
+                    errorMessage:
+                      event.message ?? 'Gagal membuat file dokumen.',
+                  }
+                : m,
+            ),
+          )
+          return
         } else if (parsed) {
           const delta =
             typeof parsed.delta === 'string'
@@ -3129,10 +3326,11 @@ function ChatThread() {
           for (const line of retryBuffer.split('\n')) applyRetryLine(line)
         }
       }
-      const hasOutput = hasResponseOutput({
-        content: full,
-        contentParts: retryParts,
-      })
+      const hasOutput =
+        hasResponseOutput({
+          content: full,
+          contentParts: retryParts,
+        }) || Boolean(retryArtifact)
       const stopped = streamCancelled || userStoppedRef.current.has(versionId)
       const failure = stopped
         ? null

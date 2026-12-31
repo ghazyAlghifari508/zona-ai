@@ -14,7 +14,10 @@ import {
 import { AssistantContent } from '@/components/chat/AssistantContent'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
 import type { ArtifactPhase } from '@/lib/ai/artifact-stream'
-import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
+import {
+  type ArtifactDescriptor,
+  isNativeDocumentKind,
+} from '@/lib/artifacts/contracts'
 import type { SafeArtifactMention } from '@/lib/artifacts/mentions'
 import {
   getChecklistCopyText,
@@ -691,14 +694,24 @@ const MessageItem = memo(function MessageItem({
               />
               {message.artifactStatus === 'failed' &&
                 message.generationRunId &&
-                onRetryArtifact && (
+                (message.artifactKind &&
+                isNativeDocumentKind(message.artifactKind)
+                  ? retryResponse
+                  : onRetryArtifact) && (
                   <div className="sm:pl-9">
                     <button
                       type="button"
                       data-testid="artifact-retry-btn"
                       onClick={() => {
+                        if (
+                          message.artifactKind &&
+                          isNativeDocumentKind(message.artifactKind)
+                        ) {
+                          retryResponse?.()
+                          return
+                        }
                         const genId = message.generationRunId
-                        if (genId) onRetryArtifact(genId)
+                        if (genId) onRetryArtifact?.(genId)
                       }}
                       className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink transition-all duration-150 hover:bg-ink/5 active:scale-95"
                     >
@@ -818,7 +831,7 @@ const MessageItem = memo(function MessageItem({
           {normalizedSources.length > 0 && (
             <SourcePreviews sources={normalizedSources} />
           )}
-          {!message.streaming && assistantText && !message.artifact && (
+          {!message.streaming && assistantText && (
             <div className="flex items-center gap-1 pt-1">
               <CopyButton
                 content={getCopyTextForMessage(assistantText)}
@@ -828,7 +841,8 @@ const MessageItem = memo(function MessageItem({
               {onRateResponse &&
                 responseRatingRunId &&
                 !message.errorCode &&
-                !message.artifactStatus &&
+                (!message.artifact ||
+                  isNativeDocumentKind(message.artifact.kind)) &&
                 !message.artifactGenerations?.length && (
                   <ResponseRatingControls
                     testId={`response-rating-${responseRatingRunId}`}

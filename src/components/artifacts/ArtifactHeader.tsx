@@ -12,9 +12,10 @@ import {
   useModelCatalog,
 } from '@/components/chat/useModelCatalog'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import type {
-  ArtifactSummary,
-  ArtifactVersionDescriptor,
+import {
+  type ArtifactSummary,
+  type ArtifactVersionDescriptor,
+  isNativeDocumentKind,
 } from '@/lib/artifacts/contracts'
 
 export type ArtifactHeaderProps = {
@@ -51,6 +52,8 @@ export function ArtifactHeader({
 
   const displayName =
     findCatalogEntry(catalog, summary.modelId)?.displayName ?? 'Model AI'
+  const isBinaryDocument = isNativeDocumentKind(summary.kind)
+  const formatLabel = isBinaryDocument ? summary.kind.toUpperCase() : null
   const selected =
     versions.find((version) => version.versionId === activeVersionId) ?? null
   const download = selected
@@ -103,7 +106,7 @@ export function ArtifactHeader({
           data-testid="artifact-header-model"
           className="truncate text-[11px] leading-tight text-stone"
         >
-          {displayName}
+          {formatLabel ? `${formatLabel} · ${displayName}` : displayName}
         </p>
       </div>
 
@@ -140,23 +143,25 @@ export function ArtifactHeader({
           )}
         </NativeSelect>
 
-        <button
-          type="button"
-          aria-label={`Copy ${summary.title}`}
-          title={copied ? 'Disalin!' : 'Salin isi file'}
-          data-testid="artifact-copy"
-          disabled={source === undefined}
-          onClick={handleCopy}
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-hairline bg-pure-white text-stone transition-colors duration-150 hover:border-hairline-strong hover:bg-ink/5 hover:text-ink disabled:opacity-40"
-        >
-          <HugeiconsIcon
-            icon={copied ? CheckmarkCircle02Icon : Copy01Icon}
-            size={14}
-            strokeWidth={1.75}
-            className={copied ? 'text-green-600' : ''}
-            aria-hidden="true"
-          />
-        </button>
+        {!isBinaryDocument && (
+          <button
+            type="button"
+            aria-label={`Copy ${summary.title}`}
+            title={copied ? 'Disalin!' : 'Salin isi file'}
+            data-testid="artifact-copy"
+            disabled={source === undefined}
+            onClick={handleCopy}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-hairline bg-pure-white text-stone transition-colors duration-150 hover:border-hairline-strong hover:bg-ink/5 hover:text-ink disabled:opacity-40"
+          >
+            <HugeiconsIcon
+              icon={copied ? CheckmarkCircle02Icon : Copy01Icon}
+              size={14}
+              strokeWidth={1.75}
+              className={copied ? 'text-green-600' : ''}
+              aria-hidden="true"
+            />
+          </button>
+        )}
 
         {download ? (
           <a
