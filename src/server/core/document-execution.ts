@@ -5,6 +5,7 @@ import {
   type ArtifactDescriptor,
   isNativeDocumentKind,
 } from '../../lib/artifacts/contracts'
+import { db } from '../../lib/db/index'
 import { createDocumentFenceInterceptor } from '../../lib/documents/fence-stream'
 import { generateDocumentBinary } from '../../lib/documents/generators/index'
 import { MAX_DOCUMENT_SPEC_BYTES } from '../../lib/documents/limits'
@@ -14,7 +15,10 @@ import {
   type GenerateDocumentEnvelope,
 } from '../../lib/documents/tool'
 import { AppError } from '../../lib/utils/errors'
-import { commitNativeDocumentArtifact } from './artifact-finalization'
+import {
+  assertNativeDocumentStorageQuota,
+  commitNativeDocumentArtifact,
+} from './artifact-finalization'
 import {
   getOwnedArtifact,
   getOwnedArtifactVersion,
@@ -128,6 +132,11 @@ async function generateAndPersistNativeDocument(
     }
   }
 
+  await assertNativeDocumentStorageQuota(db, {
+    userId: ctx.userId,
+    conversationId: ctx.conversationId,
+    additionalBytes: 0,
+  })
   emit('validating')
   const generated = await generateDocumentBinary(spec, { signal: ctx.signal })
 

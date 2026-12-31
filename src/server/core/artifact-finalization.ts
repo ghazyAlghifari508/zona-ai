@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   ALL_ARTIFACT_MIME_TYPES,
@@ -8,8 +8,12 @@ import {
   type ArtifactKind,
   type ArtifactMimeType,
   artifactDescriptorSchema,
+  DOCX_MIME_TYPE,
   isNativeDocumentKind,
   isValidMimeForArtifactKind,
+  NATIVE_DOCUMENT_KINDS,
+  PDF_MIME_TYPE,
+  XLSX_MIME_TYPE,
 } from '../../lib/artifacts/contracts'
 import { type DatabaseTransaction, db } from '../../lib/db/index'
 import {
@@ -21,6 +25,11 @@ import {
   messages,
   usageRecords,
 } from '../../lib/db/schema'
+import {
+  MAX_GENERATED_DOCUMENT_BYTES_PER_CONVERSATION,
+  MAX_GENERATED_DOCUMENT_BYTES_PER_USER,
+  MAX_GENERATED_DOCUMENTS_PER_CONVERSATION,
+} from '../../lib/documents/limits'
 import { type DocumentSpec, documentSpecSchema } from '../../lib/documents/spec'
 import { env } from '../../lib/env.server'
 import {
@@ -606,6 +615,16 @@ export async function finalizeArtifactVersion(
     if (currentConversation.deletionStartedAt) {
       throw new AppError('This conversation is being deleted.', 409, 'ERR-003')
     }
+    if (isNativeDocumentKind(input.kind)) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`doc_quota:${input.userId}`}))`,
+      )
+      await assertNativeDocumentStorageQuota(tx, {
+        userId: input.userId,
+        conversationId: input.conversationId,
+        additionalBytes: fileSize,
+      })
+    }
     await tx.insert(attachments).values({
       id: attachmentId,
       userId: input.userId,
@@ -782,6 +801,104 @@ export type CommitNativeDocumentInput = z.infer<
   typeof commitNativeDocumentInputSchema
 >
 
+const NATIVE_DOCUMENT_MIME_TYPES = [
+  PDF_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+] as const
+
+type QuotaExecutor = typeof db | DatabaseTransaction
+
+async function readNativeDocumentUsage(
+  executor: QuotaExecutor,
+  scope: { userId: string; conversationId?: string },
+): Promise<{ count: number; bytes: number }> {
+  const artifactFilters = [
+    eq(artifacts.userId, scope.userId),
+    inArray(artifacts.kind, [...NATIVE_DOCUMENT_KINDS]),
+    eq(attachments.processingStatus, 'completed'),
+  ]
+  const writingFilters = [
+    eq(attachments.userId, scope.userId),
+    eq(attachments.processingStatus, 'writing'),
+    isNotNull(attachments.messageId),
+    inArray(attachments.mimeType, [...NATIVE_DOCUMENT_MIME_TYPES]),
+  ]
+  if (scope.conversationId) {
+    artifactFilters.push(eq(artifacts.conversationId, scope.conversationId))
+    writingFilters.push(eq(attachments.conversationId, scope.conversationId))
+  }
+
+  const [committedRow] = await executor
+    .select({
+      cnt: sql<string>`count(*)`,
+      bytes: sql<string>`coalesce(sum(${attachments.fileSize}), 0)`,
+    })
+    .from(artifactVersions)
+    .innerJoin(artifacts, eq(artifacts.id, artifactVersions.artifactId))
+    .innerJoin(attachments, eq(attachments.id, artifactVersions.attachmentId))
+    .where(and(...artifactFilters))
+
+  const [writingRow] = await executor
+    .select({
+      cnt: sql<string>`count(*)`,
+      bytes: sql<string>`coalesce(sum(${attachments.fileSize}), 0)`,
+    })
+    .from(attachments)
+    .where(and(...writingFilters))
+
+  return {
+    count: Number(committedRow?.cnt ?? 0) + Number(writingRow?.cnt ?? 0),
+    bytes: Number(committedRow?.bytes ?? 0) + Number(writingRow?.bytes ?? 0),
+  }
+}
+
+export async function assertNativeDocumentStorageQuota(
+  executor: QuotaExecutor,
+  input: {
+    userId: string
+    conversationId: string
+    additionalBytes: number
+  },
+): Promise<void> {
+  const convUsage = await readNativeDocumentUsage(executor, {
+    userId: input.userId,
+    conversationId: input.conversationId,
+  })
+  const projectedConvCount = convUsage.count + 1
+  if (projectedConvCount > MAX_GENERATED_DOCUMENTS_PER_CONVERSATION) {
+    throw new AppError(
+      'Batas jumlah dokumen yang dihasilkan dalam percakapan ini telah tercapai.',
+      413,
+      'ERR-012',
+    )
+  }
+  if (
+    convUsage.bytes + input.additionalBytes >
+    MAX_GENERATED_DOCUMENT_BYTES_PER_CONVERSATION
+  ) {
+    throw new AppError(
+      'Batas ukuran penyimpanan dokumen dalam percakapan ini telah tercapai.',
+      413,
+      'ERR-012',
+    )
+  }
+
+  const userUsage = await readNativeDocumentUsage(executor, {
+    userId: input.userId,
+  })
+  if (
+    userUsage.bytes + input.additionalBytes >
+    MAX_GENERATED_DOCUMENT_BYTES_PER_USER
+  ) {
+    throw new AppError(
+      'Batas penyimpanan dokumen akun Anda telah tercapai.',
+      413,
+      'ERR-012',
+    )
+  }
+}
+
 export async function commitNativeDocumentArtifact(
   rawInput: CommitNativeDocumentInput,
   overrides: FinalizeStorageOverrides = {},
@@ -838,6 +955,16 @@ export async function commitNativeDocumentArtifact(
     }
     if (currentConversation.deletionStartedAt) {
       throw new AppError('This conversation is being deleted.', 409, 'ERR-003')
+    }
+    if (isNativeDocumentKind(input.kind)) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${`doc_quota:${input.userId}`}))`,
+      )
+      await assertNativeDocumentStorageQuota(tx, {
+        userId: input.userId,
+        conversationId: input.conversationId,
+        additionalBytes: fileSize,
+      })
     }
     await tx.insert(attachments).values({
       id: attachmentId,
