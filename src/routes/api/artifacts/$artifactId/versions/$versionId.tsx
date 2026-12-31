@@ -5,6 +5,7 @@ import {
   DESIGN_CANVAS_MIME_TYPE,
   isDesignCanvasKind,
 } from '@/lib/artifacts/contracts'
+import { checkUserNotBanned } from '@/lib/auth/admin-guard'
 import { getAuthSession } from '@/lib/auth/session'
 import {
   buildDesignDownloadFileName,
@@ -70,6 +71,7 @@ export async function getArtifactVersionRoute({
     }
 
     const session = await getAuthSession(request)
+    checkUserNotBanned(session.user)
     const result = await readArtifactVersionContentCore({
       userId: session.user.id,
       artifactId: parsedArtifactId.data,

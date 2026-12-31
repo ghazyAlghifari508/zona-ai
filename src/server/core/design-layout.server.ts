@@ -5,6 +5,11 @@ import {
   type DesignCanvasLayoutPatch,
   designCanvasLayoutStateSchema,
 } from '../../lib/design/contracts'
+import { enforceRateLimit } from '../../lib/security/rate-limit'
+import {
+  RATE_LIMIT_DESIGN_LAYOUT_PER_MINUTE,
+  RATE_LIMIT_WINDOW_MS,
+} from '../../lib/utils/constants'
 import { updateOwnedDesignCanvasLayout } from './artifact-repository'
 
 export async function saveDesignCanvasLayoutCore({
@@ -16,6 +21,11 @@ export async function saveDesignCanvasLayoutCore({
 }) {
   const session = await getAuthSession(request)
   checkUserNotBanned(session.user)
+  enforceRateLimit({
+    key: `design-layout:${session.user.id}`,
+    limit: RATE_LIMIT_DESIGN_LAYOUT_PER_MINUTE,
+    windowMs: RATE_LIMIT_WINDOW_MS,
+  })
   const layoutState = await updateOwnedDesignCanvasLayout({
     userId: session.user.id,
     artifactId: data.artifactId,

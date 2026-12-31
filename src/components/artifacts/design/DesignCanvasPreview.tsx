@@ -89,7 +89,27 @@ export function DesignCanvasSurface({
   const viewRef = useRef(view)
   viewRef.current = view
   const userNavigatedRef = useRef(false)
+  const lastPersistedViewportRef = useRef<string>(
+    layoutState?.viewport
+      ? JSON.stringify({
+          zoom: layoutState.viewport.zoom,
+          pan: layoutState.viewport.pan,
+        })
+      : '',
+  )
+  const viewportDirtyRef = useRef(false)
+  const persistTimerRef = useRef<number | undefined>(undefined)
+  const mountedRef = useRef(true)
+  const framePersistSeqRef = useRef<Record<string, number>>({})
+  const arrangePersistSeqRef = useRef(0)
   const [layoutError, setLayoutError] = useState<string | null>(null)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const [tool, setTool] = useState<DesignCanvasTool>('select')
   const [spacePan, setSpacePan] = useState(false)
@@ -162,6 +182,28 @@ export function DesignCanvasSurface({
   }, [])
 
   useEffect(() => {
+    const serverFrames = layoutState?.frames
+    if (!serverFrames) return
+    const current = positionOverridesRef.current
+    const entries = Object.entries(current)
+    if (entries.length === 0) return
+    let changed = false
+    const next: Record<string, DesignPoint> = {}
+    for (const [id, point] of entries) {
+      const saved = serverFrames[id]?.position
+      if (saved && saved.x === point.x && saved.y === point.y) {
+        changed = true
+        continue
+      }
+      next[id] = point
+    }
+    if (changed) {
+      positionOverridesRef.current = next
+      setPositionOverrides(next)
+    }
+  }, [layoutState?.frames])
+
+  useEffect(() => {
     if (!layoutStateReady || size.width === 0 || size.height === 0) return
     if (view !== null) return
     const saved = parseStoredCanvasView(layoutState?.viewport)
@@ -179,17 +221,6 @@ export function DesignCanvasSurface({
     setView(initial)
   }, [layoutStateReady, layoutState?.viewport, view, size])
 
-  const lastPersistedViewportRef = useRef<string>(
-    layoutState?.viewport
-      ? JSON.stringify({
-          zoom: layoutState.viewport.zoom,
-          pan: layoutState.viewport.pan,
-        })
-      : '',
-  )
-  const viewportDirtyRef = useRef(false)
-  const persistTimerRef = useRef<number | undefined>(undefined)
-
   useEffect(() => {
     if (!layoutStateReady || userNavigatedRef.current) return
     const saved = parseStoredCanvasView(layoutState?.viewport)
@@ -200,6 +231,20 @@ export function DesignCanvasSurface({
     viewRef.current = saved
     setView(saved)
   }, [layoutStateReady, layoutState?.viewport])
+
+  const invokePersist = useCallback(
+    (patch: DesignCanvasLayoutPatch): Promise<void> | undefined => {
+      if (!persistRef.current) return undefined
+      try {
+        const result = persistRef.current(patch)
+        if (result && typeof result.then === 'function') return result
+        return undefined
+      } catch (error) {
+        return Promise.reject(error)
+      }
+    },
+    [],
+  )
 
   const flushViewportPersist = useCallback(() => {
     const currentView = viewRef.current
@@ -218,19 +263,23 @@ export function DesignCanvasSurface({
     const previousSerialized = lastPersistedViewportRef.current
     lastPersistedViewportRef.current = serialized
     viewportDirtyRef.current = false
-    const result = persistRef.current({ viewport: payload })
-    if (result && typeof result.then === 'function') {
-      result
-        .then(() => setLayoutError(null))
+    const pending = invokePersist({ viewport: payload })
+    if (pending) {
+      pending
+        .then(() => {
+          if (mountedRef.current) setLayoutError(null)
+        })
         .catch(() => {
           lastPersistedViewportRef.current = previousSerialized
           viewportDirtyRef.current = true
-          setLayoutError(
-            'Gagal menyimpan tampilan canvas. Perubahan akan dicoba kembali saat digeser.',
-          )
+          if (mountedRef.current) {
+            setLayoutError(
+              'Gagal menyimpan tampilan canvas. Perubahan akan dicoba kembali saat digeser.',
+            )
+          }
         })
     }
-  }, [])
+  }, [invokePersist])
 
   const applyView = useCallback((nextView: CanvasView, persist = true) => {
     userNavigatedRef.current = true
@@ -435,24 +484,42 @@ export function DesignCanvasSurface({
     dragPositionsRef.current = {}
     setDragPositions({})
     if (drag.moved && finalPosition) {
-      const previousOverrides = positionOverridesRef.current
+      const frameId = drag.frameId
+      const hadPreviousOverride = Object.hasOwn(
+        positionOverridesRef.current,
+        frameId,
+      )
+      const previousEntry = hadPreviousOverride
+        ? positionOverridesRef.current[frameId]
+        : undefined
+      const seq = (framePersistSeqRef.current[frameId] ?? 0) + 1
+      framePersistSeqRef.current[frameId] = seq
       const nextOverrides = {
-        ...previousOverrides,
-        [drag.frameId]: finalPosition,
+        ...positionOverridesRef.current,
+        [frameId]: finalPosition,
       }
       positionOverridesRef.current = nextOverrides
       setPositionOverrides(nextOverrides)
       setLayoutError(null)
-      const result = persistRef.current?.({
-        frames: { [drag.frameId]: { position: finalPosition } },
+      const pending = invokePersist({
+        frames: { [frameId]: { position: finalPosition } },
       })
-      if (result && typeof result.then === 'function') {
-        result.catch(() => {
-          positionOverridesRef.current = previousOverrides
-          setPositionOverrides(previousOverrides)
-          setLayoutError(
-            'Gagal menyimpan posisi frame. Perubahan dikembalikan.',
-          )
+      if (pending) {
+        pending.catch(() => {
+          if (framePersistSeqRef.current[frameId] !== seq) return
+          const restored = { ...positionOverridesRef.current }
+          if (previousEntry) {
+            restored[frameId] = previousEntry
+          } else {
+            delete restored[frameId]
+          }
+          positionOverridesRef.current = restored
+          if (mountedRef.current) {
+            setPositionOverrides(restored)
+            setLayoutError(
+              'Gagal menyimpan posisi frame. Perubahan dikembalikan.',
+            )
+          }
         })
       }
     }
@@ -501,6 +568,15 @@ export function DesignCanvasSurface({
     const previousOverrides = positionOverridesRef.current
     const previousView = viewRef.current
     const previousSerialized = lastPersistedViewportRef.current
+    const previousViewportDirty = viewportDirtyRef.current
+    const arrangeSeq = arrangePersistSeqRef.current + 1
+    arrangePersistSeqRef.current = arrangeSeq
+    const arrangeFrameSeqs: Record<string, number> = {}
+    for (const frameId of Object.keys(framePatch)) {
+      const seq = (framePersistSeqRef.current[frameId] ?? 0) + 1
+      framePersistSeqRef.current[frameId] = seq
+      arrangeFrameSeqs[frameId] = seq
+    }
     positionOverridesRef.current = nextOverrides
     setPositionOverrides(nextOverrides)
     const arrangedBounds = resolveFrameBounds(frames, positions)
@@ -517,23 +593,44 @@ export function DesignCanvasSurface({
     lastPersistedViewportRef.current = JSON.stringify(viewportPayload)
     viewportDirtyRef.current = false
     setLayoutError(null)
-    const result = persistRef.current?.({
+    const pending = invokePersist({
       frames: framePatch,
       viewport: viewportPayload,
     })
-    if (result && typeof result.then === 'function') {
-      result.catch(() => {
-        positionOverridesRef.current = previousOverrides
-        setPositionOverrides(previousOverrides)
-        lastPersistedViewportRef.current = previousSerialized
-        if (previousView) {
-          viewRef.current = previousView
-          setView(previousView)
+    if (pending) {
+      pending.catch(() => {
+        if (arrangePersistSeqRef.current !== arrangeSeq) return
+        const restored = { ...positionOverridesRef.current }
+        for (const frameId of Object.keys(framePatch)) {
+          if (
+            framePersistSeqRef.current[frameId] !== arrangeFrameSeqs[frameId]
+          ) {
+            continue
+          }
+          if (Object.hasOwn(previousOverrides, frameId)) {
+            restored[frameId] = previousOverrides[frameId]
+          } else {
+            delete restored[frameId]
+          }
         }
-        setLayoutError('Gagal menyimpan susunan frame. Perubahan dikembalikan.')
+        positionOverridesRef.current = restored
+        if (viewRef.current === nextView) {
+          lastPersistedViewportRef.current = previousSerialized
+          viewportDirtyRef.current = previousViewportDirty
+          if (previousView) {
+            viewRef.current = previousView
+            if (mountedRef.current) setView(previousView)
+          }
+        }
+        if (mountedRef.current) {
+          setPositionOverrides(restored)
+          setLayoutError(
+            'Gagal menyimpan susunan frame. Perubahan dikembalikan.',
+          )
+        }
       })
     }
-  }, [applyView, frames])
+  }, [applyView, frames, invokePersist])
 
   const activeZoom = view?.zoom ?? 1
 

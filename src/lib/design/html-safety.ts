@@ -46,24 +46,6 @@ const VOID_TAGS: ReadonlySet<string> = new Set([
 
 const RAW_TEXT_TAGS: ReadonlySet<string> = new Set(['script', 'style'])
 
-const OPTIONAL_END_TAGS: ReadonlySet<string> = new Set([
-  'li',
-  'dt',
-  'dd',
-  'p',
-  'rt',
-  'rp',
-  'optgroup',
-  'option',
-  'thead',
-  'tbody',
-  'tfoot',
-  'tr',
-  'td',
-  'th',
-])
-void OPTIONAL_END_TAGS
-
 const BLOCK_TAGS: ReadonlySet<string> = new Set([
   'address',
   'article',
@@ -598,14 +580,22 @@ function unsafeCssReason(css: string): string | null {
   if (normalized.includes('image-set(') || normalized.includes('cross-fade(')) {
     return 'Unsupported CSS image functions are not allowed.'
   }
-  const urlPattern = /url\(\s*(['"]?)(.*?)\1\s*\)/gi
-  let match: RegExpExecArray | null = urlPattern.exec(unescaped)
-  while (match !== null) {
-    const rawValue = (match[2] ?? '').trim()
-    if (!rawValue.startsWith('#') && !isSafeDataImageUrl(rawValue)) {
-      return 'External or oversized CSS url() resources are not allowed.'
-    }
-    match = urlPattern.exec(unescaped)
+  const urlPattern = /url\s*\(\s*(['"]?)([\s\S]*?)\1\s*\)/gi
+  const strippedUrls = unescaped.replace(
+    urlPattern,
+    (_full, _quote, raw: string) => {
+      const rawValue = raw.trim()
+      if (!rawValue.startsWith('#') && !isSafeDataImageUrl(rawValue)) {
+        return '__ZONALLM_UNSAFE_URL__'
+      }
+      return ''
+    },
+  )
+  if (strippedUrls.includes('__ZONALLM_UNSAFE_URL__')) {
+    return 'External or oversized CSS url() resources are not allowed.'
+  }
+  if (/url\s*\(/i.test(strippedUrls)) {
+    return 'Malformed CSS url() is not allowed.'
   }
   return null
 }
