@@ -49,6 +49,50 @@ describe('artifact generation output protocol', () => {
     ).toThrow(ArtifactGenerationProtocolError)
   })
 
+  it('uses the assistant text after a standalone opening marker and ignores earlier output', () => {
+    const deltas: string[] = []
+    const parser = createArtifactGenerationParser(
+      (delta) => deltas.push(delta),
+      () => {},
+    )
+    const output = `untrusted-preamble\n\n${ARTIFACT_ASSISTANT_OPEN}assistant-token${ARTIFACT_BODY_OPEN}artifact-token${ARTIFACT_BODY_CLOSE}`
+    for (const chunk of output.match(/.{1,5}/gs) ?? []) parser.push(chunk)
+    expect(parser.finish()).toEqual({
+      assistantText: 'assistant-token',
+      artifactText: 'artifact-token',
+    })
+    expect(deltas.join('')).toBe('assistant-token')
+  })
+
+  it('accepts a bounded conversational response followed by the explicit artifact delimiters', () => {
+    const deltas: string[] = []
+    const parser = createArtifactGenerationParser(
+      (delta) => deltas.push(delta),
+      () => {},
+    )
+    parser.push('assistant-token')
+    expect(deltas).toHaveLength(0)
+    parser.push(`${ARTIFACT_BODY_OPEN}artifact-token${ARTIFACT_BODY_CLOSE}`)
+    expect(parser.finish()).toEqual({
+      assistantText: 'assistant-token',
+      artifactText: 'artifact-token',
+    })
+  })
+
+  it('rejects unmarked structured content before the artifact delimiter without streaming it', () => {
+    const deltas: string[] = []
+    const parser = createArtifactGenerationParser(
+      (delta) => deltas.push(delta),
+      () => {},
+    )
+    expect(() =>
+      parser.push(
+        `{"type":"checklist"}${ARTIFACT_BODY_OPEN}artifact-token${ARTIFACT_BODY_CLOSE}`,
+      ),
+    ).toThrow(ArtifactGenerationProtocolError)
+    expect(deltas).toHaveLength(0)
+  })
+
   it('enforces the artifact byte ceiling while reading', () => {
     const parser = createArtifactGenerationParser(
       () => {},

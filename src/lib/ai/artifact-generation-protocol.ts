@@ -74,18 +74,49 @@ export function createArtifactGenerationParser(
     while (true) {
       if (phase === 'opening') {
         const markerIndex = buffer.indexOf(ARTIFACT_ASSISTANT_OPEN)
-        if (markerIndex < 0) {
-          if (buffer.length > ARTIFACT_ASSISTANT_OPEN.length + 32) {
-            throw new ArtifactGenerationProtocolError('missing-assistant-open')
+        const bodyIndex = buffer.indexOf(ARTIFACT_BODY_OPEN)
+        if (markerIndex >= 0 && (bodyIndex < 0 || markerIndex < bodyIndex)) {
+          if (
+            markerIndex > 0 &&
+            buffer.slice(0, markerIndex).trim() &&
+            buffer[markerIndex - 1] !== '\n'
+          ) {
+            throw new ArtifactGenerationProtocolError('unexpected-preamble')
           }
-          return
+          if (
+            new TextEncoder().encode(buffer.slice(0, markerIndex)).byteLength >
+            ARTIFACT_ASSISTANT_TEXT_MAX_BYTES
+          ) {
+            throw new ArtifactGenerationProtocolError(
+              'assistant-text-oversized',
+            )
+          }
+          buffer = buffer.slice(markerIndex + ARTIFACT_ASSISTANT_OPEN.length)
+          phase = 'assistant'
+          continue
         }
-        if (buffer.slice(0, markerIndex).trim()) {
-          throw new ArtifactGenerationProtocolError('unexpected-preamble')
+        if (bodyIndex >= 0) {
+          const preamble = buffer.slice(0, bodyIndex).trim()
+          if (
+            !preamble ||
+            /(?:^|\n)\s*(?:```|~~~|---\s*$|#{1,6}\s|[[{])/m.test(preamble)
+          ) {
+            throw new ArtifactGenerationProtocolError(
+              'invalid-assistant-preamble',
+            )
+          }
+          appendAssistantText(preamble)
+          buffer = buffer.slice(bodyIndex + ARTIFACT_BODY_OPEN.length)
+          phase = 'artifact'
+          continue
         }
-        buffer = buffer.slice(markerIndex + ARTIFACT_ASSISTANT_OPEN.length)
-        phase = 'assistant'
-        continue
+        if (
+          new TextEncoder().encode(buffer).byteLength >
+          ARTIFACT_ASSISTANT_TEXT_MAX_BYTES + ARTIFACT_ASSISTANT_OPEN.length
+        ) {
+          throw new ArtifactGenerationProtocolError('missing-assistant-open')
+        }
+        return
       }
 
       if (phase === 'assistant') {
