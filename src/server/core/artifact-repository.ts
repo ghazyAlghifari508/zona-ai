@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import type {
   ArtifactDetail,
   ArtifactKind,
@@ -9,6 +9,7 @@ import type {
 import {
   ARTIFACT_MIME_TYPE_BY_KIND,
   isNativeDocumentKind,
+  NATIVE_DOCUMENT_KINDS,
 } from '../../lib/artifacts/contracts'
 import { db } from '../../lib/db/index'
 import {
@@ -300,6 +301,66 @@ export async function listConversationArtifactSummaries({
   return Array.from(rowsByArtifact.values(), (artifactRows) =>
     toSummary(artifactRows, currentVersionRow(artifactRows)),
   )
+}
+
+export type ConversationDocumentSpec = {
+  artifactId: string
+  versionId: string
+  sourceSpec: DocumentSpec | null
+}
+
+export async function listConversationDocumentSpecs({
+  userId,
+  conversationId,
+}: {
+  userId: string
+  conversationId: string
+}): Promise<ConversationDocumentSpec[]> {
+  const [conversation] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        eq(conversations.id, conversationId),
+        eq(conversations.userId, userId),
+      ),
+    )
+    .limit(1)
+  if (!conversation) throw new AppError('Forbidden', 403, 'ERR-003')
+
+  const rows = await db
+    .select({
+      artifactId: artifacts.id,
+      versionId: artifactVersions.id,
+      sourceSpec: artifactVersions.sourceSpec,
+    })
+    .from(artifacts)
+    .innerJoin(
+      conversations,
+      and(
+        eq(conversations.id, artifacts.conversationId),
+        eq(conversations.userId, artifacts.userId),
+        eq(conversations.userId, userId),
+      ),
+    )
+    .innerJoin(
+      artifactVersions,
+      and(
+        eq(artifactVersions.id, artifacts.currentVersionId),
+        eq(artifactVersions.artifactId, artifacts.id),
+        eq(artifactVersions.conversationId, artifacts.conversationId),
+      ),
+    )
+    .where(
+      and(
+        eq(artifacts.userId, userId),
+        eq(artifacts.conversationId, conversationId),
+        inArray(artifacts.kind, [...NATIVE_DOCUMENT_KINDS]),
+      ),
+    )
+    .orderBy(desc(artifacts.updatedAt))
+
+  return rows
 }
 
 export async function getOwnedArtifact({

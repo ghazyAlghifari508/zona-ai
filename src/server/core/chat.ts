@@ -38,6 +38,7 @@ import {
   streamingResponseHeaders,
 } from '../../lib/ai/sse-hardening'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
+import { isNativeDocumentKind } from '../../lib/artifacts/contracts'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { assertSkillAvailable } from '../../lib/chat/skill-availability'
@@ -130,7 +131,10 @@ import {
   type ResolvedArtifactMention,
   resolveArtifactMentions,
 } from './artifact-mentions'
-import { listConversationArtifactSummaries } from './artifact-repository'
+import {
+  listConversationArtifactSummaries,
+  listConversationDocumentSpecs,
+} from './artifact-repository'
 import { finalizeTerminalRun, retryArtifactGenerationCore } from './artifacts'
 import { validateCompareModelsAvailability } from './compare'
 import {
@@ -148,6 +152,25 @@ import { requireVisionCapable, resolveInferenceModel } from './inference-model'
 const generativeUiTools = {
   [GENERATIVE_UI_TOOL_NAME]: generativeUiTool,
   [VISUALIZATION_TOOL_NAME]: visualizationTool,
+}
+
+async function loadArtifactCatalogContext({
+  userId,
+  conversationId,
+}: {
+  userId: string
+  conversationId: string
+}): Promise<string> {
+  const summaries = await listConversationArtifactSummaries({
+    userId,
+    conversationId,
+  })
+  if (summaries.length === 0) return ''
+  const hasNativeDocs = summaries.some((s) => isNativeDocumentKind(s.kind))
+  const documentSpecs = hasNativeDocs
+    ? await listConversationDocumentSpecs({ userId, conversationId })
+    : undefined
+  return buildArtifactCatalogContext(summaries, documentSpecs)
 }
 
 const GENERATION_TIMEOUT_EVENT = {
@@ -632,13 +655,10 @@ async function sendMessageWithinCapacity(
 
   let catalogContext = ''
   if (requestedConvId && !input.artifactMentions?.length) {
-    const summaries = await listConversationArtifactSummaries({
+    catalogContext = await loadArtifactCatalogContext({
       userId,
       conversationId: requestedConvId,
     })
-    if (summaries.length > 0) {
-      catalogContext = buildArtifactCatalogContext(summaries)
-    }
   }
 
   const fileParts: Array<{ type: 'file'; data: string; mediaType: string }> = []
@@ -1653,13 +1673,10 @@ async function sendCompareWithinCapacity(
 
   let catalogContext = ''
   if (requestedConvId && !data.artifactMentions?.length) {
-    const summaries = await listConversationArtifactSummaries({
+    catalogContext = await loadArtifactCatalogContext({
       userId,
       conversationId: requestedConvId,
     })
-    if (summaries.length > 0) {
-      catalogContext = buildArtifactCatalogContext(summaries)
-    }
   }
 
   const fileParts: Array<{ type: 'file'; data: string; mediaType: string }> = []
@@ -2923,13 +2940,18 @@ async function retryChatWithinCapacity(
           activeRetrySend?.({ type: 'text-delta', delta })
         },
       })
+  const retryCatalogContext = await loadArtifactCatalogContext({
+    userId,
+    conversationId: gen.conversationId,
+  })
   const result = streamText({
     model: nineRouter(gen.routerModelId),
-    system: buildSystemPrompt({
-      skillId: gen.skillId ?? 'none',
-      generativeUi: generativeUiStrategy,
-      nativeDocuments: useNativeTools ? 'native-tools' : 'structured-text',
-    }),
+    system:
+      buildSystemPrompt({
+        skillId: gen.skillId ?? 'none',
+        generativeUi: generativeUiStrategy,
+        nativeDocuments: useNativeTools ? 'native-tools' : 'structured-text',
+      }) + (retryCatalogContext ? `\n\n${retryCatalogContext}` : ''),
     messages: aiMessages,
     tools: useNativeTools
       ? {
