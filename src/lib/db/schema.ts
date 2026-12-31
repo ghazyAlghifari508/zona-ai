@@ -25,6 +25,7 @@ import {
   RESPONSE_RATINGS,
   type ResponseRating,
 } from '../chat/response-rating'
+import type { DocumentSpec } from '../documents/spec'
 import type { ResponsePart } from '../generative-ui/parts'
 import type { CapabilityStatusMap } from '../models/capabilities'
 import type { CatalogCapabilities } from '../models/catalog-contract'
@@ -426,6 +427,7 @@ export const artifactVersions = pgTable(
       }),
     title: text('title').notNull(),
     contentSha256: text('content_sha256'),
+    sourceSpec: jsonb('source_spec').$type<DocumentSpec | null>(),
     createdByModelId: text('created_by_model_id').notNull(),
     createdByRouterModelId: text('created_by_router_model_id').notNull(),
     changeSummary: text('change_summary').notNull(),
