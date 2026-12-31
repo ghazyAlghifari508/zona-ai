@@ -70,11 +70,8 @@ import { getArtifactVersionRoute } from '../../src/routes/api/artifacts/$artifac
 import { buildArtifactCatalogContext } from '../../src/server/core/artifact-catalog-context'
 import { finalizeArtifactVersion } from '../../src/server/core/artifact-finalization'
 import { planArtifactOperations } from '../../src/server/core/artifact-operations'
-import {
-  getOwnedArtifact,
-  listConversationArtifactSummaries,
-  updateOwnedDesignCanvasLayout,
-} from '../../src/server/core/artifact-repository'
+import { getOwnedArtifact, listConversationArtifactSummaries, updateOwnedDesignCanvasLayout } from '../../src/server/core/artifact-repository'
+import { saveDesignCanvasLayoutCore } from '../../src/server/core/design-layout.server'
 import { buildModelHistory } from '../../src/server/core/history'
 import { skillSupportsCompare } from '../../src/lib/chat/skills'
 
@@ -374,5 +371,31 @@ describe.sequential('design canvas persistence, layout, security, and download',
         },
       }),
     ).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('enforces session ownership inside saveDesignCanvasLayoutCore', async () => {
+    const seeded = await seedDesignArtifact(2)
+    const saved = await saveDesignCanvasLayoutCore({
+      data: {
+        artifactId: seeded.descriptor.artifactId,
+        patch: { frames: { home: { position: { x: 300, y: 150 } } } },
+      },
+      request: new Request('http://localhost/', {
+        headers: { 'x-test-user': OWNER_ID },
+      }),
+    })
+    expect(saved.frames.home.position).toEqual({ x: 300, y: 150 })
+
+    await expect(
+      saveDesignCanvasLayoutCore({
+        data: {
+          artifactId: seeded.descriptor.artifactId,
+          patch: { frames: { home: { position: { x: 10, y: 10 } } } },
+        },
+        request: new Request('http://localhost/', {
+          headers: { 'x-test-user': OTHER_ID },
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 404 })
   })
 })

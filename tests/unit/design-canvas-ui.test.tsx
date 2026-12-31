@@ -405,4 +405,275 @@ describe('design canvas UI', () => {
       'Menyusun frame Checkout...',
     )
   })
+
+  it('pans on ordinary wheel, zooms on Ctrl+wheel, toggles Space pan outside inputs, and fits view on Fit click', async () => {
+    render(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutState={{
+          frames: {},
+          viewport: { zoom: 1, pan: { x: 0, y: 0 } },
+        }}
+      />,
+    )
+    const surface = screen.getByTestId('design-canvas-surface')
+    const world = screen.getByTestId('design-canvas-world')
+    mockContainerSize(surface, 800, 600)
+
+    fireEvent.wheel(surface, { deltaX: 40, deltaY: 25, deltaMode: 0 })
+    expect(world.getAttribute('style')).toContain('translate(-40px, -25px)')
+    expect(screen.getByTestId('design-zoom-percent').textContent).toBe('100%')
+
+    fireEvent.wheel(surface, {
+      deltaX: 0,
+      deltaY: -150,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 400,
+      clientY: 300,
+    })
+    expect(
+      Number.parseInt(
+        screen.getByTestId('design-zoom-percent').textContent ?? '0',
+        10,
+      ),
+    ).toBeGreaterThan(100)
+
+    fireEvent.keyDown(window, { code: 'Space' })
+    expect(surface.getAttribute('data-tool-mode')).toBe('pan')
+    fireEvent.keyUp(window, { code: 'Space' })
+    expect(surface.getAttribute('data-tool-mode')).toBe('select')
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    fireEvent.keyDown(input, { code: 'Space' })
+    expect(surface.getAttribute('data-tool-mode')).toBe('select')
+    document.body.removeChild(input)
+
+    fireEvent.click(screen.getByTestId('design-zoom-fit'))
+    const fitPercent = Number.parseInt(
+      screen.getByTestId('design-zoom-percent').textContent ?? '0',
+      10,
+    )
+    expect(fitPercent).toBeGreaterThan(10)
+    expect(fitPercent).toBeLessThan(100)
+  })
+
+  it('waits for layoutStateReady so a late-arriving saved viewport is restored cleanly', async () => {
+    const { rerender } = render(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutState={undefined}
+        layoutStateReady={false}
+      />,
+    )
+    const surface = screen.getByTestId('design-canvas-surface')
+    mockContainerSize(surface, 800, 600)
+
+    rerender(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutStateReady={true}
+        layoutState={{
+          frames: { home: { position: { x: 150, y: 120 } } },
+          viewport: { zoom: 0.65, pan: { x: 42, y: 18 } },
+        }}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('design-zoom-percent').textContent).toBe('65%')
+      expect(
+        screen.getByTestId('design-canvas-world').getAttribute('style'),
+      ).toContain('translate(42px, 18px) scale(0.65)')
+    })
+  })
+
+  it('shows an error alert and rolls back frame position when persisting drag or arrange fails', async () => {
+    const onPersistLayout = vi.fn(async () => {
+      throw new Error('network error')
+    })
+    render(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutState={{
+          frames: {},
+          viewport: { zoom: 1, pan: { x: 0, y: 0 } },
+        }}
+        onPersistLayout={onPersistLayout}
+      />,
+    )
+    const surface = screen.getByTestId('design-canvas-surface')
+    const homeLabel = await screen.findByTestId('design-frame-label-home')
+    const homeFrame = screen
+      .getAllByTestId('design-frame')
+      .find((el) => el.getAttribute('data-frame-id') === 'home')
+    expect(homeFrame?.getAttribute('style')).toContain('left: 80px')
+
+    fireEvent.pointerDown(homeLabel, {
+      clientX: 100,
+      clientY: 100,
+      button: 0,
+      pointerId: 7,
+    })
+    fireEvent.pointerMove(surface, {
+      clientX: 190,
+      clientY: 160,
+      pointerId: 7,
+    })
+    fireEvent.pointerUp(surface, { pointerId: 7 })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('design-layout-error')).toBeTruthy()
+      expect(homeFrame?.getAttribute('style')).toContain('left: 80px')
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /tutup pesan kesalahan/i }),
+    )
+    expect(screen.queryByTestId('design-layout-error')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('design-tool-arrange'))
+    await waitFor(() => {
+      expect(screen.getByTestId('design-layout-error')).toBeTruthy()
+      expect(homeFrame?.getAttribute('style')).toContain('left: 80px')
+      expect(screen.getByTestId('design-zoom-percent').textContent).toBe('100%')
+    })
+  })
+
+  it('wires Expand toggle and preserves loaded document across close and reopen without extra fetch', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(sampleDoc), {
+          status: 200,
+          headers: { 'Content-Type': DESIGN_CANVAS_MIME_TYPE },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const summary: ArtifactSummary = {
+      artifactId: DESIGN_ART_ID,
+      kind: 'design-canvas',
+      title: 'Coffee House',
+      attachmentId: DESIGN_ATT_ID,
+      fileName: 'coffee-house.design.json',
+      fileSize: 2048,
+      mimeType: DESIGN_CANVAS_MIME_TYPE,
+      modelId: 'model-a',
+      routerModelId: 'router-a',
+      currentVersionId: DESIGN_VER_ID,
+      currentVersion: 1,
+      versionCount: 1,
+      updatedAt: new Date('2026-09-01T00:00:00.000Z'),
+      designMeta: {
+        frameCount: 2,
+        platform: 'mobile',
+        frameIds: ['home', 'menu'],
+      },
+    }
+    const detail: ArtifactDetail = {
+      ...summary,
+      createdAt: new Date('2026-09-01T00:00:00.000Z'),
+      versions: [
+        {
+          versionId: DESIGN_VER_ID,
+          attachmentId: DESIGN_ATT_ID,
+          generationId: '66666666-6666-4666-8666-666666666666',
+          title: 'Coffee House',
+          fileName: 'coffee-house.design.json',
+          fileSize: 2048,
+          mimeType: DESIGN_CANVAS_MIME_TYPE,
+          version: 1,
+          modelId: 'model-a',
+          routerModelId: 'router-a',
+          sourceVersionId: null,
+          changeSummary: 'Created artifact',
+          createdAt: new Date('2026-09-01T00:00:00.000Z'),
+          designMeta: summary.designMeta,
+        },
+      ],
+    }
+    const openState: ArtifactWorkspaceState = {
+      openArtifactIds: [DESIGN_ART_ID],
+      activeArtifactId: DESIGN_ART_ID,
+      activeVersionByArtifactId: { [DESIGN_ART_ID]: DESIGN_VER_ID },
+      scrollTopByVersionKey: {},
+      isArtifactPanelOpen: true,
+    }
+    const closedState: ArtifactWorkspaceState = {
+      ...openState,
+      isArtifactPanelOpen: false,
+    }
+    const onToggleExpanded = vi.fn()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ArtifactCanvas
+          summaries={[summary]}
+          detailsByArtifactId={{ [DESIGN_ART_ID]: detail }}
+          workspace={openState}
+          expanded={false}
+          onToggleExpanded={onToggleExpanded}
+          onSelectTab={vi.fn()}
+          onVersionChange={vi.fn()}
+          onCloseTab={vi.fn()}
+          onClosePanel={vi.fn()}
+          onBackToChat={vi.fn()}
+          onCopy={vi.fn()}
+          onRememberScroll={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('design-canvas-surface')).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: /expand artifact panel/i }))
+    expect(onToggleExpanded).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ArtifactCanvas
+          summaries={[summary]}
+          detailsByArtifactId={{ [DESIGN_ART_ID]: detail }}
+          workspace={closedState}
+          expanded={false}
+          onToggleExpanded={onToggleExpanded}
+          onSelectTab={vi.fn()}
+          onVersionChange={vi.fn()}
+          onCloseTab={vi.fn()}
+          onClosePanel={vi.fn()}
+          onBackToChat={vi.fn()}
+          onCopy={vi.fn()}
+          onRememberScroll={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByTestId('artifact-canvas-empty')).toBeTruthy()
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <ArtifactCanvas
+          summaries={[summary]}
+          detailsByArtifactId={{ [DESIGN_ART_ID]: detail }}
+          workspace={openState}
+          expanded={false}
+          onToggleExpanded={onToggleExpanded}
+          onSelectTab={vi.fn()}
+          onVersionChange={vi.fn()}
+          onCloseTab={vi.fn()}
+          onClosePanel={vi.fn()}
+          onBackToChat={vi.fn()}
+          onCopy={vi.fn()}
+          onRememberScroll={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('design-canvas-surface')).toBeTruthy()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

@@ -12,6 +12,10 @@ import {
   reconcileDesignLayout,
 } from '../../src/lib/design/contracts'
 import {
+  buildDesignCanvasCorrectionSystemPrompt,
+  buildDesignCanvasSystemPrompt,
+} from '../../src/lib/design/prompt'
+import {
   DESIGN_BLOCK_CLOSE,
   DESIGN_BLOCK_OPEN,
   DESIGN_FRAME_CLOSE,
@@ -357,5 +361,15 @@ describe('design canvas contracts and protocol', () => {
       'coffee-house-app.zip',
     )
     expect(buildDesignDownloadFileName('../../../', 2)).toBe('design.zip')
+  })
+
+  it('keeps the correction prompt delta-only without duplicating the full design system prompt', () => {
+    const base = buildDesignCanvasSystemPrompt()
+    const correction = buildDesignCanvasCorrectionSystemPrompt([
+      'home: Element <script> is not allowed.',
+    ])
+    expect(base).toContain('platform "desktop"')
+    expect(correction).toContain('home: Element <script> is not allowed.')
+    expect(correction).not.toContain('FRAME COUNT & DIMENSIONS:')
   })
 })
