@@ -402,6 +402,7 @@ describe('planCompareArtifactOperations', () => {
         checklist: true,
         'prd-plan': true,
         'agent-skill': true,
+        'design-canvas': true,
       })
     }
   })

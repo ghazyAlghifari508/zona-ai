@@ -40,6 +40,7 @@ describe('artifact contracts', () => {
       'pdf',
       'docx',
       'xlsx',
+      'design-canvas',
     ])
     expect(ARTIFACT_OPERATION_TYPES).toEqual(['create', 'revise'])
 

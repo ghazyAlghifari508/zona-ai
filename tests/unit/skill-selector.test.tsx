@@ -10,6 +10,7 @@ describe('SkillSelector Compare Guard', () => {
       checklist: true,
       'prd-plan': true,
       'agent-skill': true,
+      'design-canvas': true,
     })
   })
 
@@ -18,13 +19,14 @@ describe('SkillSelector Compare Guard', () => {
       checklist: false,
       'prd-plan': false,
       'agent-skill': false,
+      'design-canvas': false,
     })
     const onChange = vi.fn()
     render(
       <SkillSelector value="none" onChange={onChange} compareEnabled={false} />,
     )
     fireEvent.click(screen.getByTestId('skill-selector-trigger'))
-    for (const id of ['checklist', 'prd-plan', 'agent-skill']) {
+    for (const id of ['checklist', 'prd-plan', 'agent-skill', 'design-canvas']) {
       const option = screen.getByTestId(`skill-option-${id}`)
       expect(option.hasAttribute('disabled')).toBe(true)
       expect(option.getAttribute('title')).toBe(
@@ -52,7 +54,7 @@ describe('SkillSelector Compare Guard', () => {
     const trigger = screen.getByTestId('skill-selector-trigger')
     fireEvent.click(trigger)
 
-    for (const id of ['checklist', 'prd-plan', 'agent-skill']) {
+    for (const id of ['checklist', 'prd-plan', 'agent-skill', 'design-canvas']) {
       expect(
         screen.getByTestId(`skill-option-${id}`).hasAttribute('disabled'),
       ).toBe(false)
@@ -92,6 +94,20 @@ describe('SkillSelector Compare Guard', () => {
     const skillOption = screen.getByTestId('skill-option-agent-skill')
     expect(skillOption.hasAttribute('disabled')).toBe(true)
     fireEvent.click(skillOption)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('blocks design-canvas when compare mode is enabled', () => {
+    const onChange = vi.fn()
+    render(
+      <SkillSelector value="none" onChange={onChange} compareEnabled={true} />,
+    )
+    const trigger = screen.getByTestId('skill-selector-trigger')
+    fireEvent.click(trigger)
+    const designOption = screen.getByTestId('skill-option-design-canvas')
+    expect(designOption.hasAttribute('disabled')).toBe(true)
+    expect(designOption.textContent).toContain('Single Only')
+    fireEvent.click(designOption)
     expect(onChange).not.toHaveBeenCalled()
   })
 
