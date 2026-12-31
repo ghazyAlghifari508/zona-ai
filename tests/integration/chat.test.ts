@@ -33,7 +33,9 @@ vi.mock('ai', async () => {
         | ((o: unknown) => Promise<void>)
         | undefined
       const onChunk = opts.onChunk as (() => void) | undefined
-      const isTitleCall = String(opts.system ?? '').includes('title')
+      const isTitleCall = String(opts.system ?? '').includes(
+        'You generate the short title',
+      )
       if (!isTitleCall && mockState.streamOverrides.length > 0) {
         const override = mockState.streamOverrides.shift()
         if (override) return override(opts)

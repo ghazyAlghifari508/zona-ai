@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALL_ARTIFACT_MIME_TYPES,
   ARTIFACT_KINDS,
+  ARTIFACT_MIME_TYPE_BY_KIND,
   ARTIFACT_OPERATION_TYPES,
   artifactDescriptorSchema,
   artifactIdSchema,
   artifactVersionIdSchema,
+  isNativeDocumentKind,
+  isValidMimeForArtifactKind,
 } from '../../src/lib/artifacts/contracts'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
@@ -29,14 +33,32 @@ const validDescriptor = {
 
 describe('artifact contracts', () => {
   it('accepts only the supported artifact kinds and operation types', () => {
-    expect(ARTIFACT_KINDS).toEqual(['prd', 'agent-skill', 'checklist'])
+    expect(ARTIFACT_KINDS).toEqual([
+      'prd',
+      'agent-skill',
+      'checklist',
+      'pdf',
+      'docx',
+      'xlsx',
+    ])
     expect(ARTIFACT_OPERATION_TYPES).toEqual(['create', 'revise'])
 
     for (const kind of ARTIFACT_KINDS) {
       expect(
-        artifactDescriptorSchema.parse({ ...validDescriptor, kind }).kind,
+        artifactDescriptorSchema.parse({
+          ...validDescriptor,
+          kind,
+          mimeType: ARTIFACT_MIME_TYPE_BY_KIND[kind],
+        }).kind,
       ).toBe(kind)
     }
+    expect(isNativeDocumentKind('pdf')).toBe(true)
+    expect(isNativeDocumentKind('docx')).toBe(true)
+    expect(isNativeDocumentKind('xlsx')).toBe(true)
+    expect(isNativeDocumentKind('prd')).toBe(false)
+    expect(isValidMimeForArtifactKind('pdf', 'application/pdf')).toBe(true)
+    expect(isValidMimeForArtifactKind('pdf', 'text/markdown')).toBe(false)
+    expect(ALL_ARTIFACT_MIME_TYPES).toContain('application/pdf')
     expect(() =>
       artifactDescriptorSchema.parse({ ...validDescriptor, kind: 'report' }),
     ).toThrow()
