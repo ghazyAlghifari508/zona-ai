@@ -36,6 +36,7 @@ const DesignCanvasPreview = lazy(() => import('./design/DesignCanvasPreview'))
 export type ArtifactCanvasProps = {
   summaries: ArtifactSummary[]
   detailsByArtifactId: Record<string, ArtifactDetail>
+  detailSettledByArtifactId?: Record<string, boolean>
   workspace: ArtifactWorkspaceState
   onSelectTab: (artifactId: string) => void
   onVersionChange: (input: { artifactId: string; versionId: string }) => void
@@ -58,13 +59,14 @@ export type ArtifactCanvasProps = {
   onPersistDesignLayout?: (input: {
     artifactId: string
     patch: DesignCanvasLayoutPatch
-  }) => void
+  }) => Promise<void> | void
   onSelectedDesignFrameChange?: (frameId: string | null) => void
 }
 
 export function ArtifactCanvas({
   summaries,
   detailsByArtifactId,
+  detailSettledByArtifactId,
   workspace,
   onSelectTab,
   onVersionChange,
@@ -107,6 +109,11 @@ export function ArtifactCanvas({
       openSummaries={openSummaries}
       activeSummary={activeSummary}
       detail={detailsByArtifactId[activeSummary.artifactId]}
+      layoutStateReady={
+        detailSettledByArtifactId
+          ? detailSettledByArtifactId[activeSummary.artifactId] !== false
+          : true
+      }
       workspace={workspace}
       onSelectTab={onSelectTab}
       onVersionChange={onVersionChange}
@@ -128,6 +135,7 @@ function ActiveArtifactCanvas({
   openSummaries,
   activeSummary,
   detail,
+  layoutStateReady,
   workspace,
   onSelectTab,
   onVersionChange,
@@ -145,6 +153,7 @@ function ActiveArtifactCanvas({
   openSummaries: ArtifactSummary[]
   activeSummary: ArtifactSummary
   detail: ArtifactDetail | undefined
+  layoutStateReady: boolean
   workspace: ArtifactWorkspaceState
   onSelectTab: (artifactId: string) => void
   onVersionChange: (input: { artifactId: string; versionId: string }) => void
@@ -167,7 +176,7 @@ function ActiveArtifactCanvas({
   onPersistDesignLayout?: (input: {
     artifactId: string
     patch: DesignCanvasLayoutPatch
-  }) => void
+  }) => Promise<void> | void
   onSelectedDesignFrameChange?: (frameId: string | null) => void
 }) {
   const versions = detail?.versions ?? []
@@ -332,6 +341,7 @@ function ActiveArtifactCanvas({
               artifactId={activeSummary.artifactId}
               versionId={activeVersionId}
               layoutState={detail?.layoutState}
+              layoutStateReady={layoutStateReady}
               onPersistLayout={
                 onPersistDesignLayout
                   ? (patch) =>

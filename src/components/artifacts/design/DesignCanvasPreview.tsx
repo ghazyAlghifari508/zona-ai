@@ -59,16 +59,22 @@ const DRAG_THRESHOLD_PX = 3
 const VIEWPORT_PERSIST_DEBOUNCE_MS = 800
 const ZOOM_STEP_FACTOR = 1.25
 
+export type DesignCanvasPersistHandler = (
+  patch: DesignCanvasLayoutPatch,
+) => Promise<void> | void
+
 export type DesignCanvasSurfaceProps = {
   document: DesignCanvasDocument
   layoutState?: DesignCanvasLayoutState | null
-  onPersistLayout?: (patch: DesignCanvasLayoutPatch) => void
+  layoutStateReady?: boolean
+  onPersistLayout?: DesignCanvasPersistHandler
   onSelectedFrameChange?: (frameId: string | null) => void
 }
 
 export function DesignCanvasSurface({
   document: designDoc,
   layoutState,
+  layoutStateReady = true,
   onPersistLayout,
   onSelectedFrameChange,
 }: DesignCanvasSurfaceProps) {
@@ -82,6 +88,8 @@ export function DesignCanvasSurface({
   )
   const viewRef = useRef(view)
   viewRef.current = view
+  const userNavigatedRef = useRef(false)
+  const [layoutError, setLayoutError] = useState<string | null>(null)
 
   const [tool, setTool] = useState<DesignCanvasTool>('select')
   const [spacePan, setSpacePan] = useState(false)
@@ -94,6 +102,8 @@ export function DesignCanvasSurface({
   const [positionOverrides, setPositionOverrides] = useState<
     Record<string, DesignPoint>
   >({})
+  const positionOverridesRef = useRef(positionOverrides)
+  positionOverridesRef.current = positionOverrides
   const [dragPositions, setDragPositions] = useState<
     Record<string, DesignPoint>
   >({})
@@ -152,9 +162,22 @@ export function DesignCanvasSurface({
   }, [])
 
   useEffect(() => {
-    if (view !== null || size.width === 0 || size.height === 0) return
-    setView(computeInitialViewport(boundsRef.current, size))
-  }, [view, size])
+    if (!layoutStateReady || size.width === 0 || size.height === 0) return
+    if (view !== null) return
+    const saved = parseStoredCanvasView(layoutState?.viewport)
+    if (saved) {
+      lastPersistedViewportRef.current = JSON.stringify({
+        zoom: saved.zoom,
+        pan: saved.pan,
+      })
+      viewRef.current = saved
+      setView(saved)
+      return
+    }
+    const initial = computeInitialViewport(boundsRef.current, size)
+    viewRef.current = initial
+    setView(initial)
+  }, [layoutStateReady, layoutState?.viewport, view, size])
 
   const lastPersistedViewportRef = useRef<string>(
     layoutState?.viewport
@@ -166,6 +189,17 @@ export function DesignCanvasSurface({
   )
   const viewportDirtyRef = useRef(false)
   const persistTimerRef = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    if (!layoutStateReady || userNavigatedRef.current) return
+    const saved = parseStoredCanvasView(layoutState?.viewport)
+    if (!saved) return
+    const serialized = JSON.stringify({ zoom: saved.zoom, pan: saved.pan })
+    if (serialized === lastPersistedViewportRef.current) return
+    lastPersistedViewportRef.current = serialized
+    viewRef.current = saved
+    setView(saved)
+  }, [layoutStateReady, layoutState?.viewport])
 
   const flushViewportPersist = useCallback(() => {
     const currentView = viewRef.current
@@ -181,12 +215,25 @@ export function DesignCanvasSurface({
       viewportDirtyRef.current = false
       return
     }
+    const previousSerialized = lastPersistedViewportRef.current
     lastPersistedViewportRef.current = serialized
     viewportDirtyRef.current = false
-    persistRef.current({ viewport: payload })
+    const result = persistRef.current({ viewport: payload })
+    if (result && typeof result.then === 'function') {
+      result
+        .then(() => setLayoutError(null))
+        .catch(() => {
+          lastPersistedViewportRef.current = previousSerialized
+          viewportDirtyRef.current = true
+          setLayoutError(
+            'Gagal menyimpan tampilan canvas. Perubahan akan dicoba kembali saat digeser.',
+          )
+        })
+    }
   }, [])
 
   const applyView = useCallback((nextView: CanvasView, persist = true) => {
+    userNavigatedRef.current = true
     if (persist) viewportDirtyRef.current = true
     viewRef.current = nextView
     setView(nextView)
@@ -388,13 +435,26 @@ export function DesignCanvasSurface({
     dragPositionsRef.current = {}
     setDragPositions({})
     if (drag.moved && finalPosition) {
-      setPositionOverrides((prev) => ({
-        ...prev,
+      const previousOverrides = positionOverridesRef.current
+      const nextOverrides = {
+        ...previousOverrides,
         [drag.frameId]: finalPosition,
-      }))
-      persistRef.current?.({
+      }
+      positionOverridesRef.current = nextOverrides
+      setPositionOverrides(nextOverrides)
+      setLayoutError(null)
+      const result = persistRef.current?.({
         frames: { [drag.frameId]: { position: finalPosition } },
       })
+      if (result && typeof result.then === 'function') {
+        result.catch(() => {
+          positionOverridesRef.current = previousOverrides
+          setPositionOverrides(previousOverrides)
+          setLayoutError(
+            'Gagal menyimpan posisi frame. Perubahan dikembalikan.',
+          )
+        })
+      }
     }
   }
 
@@ -438,6 +498,10 @@ export function DesignCanvasSurface({
       framePatch[frame.id] = { position }
     }
     if (Object.keys(framePatch).length === 0) return
+    const previousOverrides = positionOverridesRef.current
+    const previousView = viewRef.current
+    const previousSerialized = lastPersistedViewportRef.current
+    positionOverridesRef.current = nextOverrides
     setPositionOverrides(nextOverrides)
     const arrangedBounds = resolveFrameBounds(frames, positions)
     const nextView = computeArrangeView(
@@ -452,10 +516,23 @@ export function DesignCanvasSurface({
     }
     lastPersistedViewportRef.current = JSON.stringify(viewportPayload)
     viewportDirtyRef.current = false
-    persistRef.current?.({
+    setLayoutError(null)
+    const result = persistRef.current?.({
       frames: framePatch,
       viewport: viewportPayload,
     })
+    if (result && typeof result.then === 'function') {
+      result.catch(() => {
+        positionOverridesRef.current = previousOverrides
+        setPositionOverrides(previousOverrides)
+        lastPersistedViewportRef.current = previousSerialized
+        if (previousView) {
+          viewRef.current = previousView
+          setView(previousView)
+        }
+        setLayoutError('Gagal menyimpan susunan frame. Perubahan dikembalikan.')
+      })
+    }
   }, [applyView, frames])
 
   const activeZoom = view?.zoom ?? 1
@@ -537,6 +614,25 @@ export function DesignCanvasSurface({
         </div>
       ) : null}
 
+      {layoutError ? (
+        <div
+          role="alert"
+          data-testid="design-layout-error"
+          onPointerDown={(event) => event.stopPropagation()}
+          className="absolute top-3 left-1/2 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-2 rounded-lg border border-coral/30 bg-pure-white px-3 py-2 text-[12px] text-ink shadow-[0_2px_10px_rgba(0,0,0,0.06)]"
+        >
+          <span className="min-w-0 text-coral">{layoutError}</span>
+          <button
+            type="button"
+            aria-label="Tutup pesan kesalahan"
+            onClick={() => setLayoutError(null)}
+            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-stone hover:bg-ink/5 hover:text-ink"
+          >
+            Tutup
+          </button>
+        </div>
+      ) : null}
+
       <div className="pointer-events-none absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-20 w-max max-w-[calc(100%-24px)] -translate-x-1/2">
         <div className="pointer-events-auto">
           <DesignCanvasToolbar
@@ -558,7 +654,8 @@ export type DesignCanvasPreviewProps = {
   artifactId: string
   versionId: string
   layoutState?: DesignCanvasLayoutState | null
-  onPersistLayout?: (patch: DesignCanvasLayoutPatch) => void
+  layoutStateReady?: boolean
+  onPersistLayout?: DesignCanvasPersistHandler
   onSelectedFrameChange?: (frameId: string | null) => void
 }
 
@@ -566,6 +663,7 @@ export default function DesignCanvasPreview({
   artifactId,
   versionId,
   layoutState,
+  layoutStateReady = true,
   onPersistLayout,
   onSelectedFrameChange,
 }: DesignCanvasPreviewProps) {
@@ -576,7 +674,7 @@ export default function DesignCanvasPreview({
     refetch,
   } = useDesignCanvasDocument({ artifactId, versionId })
 
-  if (isPending) {
+  if (isPending || (!error && designDoc && !layoutStateReady)) {
     return (
       <div
         role="status"
@@ -618,6 +716,7 @@ export default function DesignCanvasPreview({
       key={`${artifactId}:${versionId}`}
       document={designDoc}
       layoutState={layoutState}
+      layoutStateReady={layoutStateReady}
       onPersistLayout={onPersistLayout}
       onSelectedFrameChange={onSelectedFrameChange}
     />

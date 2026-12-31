@@ -42,6 +42,7 @@ import {
   ARTIFACT_TITLE_MAX_LENGTH,
   MAX_ARTIFACT_VERSION_BYTES,
   RATE_LIMIT_AGENT_SKILL_PER_MINUTE,
+  RATE_LIMIT_DESIGN_CANVAS_PER_MINUTE,
   RATE_LIMIT_PRD_PER_MINUTE,
 } from '../../lib/utils/constants'
 
@@ -279,7 +280,7 @@ export const designCanvasProfile: ArtifactProfile = {
   kind: 'design-canvas',
   skillId: 'design-canvas',
   rateLimitKey: 'design-canvas',
-  rateLimitPerMinute: RATE_LIMIT_PRD_PER_MINUTE,
+  rateLimitPerMinute: RATE_LIMIT_DESIGN_CANVAS_PER_MINUTE,
   maxBytes: DESIGN_MAX_ARTIFACT_BYTES,
   mimeType: DESIGN_CANVAS_MIME_TYPE,
   buildSystemPrompt: ({ ragSuffix }) =>

@@ -18,7 +18,10 @@ import {
   isDesignCanvasKind,
   isNativeDocumentKind,
 } from '@/lib/artifacts/contracts'
-import { buildDesignDownloadFileName } from '@/lib/design/contracts'
+import {
+  buildDesignDownloadFileName,
+  sanitizeDesignFileStem,
+} from '@/lib/design/contracts'
 
 export type ArtifactHeaderProps = {
   summary: ArtifactSummary
@@ -72,10 +75,9 @@ export function ArtifactHeader({
           ? `/api/artifacts/${summary.artifactId}/versions/${selected.versionId}?download=1`
           : `/api/attachments/${selected.attachmentId}?download=1`,
         fileName: isDesignCanvas
-          ? buildDesignDownloadFileName(
-              selected.title,
-              designMeta?.frameCount ?? 2,
-            )
+          ? designMeta
+            ? buildDesignDownloadFileName(selected.title, designMeta.frameCount)
+            : sanitizeDesignFileStem(selected.title, 'design')
           : selected.fileName,
         version: selected.version,
       }
@@ -85,10 +87,12 @@ export function ArtifactHeader({
             ? `/api/artifacts/${summary.artifactId}/versions/${activeVersionId}?download=1`
             : `/api/attachments/${summary.attachmentId}?download=1`,
           fileName: isDesignCanvas
-            ? buildDesignDownloadFileName(
-                summary.title,
-                designMeta?.frameCount ?? 2,
-              )
+            ? designMeta
+              ? buildDesignDownloadFileName(
+                  summary.title,
+                  designMeta.frameCount,
+                )
+              : sanitizeDesignFileStem(summary.title, 'design')
             : summary.fileName,
           version: summary.currentVersion,
         }

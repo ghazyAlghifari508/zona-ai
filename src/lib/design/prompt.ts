@@ -57,9 +57,8 @@ export function buildDesignCanvasCorrectionSystemPrompt(
   issues: readonly string[],
 ): string {
   return [
-    buildDesignCanvasSystemPrompt(),
-    '',
-    'VALIDATION FAILED ON THE PREVIOUS OUTPUT. Fix every issue listed below and return ONLY the complete corrected <<<ZONALLM_DESIGN>>> ... <<<ZONALLM_END_DESIGN>>> payload (without <<<ZONALLM_ASSISTANT_TEXT>>> or <<<ZONALLM_ARTIFACT>>> wrapper markers).',
+    'VALIDATION FAILED ON THE PREVIOUS OUTPUT.',
+    'Fix every issue listed below and return ONLY the complete corrected <<<ZONALLM_DESIGN>>> ... <<<ZONALLM_END_DESIGN>>> payload (without <<<ZONALLM_ASSISTANT_TEXT>>> or <<<ZONALLM_ARTIFACT>>> wrapper markers).',
     'Issues:',
     ...issues.slice(0, 12).map((issue) => `- ${issue}`),
   ].join('\n')

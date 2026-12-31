@@ -88,6 +88,10 @@ export const RATE_LIMIT_AGENT_SKILL_PER_MINUTE = parsePositiveIntEnv(
   getEnv(['RATE_LIMIT', 'AGENT', 'SKILL', 'PER', 'MINUTE'].join('_')),
   5,
 )
+export const RATE_LIMIT_DESIGN_CANVAS_PER_MINUTE = parsePositiveIntEnv(
+  getEnv(['RATE_LIMIT', 'DESIGN', 'CANVAS', 'PER', 'MINUTE'].join('_')),
+  5,
+)
 export const RATE_LIMIT_PAYMENT_PER_MINUTE = parsePositiveIntEnv(
   getEnv(['RATE_LIMIT', 'PAYMENT', 'PER', 'MINUTE'].join('_')),
   5,

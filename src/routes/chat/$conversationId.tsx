@@ -537,14 +537,17 @@ function ChatThread() {
     })),
   })
   const artifactDetailsById: Record<string, ArtifactDetail> = {}
+  const artifactDetailSettledById: Record<string, boolean> = {}
   for (
     let index = 0;
     index < artifactWorkspace.openArtifactIds.length;
     index++
   ) {
     const artifactId = artifactWorkspace.openArtifactIds[index]
-    const detail = artifactDetailQueries[index]?.data
+    const query = artifactDetailQueries[index]
+    const detail = query?.data
     if (detail) artifactDetailsById[artifactId] = detail
+    artifactDetailSettledById[artifactId] = Boolean(query && !query.isPending)
   }
   const artifactSummaries = artifactSummariesQuery.data ?? []
   const refreshConversationList = () => {
@@ -3539,21 +3542,20 @@ function ChatThread() {
     artifactWorkspace.isArtifactPanelOpen &&
     activeArtifactSummary?.kind === 'design-canvas'
 
-  const handlePersistDesignLayout = ({
+  const handlePersistDesignLayout = async ({
     artifactId,
     patch,
   }: {
     artifactId: string
     patch: DesignCanvasLayoutPatch
-  }) => {
-    void saveDesignCanvasLayout({ data: { artifactId, patch } })
-      .then((layoutState) => {
-        queryClient.setQueryData<ArtifactDetail>(
-          ['artifact', artifactId],
-          (current) => (current ? { ...current, layoutState } : current),
-        )
-      })
-      .catch(() => {})
+  }): Promise<void> => {
+    const layoutState = await saveDesignCanvasLayout({
+      data: { artifactId, patch },
+    })
+    queryClient.setQueryData<ArtifactDetail>(
+      ['artifact', artifactId],
+      (current) => (current ? { ...current, layoutState } : current),
+    )
   }
 
   return (
@@ -3708,6 +3710,7 @@ function ChatThread() {
             <ArtifactCanvas
               summaries={artifactSummaries}
               detailsByArtifactId={artifactDetailsById}
+              detailSettledByArtifactId={artifactDetailSettledById}
               workspace={artifactWorkspace}
               onSelectTab={handleSelectArtifactTab}
               onVersionChange={handleArtifactVersionChange}
