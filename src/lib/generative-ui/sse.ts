@@ -67,7 +67,12 @@ const ACTIVITY_FRAME_INTERVAL_MS = 1_000
 
 export function createGenerativeUiSseStream(
   fullStream: AsyncIterable<unknown>,
-  options: { heartbeatMs?: number } = {},
+  options: {
+    heartbeatMs?: number
+    registerEmit?: (emit: ((payload: unknown) => void) | null) => void
+    onTextDelta?: (delta: string, send: (payload: unknown) => void) => boolean
+    beforeTerminal?: (send: (payload: unknown) => void) => Promise<void>
+  } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   let closed = false
@@ -95,6 +100,8 @@ export function createGenerativeUiSseStream(
       const send = (payload: unknown) => {
         write(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
       }
+
+      options.registerEmit?.(send)
 
       stopKeepalive = startSseKeepalive({
         write,
@@ -142,14 +149,22 @@ export function createGenerativeUiSseStream(
             const delta = textDelta.data.text ?? textDelta.data.textDelta ?? ''
             if (delta) {
               for (const event of activityTracker.onContentStart()) send(event)
-              hasText ||= delta.trim().length > 0
-              send({ type: 'text-delta', delta })
+              if (options.onTextDelta) {
+                const emitted = options.onTextDelta(delta, send)
+                if (emitted) hasText = true
+              } else {
+                hasText ||= delta.trim().length > 0
+                send({ type: 'text-delta', delta })
+              }
             }
             continue
           }
           const terminalPart = terminalPartSchema.safeParse(value)
           if (terminalPart.success) {
             const part = terminalPart.data
+            if (options.beforeTerminal) {
+              await options.beforeTerminal(send)
+            }
             const terminalKind =
               part.type !== 'finish' || part.finishReason === 'error'
                 ? 'error'
@@ -211,6 +226,7 @@ export function createGenerativeUiSseStream(
         // The generation callbacks settle the run and refund on failure.
         send(generationErrorEvent)
       } finally {
+        options.registerEmit?.(null)
         stopKeepalive?.()
         stopKeepalive = null
         if (!closed) {
@@ -223,6 +239,7 @@ export function createGenerativeUiSseStream(
     },
     cancel() {
       closed = true
+      options.registerEmit?.(null)
       stopKeepalive?.()
       stopKeepalive = null
     },

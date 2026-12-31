@@ -10,6 +10,7 @@ import {
   parseWebSearchStatusEvent,
   type WebSearchStatusEvent,
 } from '../search/lifecycle'
+import type { ArtifactStreamEvent } from './artifact-stream'
 
 export type BaseEvent = { generationId: string; modelId: string }
 
@@ -32,6 +33,7 @@ export type StreamEvent =
   | (BaseEvent & { type: 'ui-fallback' })
   | (BaseEvent & { type: 'visual-spec'; spec: VisualizationSpec })
   | (BaseEvent & { type: 'visual-fallback' })
+  | ArtifactStreamEvent
   | (BaseEvent & {
       type: 'source'
       sources: Array<{ title: string; url: string }>
@@ -63,6 +65,10 @@ const validTypes = new Set([
   'ui-fallback',
   'visual-spec',
   'visual-fallback',
+  'artifact-status',
+  'artifact-created',
+  'artifact-error',
+  'artifact-done',
   'source',
   'usage',
   'generation-finish',

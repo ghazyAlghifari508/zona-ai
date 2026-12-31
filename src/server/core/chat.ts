@@ -8,6 +8,7 @@ import {
 import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm'
 import type { z } from 'zod'
 import { nineRouter } from '../../lib/ai/9router'
+import type { ArtifactStreamEvent } from '../../lib/ai/artifact-stream'
 import {
   type CompareTerminalEvent,
   GENERATION_TIMEOUT_MESSAGE,
@@ -55,6 +56,8 @@ import {
   usageRecords,
   webSources,
 } from '../../lib/db/schema'
+import { stripDocumentFenceFromText } from '../../lib/documents/fence-stream'
+import { GENERATE_DOCUMENT_TOOL_NAME } from '../../lib/documents/tool'
 import { env } from '../../lib/env.server'
 import { buildResponsePartsFromAiContent } from '../../lib/generative-ui/ai-content'
 import {
@@ -134,6 +137,10 @@ import {
   assertConversationMessageLimit,
   checkConversationMessageLimit,
 } from './conversation-limits'
+import {
+  createDocumentFenceRunner,
+  createRunDocumentController,
+} from './document-execution'
 import { getAccountPlanAndCredits } from './entitlement'
 import { buildModelHistory, messageTimeline } from './history'
 import { requireVisionCapable, resolveInferenceModel } from './inference-model'
@@ -865,21 +872,57 @@ async function sendMessageWithinCapacity(
 
   const startSingleModelStream = (sources: NormalizedWebSource[]) => {
     const hasWeb = sources.length > 0
+    const useNativeTools = generativeUiStrategy === 'native-tools'
+    const nativeDocumentStrategy: 'native-tools' | 'structured-text' =
+      useNativeTools ? 'native-tools' : 'structured-text'
+    let emitArtifactEvent: ((event: ArtifactStreamEvent) => void) | null = null
+    const documentController = createRunDocumentController({
+      userId,
+      conversationId: convId,
+      messageId: assistantMsg.id,
+      generationId: genId,
+      modelId: input.modelId,
+      routerModelId,
+      signal: generationSignal,
+      onEvent: (event) => emitArtifactEvent?.(event),
+    })
+    let emittedCleanDelta = false
+    const fenceRunner = useNativeTools
+      ? null
+      : createDocumentFenceRunner({
+          controller: documentController,
+          generationId: genId,
+          modelId: input.modelId,
+          routerModelId,
+          signal: generationSignal,
+          onEvent: (event) => emitArtifactEvent?.(event),
+          onText: (delta) => {
+            if (!delta) return
+            emittedCleanDelta = true
+            activeSingleSend?.({ type: 'text-delta', delta })
+          },
+        })
+    let activeSingleSend: ((payload: unknown) => void) | null = null
     const systemPrompt =
       buildSystemPrompt({
         skillId: input.skillId,
         hasWebSources: hasWeb,
         generativeUi: generativeUiStrategy,
+        nativeDocuments: nativeDocumentStrategy,
       }) +
       ragSuffix +
       buildWebContextPrompt(sources) +
       (catalogContext ? `\n\n${catalogContext}` : '')
-    const useNativeTools = generativeUiStrategy === 'native-tools'
     const result = streamText({
       model: nineRouter(routerModelId),
       system: systemPrompt,
       messages: aiMessages,
-      tools: useNativeTools ? generativeUiTools : undefined,
+      tools: useNativeTools
+        ? {
+            ...generativeUiTools,
+            [GENERATE_DOCUMENT_TOOL_NAME]: documentController.buildTool(),
+          }
+        : undefined,
       stopWhen: useNativeTools ? isStepCount(4) : undefined,
       maxRetries: useNativeTools ? 0 : undefined,
       abortSignal: generationSignal,
@@ -908,13 +951,20 @@ async function sendMessageWithinCapacity(
         reasoningText,
         finishReason,
       }) => {
+        if (fenceRunner) {
+          fenceRunner.flush()
+          await fenceRunner.waitForCompletion()
+        }
         const latencyMs = Date.now() - startTime
         const ttft = firstTokenAt ? firstTokenAt - startTime : null
         const assembled = buildResponsePartsFromAiContent(content, text)
-        const finalText = assembled.text
+        const finalText = stripDocumentFenceFromText(assembled.text)
+        const hasDocument = Boolean(documentController.committedArtifact)
         const hasFinalAnswer =
-          finishReason !== 'error' &&
-          (finalText.trim().length > 0 || assembled.hasRenderableParts)
+          (finishReason !== 'error' || hasDocument) &&
+          (finalText.trim().length > 0 ||
+            assembled.hasRenderableParts ||
+            hasDocument)
         if (hasFinalAnswer) {
           recordModelSuccess(routerModelId)
         } else {
@@ -1025,7 +1075,21 @@ async function sendMessageWithinCapacity(
         }
       },
     })
-    return { result, useNativeTools }
+    return {
+      result,
+      useNativeTools,
+      documentController,
+      fenceRunner,
+      setEmitter: (send: ((payload: unknown) => void) | null) => {
+        activeSingleSend = send
+        emitArtifactEvent = send
+      },
+      consumeEmittedFlag: () => {
+        const value = emittedCleanDelta
+        emittedCleanDelta = false
+        return value
+      },
+    }
   }
 
   if (willSearch) {
@@ -1094,9 +1158,13 @@ async function sendMessageWithinCapacity(
             return
           }
 
-          const { result, useNativeTools } = startSingleModelStream(
-            searchOutcome.sources,
-          )
+          const {
+            result,
+            useNativeTools,
+            fenceRunner,
+            setEmitter,
+            consumeEmittedFlag,
+          } = startSingleModelStream(searchOutcome.sources)
           logServerEvent('inference.stream_started', {
             generationId: genId,
             modelId: input.modelId,
@@ -1105,6 +1173,7 @@ async function sendMessageWithinCapacity(
           if (useNativeTools) {
             const upstream = createGenerativeUiSseStream(result.fullStream, {
               heartbeatMs: 0,
+              registerEmit: setEmitter,
             })
             const reader = upstream.getReader()
             activeReader = reader
@@ -1157,6 +1226,7 @@ async function sendMessageWithinCapacity(
             })
             let sawTerminal = false
             let idleTimedOut = false
+            setEmitter(send)
             armIdle()
             try {
               while (!sseClosed) {
@@ -1178,7 +1248,12 @@ async function sendMessageWithinCapacity(
                     for (const event of activityTracker.onContentStart()) {
                       send(event)
                     }
-                    send({ type: 'text-delta', delta: value })
+                    if (fenceRunner) {
+                      fenceRunner.push(value)
+                      consumeEmittedFlag()
+                    } else {
+                      send({ type: 'text-delta', delta: value })
+                    }
                   }
                 } else if (value && typeof value === 'object') {
                   const v = value as Record<string, unknown>
@@ -1232,7 +1307,12 @@ async function sendMessageWithinCapacity(
                       for (const event of activityTracker.onContentStart()) {
                         send(event)
                       }
-                      send({ type: 'text-delta', delta })
+                      if (fenceRunner) {
+                        fenceRunner.push(delta)
+                        consumeEmittedFlag()
+                      } else {
+                        send({ type: 'text-delta', delta })
+                      }
                     }
                   } else if (v.type === 'error' || v.type === 'abort') {
                     sawTerminal = true
@@ -1244,6 +1324,10 @@ async function sendMessageWithinCapacity(
                     })
                   } else if (v.type === 'finish') {
                     sawTerminal = true
+                    if (fenceRunner) {
+                      fenceRunner.flush()
+                      await fenceRunner.waitForCompletion()
+                    }
                     if (v.finishReason === 'error') {
                       activityTracker.onTerminal('error')
                       send({
@@ -1269,12 +1353,17 @@ async function sendMessageWithinCapacity(
                 }
               }
               if (!idleTimedOut && !sawTerminal && !sseClosed) {
+                if (fenceRunner) {
+                  fenceRunner.flush()
+                  await fenceRunner.waitForCompletion()
+                }
                 for (const event of activityTracker.onTerminal('finish')) {
                   send(event)
                 }
                 send({ type: 'generation-finish', finishReason: 'stop' })
               }
             } finally {
+              setEmitter(null)
               disarmIdle()
               activeReader = null
               if (idleTimedOut) {
@@ -1335,90 +1424,104 @@ async function sendMessageWithinCapacity(
 
   try {
     signal.throwIfAborted()
-    const { result, useNativeTools } = startSingleModelStream([])
+    const {
+      result,
+      useNativeTools,
+      fenceRunner,
+      setEmitter,
+      consumeEmittedFlag,
+    } = startSingleModelStream([])
 
-    if (useNativeTools) {
-      logServerEvent('inference.stream_started', {
-        generationId: genId,
-        modelId: input.modelId,
-      })
-      return new Response(
-        hardenSseBody({
-          upstream: createGenerativeUiSseStream(result.fullStream, {
-            heartbeatMs: 0,
+    if (!useNativeTools && !('fullStream' in result && result.fullStream)) {
+      // cast boundary: AI SDK / test mock StreamTextResult variance
+      const anyResult = result as {
+        toUIMessageStreamResponse?: (opts?: unknown) => Response
+        toTextStreamResponse?: () => Response
+        stream?: ReadableStream
+      }
+      const streamHeaders = {
+        'X-Generation-Id': genId,
+        'X-Conversation-Id': convId,
+        'X-Router-Model-Id': routerModelId,
+        ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+      }
+      let response: Response | undefined
+      if (typeof anyResult.toUIMessageStreamResponse === 'function') {
+        response = anyResult.toUIMessageStreamResponse({
+          headers: streamHeaders,
+        })
+      } else if (typeof anyResult.toTextStreamResponse === 'function') {
+        response = anyResult.toTextStreamResponse()
+      }
+      if (!(response instanceof Response)) {
+        response = createTextStreamResponse({
+          stream: toTextStream({
+            stream: (result as { stream: ReadableStream }).stream,
           }),
-          terminalEvent: {
-            type: 'generation-error',
-            error: 'Model gagal merespons.',
-            code: 'ERR-001',
-          },
-          ...idleDeadlineOptions,
-        }),
-        {
-          headers: streamingResponseHeaders(
-            {
-              'Content-Type': 'text/event-stream',
-              'X-Generation-Id': genId,
-              'X-Conversation-Id': convId,
-              'X-Router-Model-Id': routerModelId,
-              ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-            },
-            true,
-          ),
-        },
+          headers: streamHeaders,
+        })
+      }
+      const activityResponse =
+        response.body &&
+        (response.headers.get('content-type') ?? '').includes(
+          'text/event-stream',
+        )
+          ? new Response(transformSingleSseActivityStream(response.body), {
+              status: response.status,
+              statusText: response.statusText,
+              headers: response.headers,
+            })
+          : response
+      return hardenStreamingResponse(
+        activityResponse,
+        { type: 'error', errorText: 'Model gagal merespons.' },
+        idleDeadlineOptions,
       )
-    }
-
-    // cast boundary: AI SDK StreamTextResult version variance
-    const anyResult = result as {
-      toUIMessageStreamResponse?: (opts?: unknown) => Response
-      toTextStreamResponse?: () => Response
-      stream?: ReadableStream
-      textStream?: ReadableStream<string>
-    }
-    const streamHeaders = {
-      'X-Generation-Id': genId,
-      'X-Conversation-Id': convId,
-      'X-Router-Model-Id': routerModelId,
-      ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
-    }
-    let response: Response | undefined
-    if (typeof anyResult.toUIMessageStreamResponse === 'function') {
-      response = (
-        anyResult.toUIMessageStreamResponse as (o?: unknown) => Response
-      ).call(result, { headers: streamHeaders })
-    } else if (typeof anyResult.toTextStreamResponse === 'function') {
-      response = (anyResult.toTextStreamResponse as () => Response).call(result)
-    }
-    if (!(response instanceof Response)) {
-      response = createTextStreamResponse({
-        stream: toTextStream({
-          stream: (result as { stream: ReadableStream }).stream,
-        }),
-        headers: streamHeaders,
-      })
     }
 
     logServerEvent('inference.stream_started', {
       generationId: genId,
       modelId: input.modelId,
     })
-    const activityResponse =
-      response.body &&
-      (response.headers.get('content-type') ?? '').includes('text/event-stream')
-        ? new Response(transformSingleSseActivityStream(response.body), {
-            status: response.status,
-            statusText: response.statusText,
-            headers: response.headers,
-          })
-        : response
-    return hardenStreamingResponse(
-      activityResponse,
+    return new Response(
+      hardenSseBody({
+        upstream: createGenerativeUiSseStream(result.fullStream, {
+          heartbeatMs: 0,
+          registerEmit: setEmitter,
+          onTextDelta:
+            !useNativeTools && fenceRunner
+              ? (delta) => {
+                  fenceRunner.push(delta)
+                  return consumeEmittedFlag()
+                }
+              : undefined,
+          beforeTerminal:
+            !useNativeTools && fenceRunner
+              ? async () => {
+                  fenceRunner.flush()
+                  await fenceRunner.waitForCompletion()
+                }
+              : undefined,
+        }),
+        terminalEvent: {
+          type: 'generation-error',
+          error: 'Model gagal merespons.',
+          code: 'ERR-001',
+        },
+        ...idleDeadlineOptions,
+      }),
       {
-        type: 'error',
-        errorText: 'Model gagal merespons.',
+        headers: streamingResponseHeaders(
+          {
+            'Content-Type': 'text/event-stream',
+            'X-Generation-Id': genId,
+            'X-Conversation-Id': convId,
+            'X-Router-Model-Id': routerModelId,
+            ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+          },
+          true,
+        ),
       },
-      idleDeadlineOptions,
     )
   } catch {
     logServerFailure('inference.single_failed', {
@@ -1767,14 +1870,23 @@ async function sendCompareWithinCapacity(
   )
   const basePromptSuffix =
     ragSuffix + (catalogContext ? `\n\n${catalogContext}` : '')
-  const makeSystemPromptFor = (index: number, sources: NormalizedWebSource[]) =>
-    buildSystemPrompt({
-      skillId: data.skillId,
-      hasWebSources: sources.length > 0,
-      generativeUi: generativeUiStrategies[index] ?? 'plain-markdown',
-    }) +
-    basePromptSuffix +
-    buildWebContextPrompt(sources)
+  const makeSystemPromptFor = (
+    index: number,
+    sources: NormalizedWebSource[],
+  ) => {
+    const strategy = generativeUiStrategies[index] ?? 'plain-markdown'
+    return (
+      buildSystemPrompt({
+        skillId: data.skillId,
+        hasWebSources: sources.length > 0,
+        generativeUi: strategy,
+        nativeDocuments:
+          strategy === 'native-tools' ? 'native-tools' : 'structured-text',
+      }) +
+      basePromptSuffix +
+      buildWebContextPrompt(sources)
+    )
+  }
 
   const aiMessages: ModelMessage[] = history
     .filter((m) => !(m.role === 'assistant' && m.content === ''))
@@ -1839,6 +1951,50 @@ async function sendCompareWithinCapacity(
 
       const stream = new ReadableStream<StreamEvent>({
         async start(controller) {
+          const documentController = createRunDocumentController({
+            userId,
+            conversationId: convId,
+            messageId: assistantMsg.id,
+            generationId: genId,
+            modelId,
+            routerModelId: routerId,
+            isCompare: true,
+            comparisonRunId: compRun.id,
+            signal: generationSignal,
+            onEvent: (event) => {
+              try {
+                controller.enqueue(event as StreamEvent)
+              } catch {}
+            },
+          })
+          const fenceRunner = useNativeTools
+            ? null
+            : createDocumentFenceRunner({
+                controller: documentController,
+                generationId: genId,
+                modelId,
+                routerModelId: routerId,
+                comparisonRunId: compRun.id,
+                signal: generationSignal,
+                onEvent: (event) => {
+                  try {
+                    controller.enqueue(event as StreamEvent)
+                  } catch {}
+                },
+                onText: (tText) => {
+                  if (!tText) return
+                  accumulatedContent += tText
+                  eventTypes.add('text-delta')
+                  try {
+                    controller.enqueue({
+                      generationId: genId,
+                      modelId,
+                      type: 'text-delta',
+                      text: tText,
+                    } as StreamEvent)
+                  } catch {}
+                },
+              })
           logServerEvent('inference.stream_started', {
             generationId: genId,
             modelId,
@@ -1912,7 +2068,13 @@ async function sendCompareWithinCapacity(
               model: nineRouter(routerId),
               system: systemPrompt,
               messages: aiMessages,
-              tools: useNativeTools ? generativeUiTools : undefined,
+              tools: useNativeTools
+                ? {
+                    ...generativeUiTools,
+                    [GENERATE_DOCUMENT_TOOL_NAME]:
+                      documentController.buildTool(),
+                  }
+                : undefined,
               stopWhen: useNativeTools ? isStepCount(4) : undefined,
               maxRetries: useNativeTools ? 0 : undefined,
               abortSignal: generationSignal,
@@ -1941,6 +2103,10 @@ async function sendCompareWithinCapacity(
                 reasoningText,
                 finishReason: fr,
               }) => {
+                if (fenceRunner) {
+                  fenceRunner.flush()
+                  await fenceRunner.waitForCompletion()
+                }
                 if (fr) finishReason = fr
                 const latencyMs =
                   Date.now() - (startTimes.get(genId) ?? Date.now())
@@ -1952,18 +2118,26 @@ async function sendCompareWithinCapacity(
                   content,
                   text || accumulatedContent,
                 )
-                const finalText = assembled.text || accumulatedContent
+                const finalText = stripDocumentFenceFromText(
+                  assembled.text || accumulatedContent,
+                )
                 const finalReasoning =
                   reasoningText || accumulatedReasoning || null
+                const hasDocument = Boolean(
+                  documentController.committedArtifact,
+                )
                 // A later tool-loop step can fail after earlier steps answered.
-                const settlement = streamState.errorMessage
-                  ? 'failed'
-                  : settleGeneration({
-                      finalText,
-                      finishReason: fr,
-                      hasRenderableParts:
-                        assembled.hasRenderableParts || hasUiEvents,
-                    })
+                const settlement =
+                  streamState.errorMessage && !hasDocument
+                    ? 'failed'
+                    : settleGeneration({
+                        finalText,
+                        finishReason: fr,
+                        hasRenderableParts:
+                          assembled.hasRenderableParts ||
+                          hasUiEvents ||
+                          hasDocument,
+                      })
                 const hasFinalAnswer = settlement === 'completed'
 
                 console.info(
@@ -2123,14 +2297,18 @@ async function sendCompareWithinCapacity(
                         (v.textDelta as string) ?? (v.text as string) ?? ''
                       if (tText) {
                         enqueueActivityEvents(activityTracker.onContentStart())
-                        accumulatedContent += tText
-                        eventTypes.add('text-delta')
-                        controller.enqueue({
-                          generationId: genId,
-                          modelId,
-                          type: 'text-delta',
-                          text: tText,
-                        } as StreamEvent)
+                        if (fenceRunner) {
+                          fenceRunner.push(tText)
+                        } else {
+                          accumulatedContent += tText
+                          eventTypes.add('text-delta')
+                          controller.enqueue({
+                            generationId: genId,
+                            modelId,
+                            type: 'text-delta',
+                            text: tText,
+                          } as StreamEvent)
+                        }
                       }
                     } else if (
                       v.type === 'tool-call' &&
@@ -2222,6 +2400,10 @@ async function sendCompareWithinCapacity(
                   }
                 }
               } finally {
+                if (fenceRunner) {
+                  fenceRunner.flush()
+                  await fenceRunner.waitForCompletion()
+                }
                 activityTracker.onTerminal('abort')
                 try {
                   effReader.releaseLock()
@@ -2284,10 +2466,14 @@ async function sendCompareWithinCapacity(
                     accumulatedContent,
                   )
                   return {
-                    finalText: assembled.text || accumulatedContent,
+                    finalText: stripDocumentFenceFromText(
+                      assembled.text || accumulatedContent,
+                    ),
                     finishReason: reason,
                     hasRenderableParts:
-                      assembled.hasRenderableParts || hasUiEvents,
+                      assembled.hasRenderableParts ||
+                      hasUiEvents ||
+                      Boolean(documentController.committedArtifact),
                   }
                 },
                 () => null,
@@ -2295,9 +2481,10 @@ async function sendCompareWithinCapacity(
               deadline.then(() => null),
             ])
             generationSignal.throwIfAborted()
-            const settlement = streamState.errorMessage
-              ? 'failed'
-              : settleGeneration(sdkFinish)
+            const settlement =
+              streamState.errorMessage && !documentController.committedArtifact
+                ? 'failed'
+                : settleGeneration(sdkFinish)
 
             console.info(
               `[STREAM_METRICS] modelId=${modelId} genId=${genId} eventTypes=${Array.from(eventTypes).join(',')} receivedReasoning=${accumulatedReasoning.length > 0} receivedTextDelta=${accumulatedContent.length > 0} finishReason=${finishReason} settlement=${settlement} contentLength=${accumulatedContent.length}`,
@@ -2703,14 +2890,49 @@ async function retryChatWithinCapacity(
     skillId: gen.skillId,
   })
   const useNativeTools = generativeUiStrategy === 'native-tools'
+  let emitRetryArtifactEvent: ((event: ArtifactStreamEvent) => void) | null =
+    null
+  let activeRetrySend: ((payload: unknown) => void) | null = null
+  let emittedRetryDelta = false
+  const retryDocumentController = createRunDocumentController({
+    userId,
+    conversationId: gen.conversationId,
+    messageId: newMsg.id,
+    generationId: newGenId,
+    modelId: gen.modelId,
+    routerModelId: gen.routerModelId,
+    signal: generationSignal,
+    onEvent: (event) => emitRetryArtifactEvent?.(event),
+  })
+  const retryFenceRunner = useNativeTools
+    ? null
+    : createDocumentFenceRunner({
+        controller: retryDocumentController,
+        generationId: newGenId,
+        modelId: gen.modelId,
+        routerModelId: gen.routerModelId,
+        signal: generationSignal,
+        onEvent: (event) => emitRetryArtifactEvent?.(event),
+        onText: (delta) => {
+          if (!delta) return
+          emittedRetryDelta = true
+          activeRetrySend?.({ type: 'text-delta', delta })
+        },
+      })
   const result = streamText({
     model: nineRouter(gen.routerModelId),
     system: buildSystemPrompt({
       skillId: gen.skillId ?? 'none',
       generativeUi: generativeUiStrategy,
+      nativeDocuments: useNativeTools ? 'native-tools' : 'structured-text',
     }),
     messages: aiMessages,
-    tools: useNativeTools ? generativeUiTools : undefined,
+    tools: useNativeTools
+      ? {
+          ...generativeUiTools,
+          [GENERATE_DOCUMENT_TOOL_NAME]: retryDocumentController.buildTool(),
+        }
+      : undefined,
     stopWhen: useNativeTools ? isStepCount(4) : undefined,
     maxRetries: useNativeTools ? 0 : undefined,
     abortSignal: generationSignal,
@@ -2733,13 +2955,20 @@ async function retryChatWithinCapacity(
       partialResponse.add(event?.chunk)
     },
     onFinish: async ({ content, text, usage, reasoningText, finishReason }) => {
+      if (retryFenceRunner) {
+        retryFenceRunner.flush()
+        await retryFenceRunner.waitForCompletion()
+      }
       const latencyMs = Date.now() - startTime
       const ttft = firstTokenAt ? firstTokenAt - startTime : null
       const assembled = buildResponsePartsFromAiContent(content, text)
-      const finalText = assembled.text
+      const finalText = stripDocumentFenceFromText(assembled.text)
+      const hasDocument = Boolean(retryDocumentController.committedArtifact)
       const hasFinalAnswer =
-        finishReason !== 'error' &&
-        (finalText.trim().length > 0 || assembled.hasRenderableParts)
+        (finishReason !== 'error' || hasDocument) &&
+        (finalText.trim().length > 0 ||
+          assembled.hasRenderableParts ||
+          hasDocument)
       const u = usage as UsageLike
       if (hasFinalAnswer) {
         const completedRows = await db
@@ -2816,81 +3045,93 @@ async function retryChatWithinCapacity(
       })
     },
   })
-  if (useNativeTools) {
+  if (!useNativeTools && !('fullStream' in result && result.fullStream)) {
+    const anyResult = result as {
+      toUIMessageStreamResponse?: (opts?: unknown) => Response
+      stream?: ReadableStream
+    }
+    let response: Response
+    if (typeof anyResult.toUIMessageStreamResponse === 'function') {
+      response = anyResult.toUIMessageStreamResponse({
+        headers: {
+          'X-Generation-Id': newGenId,
+          'X-Conversation-Id': gen.conversationId,
+        },
+      })
+    } else {
+      response = createTextStreamResponse({
+        stream: toTextStream({
+          stream: (result as { stream: ReadableStream }).stream,
+        }),
+        headers: { 'X-Generation-Id': newGenId },
+      })
+    }
     logServerEvent('inference.stream_started', {
       generationId: newGenId,
       modelId: gen.modelId,
     })
-    return new Response(
-      hardenSseBody({
-        upstream: createGenerativeUiSseStream(result.fullStream, {
-          heartbeatMs: 0,
-        }),
-        terminalEvent: {
-          type: 'generation-error',
-          error: 'Model gagal merespons.',
-          code: 'ERR-001',
-        },
-        ...idleDeadlineOptions,
-      }),
-      {
-        headers: streamingResponseHeaders(
-          {
-            'Content-Type': 'text/event-stream',
-            'X-Generation-Id': newGenId,
-            'X-Conversation-Id': gen.conversationId,
-          },
-          true,
-        ),
-      },
+    const retryActivityResponse =
+      response.body &&
+      (response.headers.get('content-type') ?? '').includes('text/event-stream')
+        ? new Response(transformSingleSseActivityStream(response.body), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: response.headers,
+          })
+        : response
+    return hardenStreamingResponse(
+      retryActivityResponse,
+      { type: 'error', errorText: 'Model gagal merespons.' },
+      idleDeadlineOptions,
     )
   }
 
-  // cast boundary: AI SDK StreamTextResult version variance
-  const anyResult = result as {
-    toUIMessageStreamResponse?: (opts?: unknown) => Response
-    toTextStreamResponse?: () => Response
-    stream?: ReadableStream
-    textStream?: ReadableStream<string>
-  }
-  let response: Response
-  if (typeof anyResult.toUIMessageStreamResponse === 'function') {
-    response = (
-      anyResult.toUIMessageStreamResponse as (o?: unknown) => Response
-    ).call(result, {
-      headers: {
-        'X-Generation-Id': newGenId,
-        'X-Conversation-Id': gen.conversationId,
-      },
-    })
-  } else {
-    response = createTextStreamResponse({
-      stream: toTextStream({
-        stream: (result as { stream: ReadableStream }).stream,
-      }),
-      headers: { 'X-Generation-Id': newGenId },
-    })
-  }
   logServerEvent('inference.stream_started', {
     generationId: newGenId,
     modelId: gen.modelId,
   })
-  const retryActivityResponse =
-    response.body &&
-    (response.headers.get('content-type') ?? '').includes('text/event-stream')
-      ? new Response(transformSingleSseActivityStream(response.body), {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        })
-      : response
-  return hardenStreamingResponse(
-    retryActivityResponse,
+  return new Response(
+    hardenSseBody({
+      upstream: createGenerativeUiSseStream(result.fullStream, {
+        heartbeatMs: 0,
+        registerEmit: (send) => {
+          activeRetrySend = send
+          emitRetryArtifactEvent = send
+        },
+        onTextDelta:
+          !useNativeTools && retryFenceRunner
+            ? (delta) => {
+                retryFenceRunner.push(delta)
+                const emitted = emittedRetryDelta
+                emittedRetryDelta = false
+                return emitted
+              }
+            : undefined,
+        beforeTerminal:
+          !useNativeTools && retryFenceRunner
+            ? async () => {
+                retryFenceRunner.flush()
+                await retryFenceRunner.waitForCompletion()
+              }
+            : undefined,
+      }),
+      terminalEvent: {
+        type: 'generation-error',
+        error: 'Model gagal merespons.',
+        code: 'ERR-001',
+      },
+      ...idleDeadlineOptions,
+    }),
     {
-      type: 'error',
-      errorText: 'Model gagal merespons.',
+      headers: streamingResponseHeaders(
+        {
+          'Content-Type': 'text/event-stream',
+          'X-Generation-Id': newGenId,
+          'X-Conversation-Id': gen.conversationId,
+        },
+        true,
+      ),
     },
-    idleDeadlineOptions,
   )
 }
 

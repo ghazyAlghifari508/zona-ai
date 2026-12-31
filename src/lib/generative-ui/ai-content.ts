@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { stripDocumentFenceFromText } from '../documents/fence-stream'
 import type { ResponsePart } from './parts'
 import {
   appendFallbackPart,
@@ -41,10 +42,11 @@ export function buildResponsePartsFromAiContent(
   fallbackText?: string,
 ): AssembledResponseContent {
   if ((!content || content.length === 0) && fallbackText) {
-    const parts = appendTextPart([], fallbackText)
+    const cleanFallback = stripDocumentFenceFromText(fallbackText)
+    const parts = appendTextPart([], cleanFallback)
     return {
       parts,
-      text: fallbackText,
+      text: cleanFallback,
       hasUi: false,
       hasVisual: false,
       hasRenderableParts: parts.length > 0,
@@ -54,7 +56,9 @@ export function buildResponsePartsFromAiContent(
   for (const raw of content ?? []) {
     const text = textContentSchema.safeParse(raw)
     if (text.success) {
-      const cleaned = stripLeakedToolCallMarkup(text.data.text)
+      const cleaned = stripLeakedToolCallMarkup(
+        stripDocumentFenceFromText(text.data.text),
+      )
       const hadContent = text.data.text.trim().length > 0
       if (!hadContent || cleaned.trim().length > 0) {
         parts = appendTextPart(parts, cleaned)

@@ -1,4 +1,5 @@
 import { isArtifactSkill } from '../chat/skills'
+import { buildNativeDocumentGuide } from '../documents/prompt'
 import type { GenerativeUiStrategy } from '../generative-ui/capability'
 import { buildGenerativeUiGuide } from '../generative-ui/prompt'
 import { buildVisualizationGuide } from '../generative-ui/visual-prompt'
@@ -63,10 +64,12 @@ export function buildSystemPrompt({
   skillId,
   hasWebSources,
   generativeUi = 'plain-markdown',
+  nativeDocuments = 'none',
 }: {
   skillId: string
   hasWebSources?: boolean
   generativeUi?: GenerativeUiStrategy
+  nativeDocuments?: 'native-tools' | 'structured-text' | 'none'
 }): string {
   const base = `${BASE_TONE}${hasWebSources ? '\nWhen sources are present, cite them inline as [1], [2], [3].' : ''}`
   const skill = SKILL_GUIDES[skillId]
@@ -76,5 +79,10 @@ export function buildSystemPrompt({
   const visualGuide = isArtifactSkill(skillId)
     ? null
     : buildVisualizationGuide(generativeUi)
-  return [base, skill, guide, visualGuide].filter(Boolean).join('\n')
+  const documentGuide = isArtifactSkill(skillId)
+    ? null
+    : buildNativeDocumentGuide(nativeDocuments)
+  return [base, skill, guide, visualGuide, documentGuide]
+    .filter(Boolean)
+    .join('\n')
 }
