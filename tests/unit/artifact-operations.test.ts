@@ -386,7 +386,7 @@ describe('planCompareArtifactOperations', () => {
   })
 
   it('rejects explicitly invoked disabled skills before planning', async () => {
-    setSkillAvailabilityOverridesForTesting(null)
+    setSkillAvailabilityOverridesForTesting({ checklist: false })
     try {
       const { planArtifactOperations } = await import(
         '../../src/server/core/artifact-operations'

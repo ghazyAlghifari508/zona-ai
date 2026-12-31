@@ -336,7 +336,7 @@ describe('sendMessage integration', () => {
   })
 
   it('rejects disabled skills before credits or generation side effects', async () => {
-    setSkillAvailabilityOverridesForTesting(null)
+    setSkillAvailabilityOverridesForTesting({ checklist: false, 'prd-plan': false })
     try {
       const request = new Request('http://localhost:3000', {
         headers: { 'x-test-user': mockUserId },

@@ -14,7 +14,11 @@ describe('SkillSelector Compare Guard', () => {
   })
 
   it('shows disabled skills with muted lock state and keeps Tanpa skill enabled', () => {
-    setSkillAvailabilityOverridesForTesting(null)
+    setSkillAvailabilityOverridesForTesting({
+      checklist: false,
+      'prd-plan': false,
+      'agent-skill': false,
+    })
     const onChange = vi.fn()
     render(
       <SkillSelector value="none" onChange={onChange} compareEnabled={false} />,
@@ -39,6 +43,7 @@ describe('SkillSelector Compare Guard', () => {
   })
 
   it('allows selecting prd-plan when compare mode is disabled', () => {
+    setSkillAvailabilityOverridesForTesting(null)
     const onChange = vi.fn()
     render(
       <SkillSelector value="none" onChange={onChange} compareEnabled={false} />,
@@ -46,6 +51,12 @@ describe('SkillSelector Compare Guard', () => {
 
     const trigger = screen.getByTestId('skill-selector-trigger')
     fireEvent.click(trigger)
+
+    for (const id of ['checklist', 'prd-plan', 'agent-skill']) {
+      expect(
+        screen.getByTestId(`skill-option-${id}`).hasAttribute('disabled'),
+      ).toBe(false)
+    }
 
     const prdOption = screen.getByTestId('skill-option-prd-plan')
     expect(prdOption.hasAttribute('disabled')).toBe(false)

@@ -25,7 +25,7 @@ describe('skill preference store', () => {
     vi.restoreAllMocks()
   })
   it('resets a persisted disabled skill to none and reports the change', () => {
-    setSkillAvailabilityOverridesForTesting(null)
+    setSkillAvailabilityOverridesForTesting({ checklist: false })
     localStorage.setItem(SKILL_PREFERENCE_KEY, 'checklist')
     expect(getSelectedSkillPreference()).toBe('none')
     expect(localStorage.getItem(SKILL_PREFERENCE_KEY)).toBe('none')

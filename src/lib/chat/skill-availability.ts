@@ -3,9 +3,9 @@ import type { SkillId } from './skills'
 
 export const SKILL_AVAILABILITY: Record<SkillId, boolean> = {
   none: true,
-  checklist: false,
-  'prd-plan': false,
-  'agent-skill': false,
+  checklist: true,
+  'prd-plan': true,
+  'agent-skill': true,
 }
 
 export const DISABLED_SKILL_IDS: readonly SkillId[] = (
