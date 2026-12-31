@@ -1,4 +1,4 @@
-import { Link, useLocation } from '@tanstack/react-router'
+import { useLocation } from '@tanstack/react-router'
 import {
   createContext,
   type ReactNode,
@@ -7,19 +7,27 @@ import {
   useEffect,
   useState,
 } from 'react'
+import { Button } from '@/components/ui/button'
 import {
-  ANALYTICS_CONSENT_KEY,
   type AnalyticsConsentChoice,
   disableAnalytics,
   enableAnalytics,
-  parseAnalyticsConsent,
   trackPageView,
 } from '@/lib/analytics/analytics'
+import {
+  type AnalyticsConsentDecision,
+  clearAnalyticsConsentDismissal,
+  dismissAnalyticsConsentForSession,
+  readAnalyticsConsentDismissal,
+  readStoredAnalyticsConsent,
+  storeAnalyticsConsent,
+} from '@/lib/analytics/consent'
+import { AnalyticsConsentNotification } from './AnalyticsConsentNotification'
 
 type AnalyticsConsentContextValue = {
   choice: AnalyticsConsentChoice
   ready: boolean
-  updateChoice: (choice: Exclude<AnalyticsConsentChoice, 'unset'>) => void
+  updateChoice: (choice: AnalyticsConsentDecision) => void
 }
 
 const AnalyticsConsentContext =
@@ -34,18 +42,12 @@ export function useAnalyticsConsent() {
 export function AnalyticsConsentManager({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname })
   const [choice, setChoice] = useState<AnalyticsConsentChoice>('unset')
+  const [dismissed, setDismissed] = useState(false)
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    let savedChoice: AnalyticsConsentChoice = 'unset'
-    try {
-      savedChoice = parseAnalyticsConsent(
-        window.localStorage.getItem(ANALYTICS_CONSENT_KEY),
-      )
-    } catch {
-      savedChoice = 'unset'
-    }
-    setChoice(savedChoice)
+    setChoice(readStoredAnalyticsConsent())
+    setDismissed(readAnalyticsConsentDismissal())
     setReady(true)
   }, [])
 
@@ -64,89 +66,80 @@ export function AnalyticsConsentManager({ children }: { children: ReactNode }) {
     }
   }, [choice, pathname, ready])
 
-  const updateChoice = useCallback(
-    (nextChoice: Exclude<AnalyticsConsentChoice, 'unset'>) => {
-      try {
-        window.localStorage.setItem(ANALYTICS_CONSENT_KEY, nextChoice)
-      } catch {
-        setChoice(nextChoice)
-      }
-      if (nextChoice === 'denied') disableAnalytics()
-      setChoice(nextChoice)
-    },
-    [],
-  )
+  const updateChoice = useCallback((nextChoice: AnalyticsConsentDecision) => {
+    clearAnalyticsConsentDismissal()
+    setDismissed(false)
+    storeAnalyticsConsent(nextChoice)
+    if (nextChoice === 'denied') disableAnalytics()
+    setChoice(nextChoice)
+  }, [])
+
+  const dismiss = useCallback(() => {
+    dismissAnalyticsConsentForSession()
+    setDismissed(true)
+  }, [])
+
+  const allow = useCallback(() => updateChoice('granted'), [updateChoice])
+  const decline = useCallback(() => updateChoice('denied'), [updateChoice])
 
   const contextValue = { choice, ready, updateChoice }
 
   return (
     <AnalyticsConsentContext.Provider value={contextValue}>
       {children}
-      {ready && choice === 'unset' && (
-        <aside
-          aria-label="Pilihan analytics"
-          className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-[70] mx-auto max-w-[520px] rounded-xl border border-hairline bg-pure-white p-3 text-left"
-        >
-          <p className="text-[13px] leading-relaxed text-ink">
-            ZonaLLM memakai analytics untuk memahami penggunaan situs. Tag hanya
-            dimuat setelah kamu mengizinkan.
-          </p>
-          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-            <Link
-              to="/privasi"
-              className="mr-auto rounded-md px-2 py-1 text-[12px] font-medium text-ink/70 underline underline-offset-2"
-            >
-              Detail privasi
-            </Link>
-            <button
-              type="button"
-              onClick={() => updateChoice('denied')}
-              className="rounded-md px-3 py-1.5 text-[12px] font-medium text-ink/80"
-            >
-              Tolak
-            </button>
-            <button
-              type="button"
-              onClick={() => updateChoice('granted')}
-              className="rounded-md bg-notion-blue px-3 py-1.5 text-[12px] font-medium text-pure-white"
-            >
-              Izinkan analytics
-            </button>
-          </div>
-        </aside>
+      {ready && choice === 'unset' && !dismissed && (
+        <AnalyticsConsentNotification
+          key={pathname}
+          onAllow={allow}
+          onDecline={decline}
+          onDismiss={dismiss}
+        />
       )}
     </AnalyticsConsentContext.Provider>
   )
 }
 
 export function AnalyticsConsentControls() {
-  const { choice, updateChoice } = useAnalyticsConsent()
-  const status =
-    choice === 'granted'
+  const { choice, ready, updateChoice } = useAnalyticsConsent()
+  const status = !ready
+    ? 'Memuat…'
+    : choice === 'granted'
       ? 'Diizinkan'
       : choice === 'denied'
         ? 'Ditolak'
         : 'Belum dipilih'
 
   return (
-    <section aria-label="Kontrol persetujuan analytics" className="mt-5">
-      <p className="text-[13px] text-graphite">Status: {status}</p>
+    <div data-testid="analytics-consent-controls">
+      <p className="text-[13px] text-graphite">
+        Status analytics:{' '}
+        <span
+          data-testid="analytics-consent-status"
+          className="font-medium text-ink"
+        >
+          {status}
+        </span>
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
+        <Button
           type="button"
+          size="sm"
+          variant="default"
           onClick={() => updateChoice('granted')}
-          className="rounded-md bg-notion-blue px-3 py-2 text-[13px] font-medium text-pure-white"
+          data-testid="analytics-consent-controls-allow"
         >
           Izinkan analytics
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          size="sm"
+          variant="outline"
           onClick={() => updateChoice('denied')}
-          className="rounded-md border border-hairline px-3 py-2 text-[13px] font-medium text-ink"
+          data-testid="analytics-consent-controls-decline"
         >
           Tolak atau tarik persetujuan
-        </button>
+        </Button>
       </div>
-    </section>
+    </div>
   )
 }

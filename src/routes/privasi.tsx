@@ -83,9 +83,13 @@ function PrivacyPage() {
             ditarik, ZonaLLM menghentikan event analytics berikutnya dan
             menghapus cookie analytics Google yang ada di browser ini. Setelah
             persetujuan diberikan, Google Analytics dapat memakai cookie
-            analytics untuk mengukur kunjungan berulang.
+            analytics untuk mengukur kunjungan berulang. Menutup notifikasi
+            tanpa memilih tidak mengubah status; notifikasi dapat muncul kembali
+            pada sesi browser berikutnya selama pilihan belum ditetapkan.
           </p>
-          <AnalyticsConsentControls />
+          <div className="mt-4">
+            <AnalyticsConsentControls />
+          </div>
         </section>
         <p>
           Untuk informasi tentang pemrosesan data oleh Google, baca{' '}

@@ -3403,6 +3403,7 @@ function ChatThread() {
                 <div
                   ref={composerContainerRef}
                   data-testid="chat-composer-container"
+                  data-analytics-consent-anchor=""
                   className={`pointer-events-none relative z-20 col-start-1 row-start-2 pt-2 transition-[padding] duration-200 ${
                     hasUsedCompareMode
                       ? COMPARE_GUTTER_CLASS

@@ -711,6 +711,12 @@ textarea::-webkit-scrollbar-button {
   padding-top: env(safe-area-inset-top);
 }
 
+.analytics-consent-notification {
+  width: min(360px, calc(100vw - 1.5rem));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
 .chat-composer-viewport {
   --composer-max-height: min(
     420px,
