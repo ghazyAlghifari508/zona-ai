@@ -53,6 +53,26 @@ export function getArtifactStatusText(
         return 'Pembuatan skill dibatalkan.'
     }
   }
+  if (kind === 'design-canvas') {
+    switch (phase) {
+      case 'preparing':
+        return 'Menyiapkan Design Canvas...'
+      case 'generating':
+        return section
+          ? `Menyusun frame ${section}...`
+          : 'Merancang desain UI...'
+      case 'validating':
+        return 'Memvalidasi desain & keamanan HTML...'
+      case 'saving':
+        return 'Menyimpan Design Canvas...'
+      case 'completed':
+        return 'Design Canvas selesai dibuat.'
+      case 'failed':
+        return 'Pembuatan Design Canvas gagal.'
+      case 'cancelled':
+        return 'Pembuatan Design Canvas dibatalkan.'
+    }
+  }
   if (kind === 'checklist') {
     switch (phase) {
       case 'preparing':

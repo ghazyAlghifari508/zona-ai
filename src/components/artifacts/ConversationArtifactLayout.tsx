@@ -15,6 +15,7 @@ const useIsomorphicLayoutEffect =
 export type ConversationArtifactLayoutProps = {
   canvasOpen: boolean
   canvasExpanded?: boolean
+  preferredWidth?: number
   chatPane: ReactNode
   canvasPane: ReactNode
 }
@@ -52,22 +53,52 @@ function persistWidth(width: number): void {
 export function ConversationArtifactLayout({
   canvasOpen,
   canvasExpanded = false,
+  preferredWidth,
   chatPane,
   canvasPane,
 }: ConversationArtifactLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const hasSavedWidthRef = useRef(false)
   const [canvasWidth, setCanvasWidth] = useState<number>(DEFAULT_CANVAS_WIDTH)
   const [isDragging, setIsDragging] = useState(false)
   const fullWidth = canvasOpen && canvasExpanded
   const canvasWidthRef = useRef(canvasWidth)
   canvasWidthRef.current = canvasWidth
 
+  const clampWidth = useCallback(
+    (rawWidth: number, containerWidth?: number): number => {
+      const measured = containerRef.current?.getBoundingClientRect().width
+      const totalWidth =
+        containerWidth ??
+        (measured && measured > 0
+          ? measured
+          : typeof window !== 'undefined'
+            ? window.innerWidth
+            : 1200)
+      const minWidth = MIN_CANVAS_WIDTH
+      const maxAllowed = Math.max(
+        minWidth,
+        Math.min(
+          totalWidth * MAX_CANVAS_RATIO,
+          Math.max(minWidth, totalWidth - MIN_CHAT_WIDTH),
+        ),
+      )
+      return Math.max(minWidth, Math.min(maxAllowed, rawWidth))
+    },
+    [],
+  )
+
   useEffect(() => {
     const saved = getInitialWidth()
     if (saved !== DEFAULT_CANVAS_WIDTH) {
+      hasSavedWidthRef.current = true
       setCanvasWidth(saved)
+    } else if (preferredWidth !== undefined) {
+      setCanvasWidth(clampWidth(preferredWidth))
+    } else {
+      setCanvasWidth(DEFAULT_CANVAS_WIDTH)
     }
-  }, [])
+  }, [preferredWidth, clampWidth])
 
   const [isMounted, setIsMounted] = useState(canvasOpen)
   const [isExpanded, setIsExpanded] = useState(canvasOpen)
@@ -110,29 +141,6 @@ export function ConversationArtifactLayout({
     }
   }, [canvasOpen])
 
-  const clampWidth = useCallback(
-    (rawWidth: number, containerWidth?: number): number => {
-      const measured = containerRef.current?.getBoundingClientRect().width
-      const totalWidth =
-        containerWidth ??
-        (measured && measured > 0
-          ? measured
-          : typeof window !== 'undefined'
-            ? window.innerWidth
-            : 1200)
-      const minWidth = MIN_CANVAS_WIDTH
-      const maxAllowed = Math.max(
-        minWidth,
-        Math.min(
-          totalWidth * MAX_CANVAS_RATIO,
-          Math.max(minWidth, totalWidth - MIN_CHAT_WIDTH),
-        ),
-      )
-      return Math.max(minWidth, Math.min(maxAllowed, rawWidth))
-    },
-    [],
-  )
-
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDragging(true)
@@ -152,6 +160,7 @@ export function ConversationArtifactLayout({
 
     const handlePointerUp = () => {
       setIsDragging(false)
+      hasSavedWidthRef.current = true
       persistWidth(canvasWidthRef.current)
     }
 
@@ -177,11 +186,13 @@ export function ConversationArtifactLayout({
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       const next = clampWidth(canvasWidth + KEYBOARD_STEP)
+      hasSavedWidthRef.current = true
       setCanvasWidth(next)
       persistWidth(next)
     } else if (e.key === 'ArrowRight') {
       e.preventDefault()
       const next = clampWidth(canvasWidth - KEYBOARD_STEP)
+      hasSavedWidthRef.current = true
       setCanvasWidth(next)
       persistWidth(next)
     }

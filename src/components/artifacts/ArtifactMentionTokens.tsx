@@ -14,6 +14,8 @@ function kindBadge(kind: ArtifactKind): string {
       return 'Skill'
     case 'checklist':
       return 'Checklist'
+    case 'design-canvas':
+      return 'Design Canvas'
     default:
       return 'Artifact'
   }

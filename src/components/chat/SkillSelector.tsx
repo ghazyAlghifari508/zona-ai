@@ -8,6 +8,7 @@ import {
   Tick01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { PanelsTopLeft } from 'lucide-react'
 import { useState } from 'react'
 import {
   Popover,
@@ -26,12 +27,40 @@ const SKILL_ICONS = {
   checklist: CheckListIcon,
   'prd-plan': File01Icon,
   'agent-skill': SourceCodeIcon,
+  'design-canvas': null,
 } as const
 
-export const SKILLS = SKILL_IDS.map((id) => {
-  const def = getSkillDefinition(id)
-  return { ...def, icon: SKILL_ICONS[def.id] }
-})
+function SkillIcon({
+  id,
+  size,
+  className,
+}: {
+  id: (typeof SKILL_IDS)[number]
+  size: number
+  className: string
+}) {
+  if (id === 'design-canvas') {
+    return (
+      <PanelsTopLeft
+        size={size}
+        strokeWidth={1.75}
+        className={className}
+        aria-hidden="true"
+      />
+    )
+  }
+  const icon = SKILL_ICONS[id]
+  return (
+    <HugeiconsIcon
+      icon={icon}
+      size={size}
+      strokeWidth={1.75}
+      className={className}
+    />
+  )
+}
+
+export const SKILLS = SKILL_IDS.map((id) => getSkillDefinition(id))
 
 type Props = {
   value: string
@@ -51,12 +80,7 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
           data-testid="skill-selector-trigger"
           className="flex h-10 @[31rem]:h-8 min-w-0 shrink items-center gap-1 rounded-full border border-hairline bg-pure-white px-2 text-ink transition-all duration-200 hover:bg-ink/5 active:scale-95 @[27rem]:gap-1.5 @[27rem]:px-2.5 max-w-[140px] @[27rem]:max-w-[200px]"
         >
-          <HugeiconsIcon
-            icon={selected.icon}
-            size={14}
-            strokeWidth={1.75}
-            className="shrink-0 text-ink"
-          />
+          <SkillIcon id={selected.id} size={14} className="shrink-0 text-ink" />
           <span className="min-w-0 truncate text-[12px] font-medium tracking-[-0.01em] @[27rem]:text-[13px]">
             {selected.label}
           </span>
@@ -116,10 +140,9 @@ export function SkillSelector({ value, onChange, compareEnabled }: Props) {
                         : 'hover:bg-ink/5'
                 }`}
               >
-                <HugeiconsIcon
-                  icon={s.icon}
+                <SkillIcon
+                  id={s.id}
                   size={16}
-                  strokeWidth={1.75}
                   className={isUnavailable ? 'text-stone' : 'text-ink'}
                 />
                 <div className="flex-1">

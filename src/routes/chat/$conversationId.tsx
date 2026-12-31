@@ -113,6 +113,7 @@ import {
   readStreamTerminal,
   type StreamFailure,
 } from '@/lib/chat/stream-terminal'
+import type { DesignCanvasLayoutPatch } from '@/lib/design/contracts'
 import { hasResponseOutput, type ResponsePart } from '@/lib/generative-ui/parts'
 import {
   appendFallbackPart,
@@ -140,6 +141,7 @@ import { clientErrorStatus } from '@/lib/utils/error-status'
 import {
   getArtifact,
   listConversationArtifacts,
+  saveDesignCanvasLayout,
 } from '@/server/functions/artifacts'
 import {
   generateArtifact,
@@ -656,7 +658,9 @@ function ChatThread() {
             ? 'Agent Skill'
             : summary.kind === 'checklist'
               ? 'Checklist'
-              : summary.kind.toUpperCase(),
+              : summary.kind === 'design-canvas'
+                ? 'Design Canvas'
+                : summary.kind.toUpperCase(),
       modelDisplayName: summary.modelId,
     }
     const nextState = addOrFocusArtifactMention(
@@ -688,6 +692,7 @@ function ChatThread() {
       version: event.version,
       modelId: event.modelId,
       routerModelId: event.routerModelId,
+      ...(event.designMeta ? { designMeta: event.designMeta } : {}),
     })
     const previous = queryClient
       .getQueryData<ArtifactSummary[]>([
@@ -718,6 +723,9 @@ function ChatThread() {
             descriptor.version,
           ),
           updatedAt: new Date(),
+          ...(descriptor.designMeta
+            ? { designMeta: descriptor.designMeta }
+            : {}),
         }
         return previous
           ? current.map((item) =>
@@ -3524,6 +3532,30 @@ function ChatThread() {
     setArtifactWorkspace((current) => rememberArtifactScroll(current, input))
   }
 
+  const activeArtifactSummary = artifactSummaries.find(
+    (entry) => entry.artifactId === artifactWorkspace.activeArtifactId,
+  )
+  const isActiveDesignCanvas =
+    artifactWorkspace.isArtifactPanelOpen &&
+    activeArtifactSummary?.kind === 'design-canvas'
+
+  const handlePersistDesignLayout = ({
+    artifactId,
+    patch,
+  }: {
+    artifactId: string
+    patch: DesignCanvasLayoutPatch
+  }) => {
+    void saveDesignCanvasLayout({ data: { artifactId, patch } })
+      .then((layoutState) => {
+        queryClient.setQueryData<ArtifactDetail>(
+          ['artifact', artifactId],
+          (current) => (current ? { ...current, layoutState } : current),
+        )
+      })
+      .catch(() => {})
+  }
+
   return (
     <WorkspaceShell
       credits={credits}
@@ -3553,6 +3585,7 @@ function ChatThread() {
         <ConversationArtifactLayout
           canvasOpen={artifactWorkspace.isArtifactPanelOpen}
           canvasExpanded={artifactPanelExpanded}
+          preferredWidth={isActiveDesignCanvas ? 760 : undefined}
           chatPane={
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <header
@@ -3688,6 +3721,7 @@ function ChatThread() {
               onCopy={() => undefined}
               onRememberScroll={handleRememberArtifactScroll}
               onAddMention={handleAddMentionFromCanvas}
+              onPersistDesignLayout={handlePersistDesignLayout}
             />
           }
         />

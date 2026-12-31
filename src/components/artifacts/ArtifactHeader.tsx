@@ -15,8 +15,10 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   type ArtifactSummary,
   type ArtifactVersionDescriptor,
+  isDesignCanvasKind,
   isNativeDocumentKind,
 } from '@/lib/artifacts/contracts'
+import { buildDesignDownloadFileName } from '@/lib/design/contracts'
 
 export type ArtifactHeaderProps = {
   summary: ArtifactSummary
@@ -53,19 +55,41 @@ export function ArtifactHeader({
   const displayName =
     findCatalogEntry(catalog, summary.modelId)?.displayName ?? 'Model AI'
   const isBinaryDocument = isNativeDocumentKind(summary.kind)
-  const formatLabel = isBinaryDocument ? summary.kind.toUpperCase() : null
+  const isDesignCanvas = isDesignCanvasKind(summary.kind)
   const selected =
     versions.find((version) => version.versionId === activeVersionId) ?? null
+  const designMeta = selected?.designMeta ?? summary.designMeta
+  const formatLabel = isBinaryDocument
+    ? summary.kind.toUpperCase()
+    : isDesignCanvas
+      ? designMeta
+        ? `Design · ${designMeta.frameCount} ${designMeta.frameCount === 1 ? 'frame' : 'frames'}`
+        : 'Design'
+      : null
   const download = selected
     ? {
-        attachmentId: selected.attachmentId,
-        fileName: selected.fileName,
+        href: isDesignCanvas
+          ? `/api/artifacts/${summary.artifactId}/versions/${selected.versionId}?download=1`
+          : `/api/attachments/${selected.attachmentId}?download=1`,
+        fileName: isDesignCanvas
+          ? buildDesignDownloadFileName(
+              selected.title,
+              designMeta?.frameCount ?? 2,
+            )
+          : selected.fileName,
         version: selected.version,
       }
     : activeVersionId === summary.currentVersionId
       ? {
-          attachmentId: summary.attachmentId,
-          fileName: summary.fileName,
+          href: isDesignCanvas
+            ? `/api/artifacts/${summary.artifactId}/versions/${activeVersionId}?download=1`
+            : `/api/attachments/${summary.attachmentId}?download=1`,
+          fileName: isDesignCanvas
+            ? buildDesignDownloadFileName(
+                summary.title,
+                designMeta?.frameCount ?? 2,
+              )
+            : summary.fileName,
           version: summary.currentVersion,
         }
       : null
@@ -143,7 +167,7 @@ export function ArtifactHeader({
           )}
         </NativeSelect>
 
-        {!isBinaryDocument && (
+        {!isBinaryDocument && !isDesignCanvas && (
           <button
             type="button"
             aria-label={`Copy ${summary.title}`}
@@ -165,7 +189,7 @@ export function ArtifactHeader({
 
         {download ? (
           <a
-            href={`/api/attachments/${download.attachmentId}?download=1`}
+            href={download.href}
             download={download.fileName}
             aria-label={`Download ${summary.title} version ${download.version}`}
             title={`Unduh ${download.fileName}`}

@@ -52,6 +52,7 @@ import { ArtifactProgress } from './ArtifactProgress'
 import { CompareGrid } from './CompareGrid'
 import { CompareReadingModeProvider } from './CompareReadingMode'
 import { CopyButton } from './CopyButton'
+import { DesignArtifactCard } from './DesignArtifactCard'
 import { FileCard } from './FileCard'
 import { InlineCitationSourcesProvider } from './InlineCitation'
 import { InlineError } from './InlineError'
@@ -777,18 +778,37 @@ const MessageItem = memo(function MessageItem({
               />
             </InlineCitationSourcesProvider>
           )}
-          {message.artifact && (
-            <FileCard
-              artifact={message.artifact}
-              onOpen={
-                'artifactId' in message.artifact ? onOpenArtifact : undefined
-              }
-            />
-          )}
+          {message.artifact &&
+            (message.artifact.kind === 'design-canvas' ? (
+              <DesignArtifactCard
+                artifact={message.artifact}
+                onOpen={
+                  'artifactId' in message.artifact ? onOpenArtifact : undefined
+                }
+              />
+            ) : (
+              <FileCard
+                artifact={message.artifact}
+                onOpen={
+                  'artifactId' in message.artifact ? onOpenArtifact : undefined
+                }
+              />
+            ))}
           {!message.artifactStatus &&
             message.artifactGenerations?.map(
               (generation) =>
-                generation.artifact && (
+                generation.artifact &&
+                (generation.artifact.kind === 'design-canvas' ? (
+                  <DesignArtifactCard
+                    key={`${generation.id}:${generation.artifact.attachmentId}`}
+                    artifact={generation.artifact}
+                    onOpen={
+                      'artifactId' in generation.artifact
+                        ? onOpenArtifact
+                        : undefined
+                    }
+                  />
+                ) : (
                   <FileCard
                     key={`${generation.id}:${generation.artifact.attachmentId}`}
                     artifact={generation.artifact}
@@ -798,7 +818,7 @@ const MessageItem = memo(function MessageItem({
                         : undefined
                     }
                   />
-                ),
+                )),
             )}
           {message.errorMessage &&
             !message.artifactStatus &&

@@ -16,12 +16,14 @@ import {
 import {
   type ArtifactDetail,
   type ArtifactSummary,
+  isDesignCanvasKind,
   isNativeDocumentKind,
 } from '@/lib/artifacts/contracts'
 import {
   type ArtifactWorkspaceState,
   artifactVersionKey,
 } from '@/lib/artifacts/workspace-state'
+import type { DesignCanvasLayoutPatch } from '@/lib/design/contracts'
 import { ArtifactHeader } from './ArtifactHeader'
 import { ArtifactTabs } from './ArtifactTabs'
 import { useArtifactContent } from './useArtifactContent'
@@ -29,6 +31,7 @@ import { useArtifactContent } from './useArtifactContent'
 const PdfPreview = lazy(() => import('./PdfPreview'))
 const DocxPreview = lazy(() => import('./DocxPreview'))
 const XlsxPreview = lazy(() => import('./XlsxPreview'))
+const DesignCanvasPreview = lazy(() => import('./design/DesignCanvasPreview'))
 
 export type ArtifactCanvasProps = {
   summaries: ArtifactSummary[]
@@ -52,6 +55,11 @@ export type ArtifactCanvasProps = {
     versionId: string
     mode: 'context' | 'revise'
   }) => void
+  onPersistDesignLayout?: (input: {
+    artifactId: string
+    patch: DesignCanvasLayoutPatch
+  }) => void
+  onSelectedDesignFrameChange?: (frameId: string | null) => void
 }
 
 export function ArtifactCanvas({
@@ -68,6 +76,8 @@ export function ArtifactCanvas({
   onCopy,
   onRememberScroll,
   onAddMention,
+  onPersistDesignLayout,
+  onSelectedDesignFrameChange,
 }: ArtifactCanvasProps) {
   const openSummaries = workspace.openArtifactIds.flatMap((artifactId) => {
     const summary = summaries.find((entry) => entry.artifactId === artifactId)
@@ -108,6 +118,8 @@ export function ArtifactCanvas({
       onCopy={onCopy}
       onRememberScroll={onRememberScroll}
       onAddMention={onAddMention}
+      onPersistDesignLayout={onPersistDesignLayout}
+      onSelectedDesignFrameChange={onSelectedDesignFrameChange}
     />
   )
 }
@@ -127,6 +139,8 @@ function ActiveArtifactCanvas({
   onCopy,
   onRememberScroll,
   onAddMention,
+  onPersistDesignLayout,
+  onSelectedDesignFrameChange,
 }: {
   openSummaries: ArtifactSummary[]
   activeSummary: ArtifactSummary
@@ -150,6 +164,11 @@ function ActiveArtifactCanvas({
     versionId: string
     mode: 'context' | 'revise'
   }) => void
+  onPersistDesignLayout?: (input: {
+    artifactId: string
+    patch: DesignCanvasLayoutPatch
+  }) => void
+  onSelectedDesignFrameChange?: (frameId: string | null) => void
 }) {
   const versions = detail?.versions ?? []
   const activeVersionId =
@@ -158,13 +177,14 @@ function ActiveArtifactCanvas({
   const selectedVersion =
     versions.find((v) => v.versionId === activeVersionId) ?? null
   const isNativeDocument = isNativeDocumentKind(activeSummary.kind)
+  const isDesignCanvas = isDesignCanvasKind(activeSummary.kind)
   const activeAttachmentId =
     selectedVersion?.attachmentId ?? activeSummary.attachmentId
   const activeFileName = selectedVersion?.fileName ?? activeSummary.fileName
   const content = useArtifactContent({
     artifactId: activeSummary.artifactId,
     versionId: activeVersionId,
-    enabled: !isNativeDocument && activeVersionId.length > 0,
+    enabled: !isNativeDocument && !isDesignCanvas && activeVersionId.length > 0,
   })
   const previewRef = useRef<HTMLDivElement>(null)
   const versionKey = artifactVersionKey(
@@ -292,7 +312,40 @@ function ActiveArtifactCanvas({
         />
       </div>
 
-      {isNativeDocument ? (
+      {isDesignCanvas ? (
+        <div
+          data-testid="artifact-preview"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden bg-paper"
+        >
+          <Suspense
+            fallback={
+              <p
+                role="status"
+                data-testid="artifact-preview-loading"
+                className="p-4 text-[13px] text-stone"
+              >
+                Memuat Design Canvas…
+              </p>
+            }
+          >
+            <DesignCanvasPreview
+              artifactId={activeSummary.artifactId}
+              versionId={activeVersionId}
+              layoutState={detail?.layoutState}
+              onPersistLayout={
+                onPersistDesignLayout
+                  ? (patch) =>
+                      onPersistDesignLayout({
+                        artifactId: activeSummary.artifactId,
+                        patch,
+                      })
+                  : undefined
+              }
+              onSelectedFrameChange={onSelectedDesignFrameChange}
+            />
+          </Suspense>
+        </div>
+      ) : isNativeDocument ? (
         <div
           data-testid="artifact-preview"
           className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pure-white"

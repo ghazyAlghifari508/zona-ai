@@ -559,7 +559,9 @@ export function Composer({
           ? 'Plan'
           : artifact.kind === 'agent-skill'
             ? 'Agent Skill'
-            : 'Checklist'
+            : artifact.kind === 'design-canvas'
+              ? 'Design Canvas'
+              : 'Checklist'
       const modelEntry = findCatalogEntry(catalog, artifact.modelId)
       const modelDisplayName = modelEntry?.displayName ?? 'Model AI'
       return {
