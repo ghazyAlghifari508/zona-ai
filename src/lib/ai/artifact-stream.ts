@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ARTIFACT_KINDS } from '../artifacts/contracts'
+import { designMetaSchema } from '../design/contracts'
 import { ARTIFACT_TITLE_MAX_LENGTH } from '../utils/constants'
 
 export type { ArtifactKind } from '../chat/skills'
@@ -71,6 +72,7 @@ export const artifactCreatedEventSchema = baseEventSchema.extend({
     .min(1)
     .max(16 * 1024),
   artifact: artifactDescriptorSchema,
+  designMeta: designMetaSchema.optional(),
 })
 
 export const artifactErrorEventSchema = baseEventSchema.extend({

@@ -25,6 +25,7 @@ import {
   RESPONSE_RATINGS,
   type ResponseRating,
 } from '../chat/response-rating'
+import type { DesignCanvasLayoutState, DesignMeta } from '../design/contracts'
 import type { DocumentSpec } from '../documents/spec'
 import type { ResponsePart } from '../generative-ui/parts'
 import type { CapabilityStatusMap } from '../models/capabilities'
@@ -428,6 +429,7 @@ export const artifactVersions = pgTable(
     title: text('title').notNull(),
     contentSha256: text('content_sha256'),
     sourceSpec: jsonb('source_spec').$type<DocumentSpec | null>(),
+    designMeta: jsonb('design_meta').$type<DesignMeta | null>(),
     createdByModelId: text('created_by_model_id').notNull(),
     createdByRouterModelId: text('created_by_router_model_id').notNull(),
     changeSummary: text('change_summary').notNull(),
@@ -502,6 +504,7 @@ export const artifacts = pgTable(
     kind: text('kind').$type<ArtifactKind>().notNull(),
     title: text('title').notNull(),
     currentVersionId: uuid('current_version_id'),
+    layoutState: jsonb('layout_state').$type<DesignCanvasLayoutState | null>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
   },

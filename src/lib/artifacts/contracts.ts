@@ -1,4 +1,9 @@
 import { z } from 'zod'
+import {
+  DESIGN_CANVAS_MIME_TYPE,
+  designCanvasLayoutStateSchema,
+  designMetaSchema,
+} from '../design/contracts'
 import { ARTIFACT_TITLE_MAX_LENGTH } from '../utils/constants'
 
 export const LEGACY_ARTIFACT_KINDS = [
@@ -7,14 +12,17 @@ export const LEGACY_ARTIFACT_KINDS = [
   'checklist',
 ] as const
 export const NATIVE_DOCUMENT_KINDS = ['pdf', 'docx', 'xlsx'] as const
+export const DESIGN_CANVAS_KINDS = ['design-canvas'] as const
 export const ARTIFACT_KINDS = [
   ...LEGACY_ARTIFACT_KINDS,
   ...NATIVE_DOCUMENT_KINDS,
+  ...DESIGN_CANVAS_KINDS,
 ] as const
 export const ARTIFACT_OPERATION_TYPES = ['create', 'revise'] as const
 
 export type LegacyArtifactKind = (typeof LEGACY_ARTIFACT_KINDS)[number]
 export type NativeDocumentKind = (typeof NATIVE_DOCUMENT_KINDS)[number]
+export type DesignCanvasKind = (typeof DESIGN_CANVAS_KINDS)[number]
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]
 export type ArtifactOperationType = (typeof ARTIFACT_OPERATION_TYPES)[number]
 
@@ -24,12 +32,14 @@ export const XLSX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' as const
 export const PDF_MIME_TYPE = 'application/pdf' as const
 export const MARKDOWN_MIME_TYPE = 'text/markdown' as const
+export { DESIGN_CANVAS_MIME_TYPE }
 
 export const ALL_ARTIFACT_MIME_TYPES = [
   MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
   DOCX_MIME_TYPE,
   XLSX_MIME_TYPE,
+  DESIGN_CANVAS_MIME_TYPE,
 ] as const
 
 export type ArtifactMimeType = (typeof ALL_ARTIFACT_MIME_TYPES)[number]
@@ -44,10 +54,15 @@ export const ARTIFACT_MIME_TYPE_BY_KIND: Record<
   pdf: PDF_MIME_TYPE,
   docx: DOCX_MIME_TYPE,
   xlsx: XLSX_MIME_TYPE,
+  'design-canvas': DESIGN_CANVAS_MIME_TYPE,
 }
 
 export function isNativeDocumentKind(kind: string): kind is NativeDocumentKind {
   return (NATIVE_DOCUMENT_KINDS as readonly string[]).includes(kind)
+}
+
+export function isDesignCanvasKind(kind: string): kind is DesignCanvasKind {
+  return (DESIGN_CANVAS_KINDS as readonly string[]).includes(kind)
 }
 
 export function isValidMimeForArtifactKind(
@@ -78,6 +93,7 @@ export const artifactDescriptorSchema = z.object({
   version: z.number().int().positive(),
   modelId: z.string().min(1),
   routerModelId: z.string().min(1),
+  designMeta: designMetaSchema.optional(),
 })
 
 export type ArtifactDescriptor = z.infer<typeof artifactDescriptorSchema>
@@ -105,6 +121,7 @@ export const artifactSummarySchema = artifactDescriptorSchema
     mimeType: true,
     modelId: true,
     routerModelId: true,
+    designMeta: true,
   })
   .extend({
     currentVersionId: artifactVersionIdSchema,
@@ -118,6 +135,7 @@ export type ArtifactSummary = z.infer<typeof artifactSummarySchema>
 export const artifactDetailSchema = artifactSummarySchema.extend({
   createdAt: z.date(),
   versions: z.array(artifactVersionDescriptorSchema),
+  layoutState: designCanvasLayoutStateSchema.nullable().optional(),
 })
 
 export type ArtifactDetail = z.infer<typeof artifactDetailSchema>

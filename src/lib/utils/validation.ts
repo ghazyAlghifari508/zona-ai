@@ -22,6 +22,7 @@ export const artifactSkillIdSchema = z.enum([
   'prd-plan',
   'agent-skill',
   'checklist',
+  'design-canvas',
 ])
 
 export const chatSchema = z

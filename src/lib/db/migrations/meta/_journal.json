@@ -267,6 +267,13 @@
       "when": 1798750000000,
       "tag": "0037_native_document_artifacts",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0038_design_canvas_artifacts",
+      "breakpoints": true
     }
   ]
 }

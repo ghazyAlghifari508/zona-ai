@@ -5,10 +5,15 @@ export const SKILL_IDS = [
   'checklist',
   'prd-plan',
   'agent-skill',
+  'design-canvas',
 ] as const
 
 export type SkillId = (typeof SKILL_IDS)[number]
-export type ArtifactSkillId = 'checklist' | 'prd-plan' | 'agent-skill'
+export type ArtifactSkillId =
+  | 'checklist'
+  | 'prd-plan'
+  | 'agent-skill'
+  | 'design-canvas'
 
 export type SkillOutputMode = 'chat' | 'artifact'
 
@@ -60,6 +65,15 @@ export const SKILL_REGISTRY: Record<SkillId, SkillDefinition> = {
     outputMode: 'artifact',
     supportsCompare: false,
     artifactKind: 'agent-skill',
+  },
+  'design-canvas': {
+    id: 'design-canvas',
+    label: 'Design Canvas',
+    desc: 'Desain UI multi-frame',
+    example: 'Buat desain website atau aplikasi untuk ',
+    outputMode: 'artifact',
+    supportsCompare: false,
+    artifactKind: 'design-canvas',
   },
 }
 

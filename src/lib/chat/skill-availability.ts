@@ -6,6 +6,7 @@ export const SKILL_AVAILABILITY: Record<SkillId, boolean> = {
   checklist: true,
   'prd-plan': true,
   'agent-skill': true,
+  'design-canvas': true,
 }
 
 export const DISABLED_SKILL_IDS: readonly SkillId[] = (

@@ -1,4 +1,5 @@
 import { isArtifactSkill } from '../chat/skills'
+import { buildDesignCanvasSystemPrompt } from '../design/prompt'
 import { buildNativeDocumentGuide } from '../documents/prompt'
 import type { GenerativeUiStrategy } from '../generative-ui/capability'
 import { buildGenerativeUiGuide } from '../generative-ui/prompt'
@@ -59,6 +60,7 @@ const SKILL_GUIDES: Record<string, string> = {
     'AGENT SKILL ARTIFACT — create a portable, substantive SKILL.md for an AI coding agent.',
     'Adapt instructions and workflow to the requested domain. Include concrete decision rules, boundaries, examples when useful, and deterministic verification guidance.',
   ].join('\n'),
+  'design-canvas': buildDesignCanvasSystemPrompt(),
 }
 export function buildSystemPrompt({
   skillId,
