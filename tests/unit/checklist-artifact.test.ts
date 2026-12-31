@@ -35,15 +35,19 @@ describe('checklist artifact conversion', () => {
     expect(result).not.toBeNull()
     expect(result?.mimeType).toBe('text/markdown')
     expect(result?.fileName.endsWith('.md')).toBe(true)
-    expect(result?.markdown.split('\n').filter((line) => line.startsWith('- [ ] '))).toHaveLength(2)
+    expect(
+      result?.markdown.split('\n').filter((line) => line.startsWith('- [ ] ')),
+    ).toHaveLength(2)
     expect(result?.markdown.startsWith('# Checklist puasa\n')).toBe(true)
     expect(result?.markdown.endsWith('\n')).toBe(true)
     expect(result?.markdown).not.toContain('\r')
     expect(result?.markdown).not.toContain('"type"')
     expect(result?.title).toBe('Checklist puasa')
-    expect(result?.fileSize).toBe(Buffer.byteLength(result?.markdown ?? '', 'utf8'))
-    expect(result?.summary).toContain('Checklist puasa')
-    expect(result?.summary).toContain('2')
+    expect(result?.fileSize).toBe(
+      Buffer.byteLength(result?.markdown ?? '', 'utf8'),
+    )
+    expect(result?.markdown).toContain('<!-- zona-checklist-id:task-1 -->')
+    expect(result?.markdown).toContain('<!-- zona-checklist-id:task-2 -->')
   })
 
   it('is deterministic for the same input', async () => {
@@ -80,9 +84,7 @@ describe('checklist artifact conversion', () => {
     const { buildChecklistArtifact } = await import(
       '../../src/lib/ai/checklist-artifact'
     )
-    expect(
-      buildChecklistArtifact('{"type":"checklist","items":[]}'),
-    ).toBeNull()
+    expect(buildChecklistArtifact('{"type":"checklist","items":[]}')).toBeNull()
     expect(
       buildChecklistArtifact(
         JSON.stringify({
@@ -152,9 +154,9 @@ describe('checklist artifact conversion', () => {
 
 describe('checklist artifact registry', () => {
   it('is listed as an artifact skill with compare support', () => {
-    expect((ARTIFACT_SKILL_IDS as readonly string[]).includes('checklist')).toBe(
-      true,
-    )
+    expect(
+      (ARTIFACT_SKILL_IDS as readonly string[]).includes('checklist'),
+    ).toBe(true)
     expect(isArtifactSkill('checklist')).toBe(true)
     expect(skillSupportsCompare('checklist')).toBe(true)
     expect(artifactKindForSkill('checklist')).toBe('checklist')
@@ -173,13 +175,15 @@ describe('checklist artifact registry', () => {
     expect(profile.kind).toBe('checklist')
     expect(profile.skillId).toBe('checklist')
     expect(profile.mimeType).toBe('text/markdown')
-    const built = profile.buildArtifact(VALID_JSON, 'buatkan checklist puasa')
+    const built = profile.buildArtifact(
+      VALID_JSON,
+      'request fixture',
+      'assistant response fixture',
+    )
     expect(built).not.toBeNull()
     expect(built?.fileName.endsWith('.md')).toBe(true)
     expect(
-      built?.markdown
-        .split('\n')
-        .filter((line) => line.startsWith('- [ ] ')),
+      built?.markdown.split('\n').filter((line) => line.startsWith('- [ ] ')),
     ).toHaveLength(2)
     expect(profile.validate(VALID_JSON).valid).toBe(true)
     expect(profile.validate('not json').valid).toBe(false)

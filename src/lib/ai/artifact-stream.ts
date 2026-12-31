@@ -49,6 +49,14 @@ export const artifactStatusEventSchema = baseEventSchema.extend({
   message: z.string().min(1).max(500).optional(),
 })
 
+export const artifactAssistantTextDeltaEventSchema = baseEventSchema.extend({
+  type: z.literal('artifact-assistant-text-delta'),
+  text: z
+    .string()
+    .min(1)
+    .max(16 * 1024),
+})
+
 export const artifactCreatedEventSchema = baseEventSchema.extend({
   type: z.literal('artifact-created'),
   artifactId: z.string().uuid(),
@@ -58,7 +66,10 @@ export const artifactCreatedEventSchema = baseEventSchema.extend({
   messageId: z.string().uuid(),
   conversationId: z.string().uuid(),
   routerModelId: z.string().min(1),
-  summary: z.string().min(1).max(2000),
+  summary: z
+    .string()
+    .min(1)
+    .max(16 * 1024),
   artifact: artifactDescriptorSchema,
 })
 
@@ -78,6 +89,7 @@ export const artifactDoneEventSchema = baseEventSchema.extend({
 
 export const artifactStreamEventSchema = z.discriminatedUnion('type', [
   artifactStatusEventSchema,
+  artifactAssistantTextDeltaEventSchema,
   artifactCreatedEventSchema,
   artifactErrorEventSchema,
   artifactDoneEventSchema,

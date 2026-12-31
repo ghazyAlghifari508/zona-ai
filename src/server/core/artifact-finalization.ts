@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   ARTIFACT_KINDS,
@@ -333,7 +333,9 @@ async function commitFinalizedVersion(
 
   await tx
     .update(messages)
-    .set({ content: args.summary })
+    .set({
+      content: sql`case when ${messages.content} = '' then ${args.summary} else ${messages.content} || '\n\n' || ${args.summary} end`,
+    })
     .where(
       and(
         eq(messages.id, args.messageId),

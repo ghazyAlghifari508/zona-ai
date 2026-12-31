@@ -1,7 +1,6 @@
 ﻿import { describe, expect, it } from 'vitest'
 import {
   buildSkillFilename,
-  buildSkillSummary,
   SKILL_MAX_BYTES,
   slugifySkillName,
   validateSkillDocument,
@@ -66,8 +65,8 @@ describe('agent skill document profile', () => {
     if (!result.valid) return
     expect(result.document.name).toBe('frontend-design')
     expect(result.document.displayName).toBe('Frontend Design')
-    expect(result.document.fileName).toBe('frontend-design.md')
-    expect(buildSkillFilename(result.document)).toBe('frontend-design.md')
+    expect(result.document.fileName).toBe('SKILL.md')
+    expect(buildSkillFilename(result.document)).toBe('SKILL.md')
   })
 
   it('accepts a TDD skill with different sections and optional license', () => {
@@ -78,23 +77,12 @@ describe('agent skill document profile', () => {
     expect(result.document.headings.length).toBeGreaterThanOrEqual(3)
   })
 
-  it('builds a deterministic summary from validated metadata', () => {
+  it('uses the portable required filename for every valid skill', () => {
     const result = validateSkillDocument(FRONTEND_SKILL)
     expect(result.valid).toBe(true)
     if (!result.valid) return
-    const summary = buildSkillSummary(result.document)
-    expect(summary.startsWith('Skill `Frontend Design` selesai dibuat.')).toBe(
-      true,
-    )
-    expect(
-      summary.includes(
-        'Use when creating distinctive visual direction, typography, and interface styling.',
-      ),
-    ).toBe(true)
-    const bullets = summary.split('\n').filter((l) => l.startsWith('- '))
-    expect(bullets.length).toBeGreaterThanOrEqual(3)
-    expect(bullets.length).toBeLessThanOrEqual(5)
-    expect(summary.length).toBeLessThanOrEqual(2000)
+    expect(result.document.fileName).toBe('SKILL.md')
+    expect(buildSkillFilename(result.document)).toBe('SKILL.md')
   })
 
   it('rejects missing frontmatter, shallow body, and missing H1 with stable codes', () => {
@@ -152,7 +140,7 @@ describe('agent skill document profile', () => {
     const result = validateSkillDocument(withCommentedCode)
     expect(result.valid).toBe(true)
     if (!result.valid) return
-    expect(result.document.fileName).toBe('code-example.md')
+    expect(result.document.fileName).toBe('SKILL.md')
   })
 
   it('still rejects a genuine second H1 outside code fences', () => {
@@ -170,17 +158,17 @@ describe('agent skill document profile', () => {
     const result = validateSkillDocument(yamlFenced)
     expect(result.valid).toBe(true)
     if (!result.valid) return
-    expect(result.document.fileName).toBe('yaml-fenced.md')
+    expect(result.document.fileName).toBe('SKILL.md')
   })
 
   it('unwraps a fully wrapped document containing python fences by keeping the first closing fence boundary', () => {
     const long =
       'Body text that is long enough to pass the length gate comfortably here for this fixture and leaves no doubt about the minimum. '
-    const wrapped = `\`\`\`markdown\n---\nname: wrapped-doc\ndescription: Use when the whole document is wrapped and contains inner code fences.\n---\n\n# Wrapped Doc\n\n## Inner Code\n\n\`\`\`python\n# comment inside inner fence\n\`\`\`\n\n## Section Two\n${long}${long}${long}\n\n## Section Three\n${long}${long}${long}\n\`\`\`\n`
+    const wrapped = `\`\`\`markdown\n---\nname: wrapped-doc\ndescription: Use when the whole document is wrapped and contains inner code fences.\n---\n\n# Wrapped Doc\n\n## Inner Code\n\n\`\`\`python\n# comment inside inner fence\ndef inspect_document(value):\n    return isinstance(value, str) and len(value.strip()) > 0\n\`\`\`\n\n## Section Two\n${long}${long}${long}\n\n## Section Three\n${long}${long}${long}\n\`\`\`\n`
     const result = validateSkillDocument(wrapped)
     expect(result.valid).toBe(true)
     if (!result.valid) return
-    expect(result.document.fileName).toBe('wrapped-doc.md')
+    expect(result.document.fileName).toBe('SKILL.md')
     expect(result.document.markdown).not.toContain('```markdown')
   })
 

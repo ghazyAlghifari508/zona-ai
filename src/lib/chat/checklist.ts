@@ -24,7 +24,13 @@ const checklistPayloadSchema = z.object({
 })
 
 const checklistItemSchema = z.object({
-  id: z.string().trim().min(1).catch(''),
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[a-zA-Z0-9_-]+$/)
+    .catch(''),
   text: z.string().min(1).catch(''),
   completed: z.boolean().catch(false),
 })
@@ -56,7 +62,10 @@ export function parseChecklist(
   for (const entry of parsed.data.items) {
     const item = checklistItemSchema.safeParse(entry)
     if (!item.success) continue
-    const text = item.data.text.trim().slice(0, MAX_ITEM_TEXT)
+    const text = item.data.text
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_ITEM_TEXT)
     if (!text) continue
     let itemId = item.data.id || `task-${items.length + 1}`
     if (seenIds.has(itemId)) {

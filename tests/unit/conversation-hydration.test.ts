@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import { hydrateMessages } from '../../src/lib/utils/conversation-hydration'
 
 describe('conversation reload hydration', () => {
@@ -208,7 +208,7 @@ describe('conversation reload hydration', () => {
     ).toEqual(['other-a', 'other-b'])
   })
 
-  it('hydrates artifact from persisted attachments for PRD Plan assistant messages', () => {
+  it('hydrates Plan artifacts from persisted attachments', () => {
     const hydrated = hydrateMessages([
       {
         id: 'msg-user-prd',
@@ -219,7 +219,7 @@ describe('conversation reload hydration', () => {
       {
         id: 'msg-asst-prd',
         role: 'assistant',
-        content: 'PRD selesai dibuat.',
+        content: 'assistant-response-fixture',
         attachments: [
           {
             id: 'att-prd-1',
@@ -236,7 +236,7 @@ describe('conversation reload hydration', () => {
             routerModelId: 'openai/gpt-4o',
             skillId: 'prd-plan',
             status: 'completed',
-            content: 'PRD selesai dibuat.',
+            content: 'private-plan-markdown-fixture',
             comparisonRunId: null,
             messageId: 'msg-asst-prd',
           },
@@ -248,20 +248,97 @@ describe('conversation reload hydration', () => {
     expect(hydrated[1]).toMatchObject({
       id: 'msg-asst-prd',
       role: 'assistant',
-      content: 'PRD selesai dibuat.',
-      artifactStatus: 'completed',
-      artifactKind: 'prd',
-      artifact: {
-        kind: 'prd',
-        attachmentId: 'att-prd-1',
-        fileName: 'PRD-Fitur-Login.md',
-        fileSize: 18432,
-        mimeType: 'text/markdown',
-      },
+      content: 'assistant-response-fixture',
+      artifactGenerations: [
+        {
+          kind: 'prd',
+          phase: 'completed',
+          artifact: {
+            kind: 'prd',
+            attachmentId: 'att-prd-1',
+            fileName: 'PRD-Fitur-Login.md',
+            fileSize: 18432,
+            mimeType: 'text/markdown',
+          },
+        },
+      ],
     })
+    expect(JSON.stringify(hydrated[1])).not.toContain(
+      'private-plan-markdown-fixture',
+    )
   })
 
-  it('hydrates agent-skill markdown attachments with agent-skill kind, never PRD kind', () => {
+  it('hydrates multiple revisions into one assistant message', () => {
+    const hydrated = hydrateMessages([
+      {
+        id: 'msg-asst-revisions',
+        role: 'assistant',
+        content: 'assistant-response-fixture',
+        generationRuns: [
+          {
+            id: 'gen-revision-plan',
+            modelId: 'model-a',
+            routerModelId: 'router/a',
+            skillId: 'prd-plan',
+            status: 'completed',
+            content: 'private-plan-fixture',
+            comparisonRunId: null,
+            messageId: 'msg-asst-revisions',
+            artifact: {
+              artifactId: 'artifact-plan',
+              versionId: 'version-plan',
+              attachmentId: 'attachment-plan',
+              generationId: 'gen-revision-plan',
+              kind: 'prd',
+              title: 'Plan',
+              fileName: 'Plan.md',
+              fileSize: 200,
+              mimeType: 'text/markdown',
+              version: 2,
+              modelId: 'model-a',
+              routerModelId: 'router/a',
+            },
+          },
+          {
+            id: 'gen-revision-checklist',
+            modelId: 'model-a',
+            routerModelId: 'router/a',
+            skillId: 'checklist',
+            status: 'completed',
+            content: 'private-checklist-fixture',
+            comparisonRunId: null,
+            messageId: 'msg-asst-revisions',
+            artifact: {
+              artifactId: 'artifact-checklist',
+              versionId: 'version-checklist',
+              attachmentId: 'attachment-checklist',
+              generationId: 'gen-revision-checklist',
+              kind: 'checklist',
+              title: 'Checklist',
+              fileName: 'Checklist.md',
+              fileSize: 100,
+              mimeType: 'text/markdown',
+              version: 3,
+              modelId: 'model-a',
+              routerModelId: 'router/a',
+            },
+          },
+        ],
+      },
+    ])
+
+    expect(hydrated).toHaveLength(1)
+    expect(hydrated[0].content).toBe('assistant-response-fixture')
+    expect(
+      hydrated[0].artifactGenerations?.map((generation) => generation.kind),
+    ).toEqual(['prd', 'checklist'])
+    expect(JSON.stringify(hydrated[0])).not.toContain('private-plan-fixture')
+    expect(JSON.stringify(hydrated[0])).not.toContain(
+      'private-checklist-fixture',
+    )
+  })
+
+  it('hydrates agent-skill markdown attachments with agent-skill kind, never Plan kind', () => {
     const hydrated = hydrateMessages([
       {
         id: 'msg-user-skill',
@@ -272,7 +349,7 @@ describe('conversation reload hydration', () => {
       {
         id: 'msg-asst-skill',
         role: 'assistant',
-        content: 'Skill selesai dibuat.',
+        content: 'assistant-response-fixture',
         attachments: [
           {
             id: 'att-skill-1',
@@ -289,7 +366,7 @@ describe('conversation reload hydration', () => {
             routerModelId: 'openai/gpt-4o',
             skillId: 'agent-skill',
             status: 'completed',
-            content: 'Skill selesai dibuat.',
+            content: 'private-skill-fixture',
             comparisonRunId: null,
             messageId: 'msg-asst-skill',
           },
@@ -301,19 +378,23 @@ describe('conversation reload hydration', () => {
     expect(hydrated[1]).toMatchObject({
       id: 'msg-asst-skill',
       role: 'assistant',
-      content: 'Skill selesai dibuat.',
-      artifactStatus: 'completed',
-      artifactKind: 'agent-skill',
-      artifact: {
-        kind: 'agent-skill',
-        attachmentId: 'att-skill-1',
-        fileName: 'code-review.md',
-        fileSize: 9216,
-        mimeType: 'text/markdown',
-      },
+      content: 'assistant-response-fixture',
+      artifactGenerations: [
+        {
+          kind: 'agent-skill',
+          phase: 'completed',
+          artifact: {
+            kind: 'agent-skill',
+            attachmentId: 'att-skill-1',
+            fileName: 'code-review.md',
+            fileSize: 9216,
+            mimeType: 'text/markdown',
+          },
+        },
+      ],
     })
-    const artifact = hydrated[1].artifact
-    expect(artifact?.kind).not.toBe('prd')
+    expect(JSON.stringify(hydrated[1])).not.toContain('private-skill-fixture')
+    expect(hydrated[1].artifactGenerations?.[0]?.kind).not.toBe('prd')
   })
 
   it('keeps historical agent-skill text without an attachment as ordinary content', () => {
@@ -329,70 +410,15 @@ describe('conversation reload hydration', () => {
             routerModelId: 'openai/gpt-4o',
             skillId: 'agent-skill',
             status: 'completed',
-            content: 'Berikut draf skill yang diminta.',
+            content: 'historical skill body',
             comparisonRunId: null,
             messageId: 'msg-asst-legacy',
           },
         ],
       },
     ])
-
-    expect(hydrated).toHaveLength(1)
-    expect(hydrated[0]).toMatchObject({
-      id: 'msg-asst-legacy',
-      role: 'assistant',
-      content: 'Berikut draf skill yang diminta.',
-    })
-    expect(hydrated[0]).not.toHaveProperty('artifact')
-    expect(hydrated[0]).not.toHaveProperty('artifactStatus')
-  })
-
-  it('hydrates PRD safe descriptors with logical and version identity', () => {
-    const descriptor = {
-      artifactId: 'aaaaaaaa-0000-4000-8000-000000000001',
-      versionId: 'aaaaaaaa-0000-4000-8000-000000000002',
-      attachmentId: 'aaaaaaaa-0000-4000-8000-000000000003',
-      generationId: 'aaaaaaaa-0000-4000-8000-000000000004',
-      kind: 'prd',
-      title: 'Login PRD',
-      fileName: 'login-prd.md',
-      fileSize: 4096,
-      mimeType: 'text/markdown',
-      version: 1,
-      modelId: 'gpt-5.6-sol',
-      routerModelId: 'openai/gpt-4o',
-    } as const
-    const hydrated = hydrateMessages([
-      {
-        id: 'msg-asst-prd-safe',
-        role: 'assistant',
-        content: 'Summary ready.',
-        generationRuns: [
-          {
-            id: 'aaaaaaaa-0000-4000-8000-000000000004',
-            modelId: 'gpt-5.6-sol',
-            routerModelId: 'openai/gpt-4o',
-            skillId: 'prd-plan',
-            status: 'completed',
-            content: null,
-            comparisonRunId: null,
-            messageId: 'msg-asst-prd-safe',
-            artifact: descriptor,
-          },
-        ],
-      },
-    ])
-    expect(hydrated).toHaveLength(1)
-    expect(hydrated[0]).toMatchObject({
-      id: 'msg-asst-prd-safe',
-      artifactStatus: 'completed',
-      artifactKind: 'prd',
-    })
-    expect(hydrated[0].artifact).toEqual(descriptor)
-    expect(hydrated[0].artifact?.artifactId).toBe(descriptor.artifactId)
-    expect(hydrated[0].artifact?.versionId).toBe(descriptor.versionId)
-    expect(hydrated[0].artifact).not.toHaveProperty('r2Key')
-    expect(hydrated[0].artifact).not.toHaveProperty('r2Bucket')
+    expect(hydrated[0].content).toBe('Berikut draf skill yang diminta.')
+    expect(hydrated[0].artifactGenerations).toHaveLength(1)
   })
 
   it('hydrates agent-skill safe descriptors with logical and version identity', () => {
@@ -403,7 +429,7 @@ describe('conversation reload hydration', () => {
       generationId: 'bbbbbbbb-0000-4000-8000-000000000004',
       kind: 'agent-skill',
       title: 'Review Skill',
-      fileName: 'review-skill.md',
+      fileName: 'SKILL.md',
       fileSize: 2048,
       mimeType: 'text/markdown',
       version: 2,
@@ -414,7 +440,7 @@ describe('conversation reload hydration', () => {
       {
         id: 'msg-asst-skill-safe',
         role: 'assistant',
-        content: 'Skill summary.',
+        content: 'assistant-response-fixture',
         generationRuns: [
           {
             id: 'bbbbbbbb-0000-4000-8000-000000000004',
@@ -430,11 +456,7 @@ describe('conversation reload hydration', () => {
         ],
       },
     ])
-    expect(hydrated[0].artifact).toEqual(descriptor)
-    expect(hydrated[0]).toMatchObject({
-      artifactKind: 'agent-skill',
-      artifactStatus: 'completed',
-    })
+    expect(hydrated[0].artifactGenerations?.[0]?.artifact).toEqual(descriptor)
   })
 
   it('hydrates checklist safe descriptors with logical and version identity', () => {
@@ -444,41 +466,36 @@ describe('conversation reload hydration', () => {
       attachmentId: 'cccccccc-0000-4000-8000-000000000003',
       generationId: 'cccccccc-0000-4000-8000-000000000004',
       kind: 'checklist',
-      title: 'Launch Checklist',
-      fileName: 'launch-checklist.md',
+      title: 'Checklist',
+      fileName: 'Checklist.md',
       fileSize: 1024,
       mimeType: 'text/markdown',
       version: 1,
-      modelId: 'gemini-3.7-flash-high',
-      routerModelId: 'google/gemini-2.5-flash',
+      modelId: 'model-a',
+      routerModelId: 'router/a',
     } as const
     const hydrated = hydrateMessages([
       {
-        id: 'msg-asst-checklist-safe',
+        id: 'msg-checklist-safe',
         role: 'assistant',
-        content: 'Checklist summary.',
+        content: 'assistant-response-fixture',
         generationRuns: [
           {
             id: 'cccccccc-0000-4000-8000-000000000004',
-            modelId: 'gemini-3.7-flash-high',
-            routerModelId: 'google/gemini-2.5-flash',
+            modelId: 'model-a',
+            routerModelId: 'router/a',
             skillId: 'checklist',
             status: 'completed',
             content: null,
             comparisonRunId: null,
-            messageId: 'msg-asst-checklist-safe',
+            messageId: 'msg-checklist-safe',
             artifact: descriptor,
           },
         ],
       },
     ])
-    expect(hydrated[0].artifact).toEqual(descriptor)
-    expect(hydrated[0]).toMatchObject({
-      artifactKind: 'checklist',
-      artifactStatus: 'completed',
-    })
+    expect(hydrated[0].artifactGenerations?.[0]?.artifact).toEqual(descriptor)
   })
-
   it('hydrates compare groups with successful descriptors while preserving failed siblings', () => {
     const compRunId = 'dddddddd-0000-4000-8000-000000000000'
     const successDescriptor = {

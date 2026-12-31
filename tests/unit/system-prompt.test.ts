@@ -14,8 +14,11 @@ describe('system prompt', () => {
     expect(prompt).toMatch(/blank line/i)
     expect(prompt).toMatch(/single paragraph/i)
   })
-  it('checklist contains checkbox', () => {
-    expect(buildSystemPrompt({ skillId: 'checklist' })).toContain('- [ ]')
+  it('checklist uses stable task identities and request-specific tasks', () => {
+    const prompt = buildSystemPrompt({ skillId: 'checklist' })
+    expect(prompt).toMatch(/unique stable id/i)
+    expect(prompt).toMatch(/preserve the id of every task that remains/i)
+    expect(prompt).toMatch(/do not reuse a fixed checklist template/i)
   })
   it('includes citation guidance when web sources are present', () => {
     const prompt = buildSystemPrompt({
@@ -36,25 +39,15 @@ describe('system prompt', () => {
     expect(prompt).toMatch(/jailbreak/i)
     expect(prompt).toMatch(/neutralize framing/i)
   })
-  it('prd-plan enforces all 7 required sections', () => {
+  it('Plan chooses a document structure from the request intent', () => {
     const prompt = buildSystemPrompt({ skillId: 'prd-plan' })
-    expect(prompt).toContain('## 1. Overview')
-    expect(prompt).toContain('## 2. Requirements')
-    expect(prompt).toContain('## 3. Core Features')
-    expect(prompt).toContain('## 4. User Flow')
-    expect(prompt).toContain('## 5. Architecture')
-    expect(prompt).toContain('## 6. Database Schema')
-    expect(prompt).toContain('## 7. Tech Stack')
-  })
-  it('prd-plan requires Mermaid diagrams for architecture and ERD', () => {
-    const prompt = buildSystemPrompt({ skillId: 'prd-plan' })
-    expect(prompt).toMatch(/mermaid/i)
-    expect(prompt).toMatch(/erDiagram/i)
-  })
-  it('prd-plan rejects the old shallow format', () => {
-    const prompt = buildSystemPrompt({ skillId: 'prd-plan' })
-    expect(prompt).toContain('Never use the old shallow format')
-    expect(prompt).toContain('Definition of Done')
+    expect(prompt).toMatch(
+      /choose the document type and structure from the user intent/i,
+    )
+    expect(prompt).toMatch(
+      /do not force a Product Requirements Document structure/i,
+    )
+    expect(prompt).toMatch(/only when useful for this plan/i)
   })
   it('states math delimiters and forbids invented images', () => {
     const prompt = buildSystemPrompt({ skillId: 'none' })

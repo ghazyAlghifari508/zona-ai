@@ -1,33 +1,10 @@
-export type PrdSection =
-  | 'overview'
-  | 'requirements'
-  | 'features'
-  | 'userflow'
-  | 'architecture'
-  | 'schema'
-  | 'techstack'
+export const PRD_MIME_TYPE = 'text/markdown' as const
+export const PLAN_MAX_BYTES = 256 * 1024
 
-export const PRD_MIME_TYPE = 'text/markdown'
-
-export const PRD_SECTION_MARKERS: ReadonlyArray<{
-  marker: RegExp
-  section: PrdSection
-}> = [
-  { marker: /^## 1\.\s/m, section: 'overview' },
-  { marker: /^## 2\.\s/m, section: 'requirements' },
-  { marker: /^## 3\.\s/m, section: 'features' },
-  { marker: /^## 4\.\s/m, section: 'userflow' },
-  { marker: /^## 5\.\s/m, section: 'architecture' },
-  { marker: /^## 6\.\s/m, section: 'schema' },
-  { marker: /^## 7\.\s/m, section: 'techstack' },
-]
-
-export function detectCurrentSection(text: string): PrdSection | null {
-  let lastSection: PrdSection | null = null
-  for (const { marker, section } of PRD_SECTION_MARKERS) {
-    if (marker.test(text)) lastSection = section
-  }
-  return lastSection
+export function detectCurrentSection(text: string): string | null {
+  const headings = [...text.matchAll(/^#{1,3}[ \t]+(.+)$/gm)]
+  const heading = headings.at(-1)?.[1]?.replace(/\s+/g, ' ').trim()
+  return heading ? heading.slice(0, 64) : null
 }
 
 export function sanitizeFilename(raw: string): string {
@@ -44,46 +21,39 @@ export function sanitizeFilename(raw: string): string {
       .replace(/\s+/g, '-')
       .replace(/-{2,}/g, '-')
       .replace(/^[-.]|[-.]$/g, '')
-      .slice(0, 100) || 'PRD-Document'
+      .slice(0, 100) || 'Plan'
   )
 }
 
-export function generatePrdFilename(userPrompt: string): string {
-  const cleaned = userPrompt
-    .replace(/buatkan\s+prd\s*/gi, '')
-    .replace(/buat(kan)?\s*/gi, '')
-    .replace(/untuk\s*/gi, '')
-    .trim()
-
-  const words = cleaned
+export function generatePlanFilename(title: string): string {
+  const words = title
+    .replace(/^#+\s*/, '')
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 6)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join('-')
-
-  const base = sanitizeFilename(words || 'Document')
-  return `PRD-${base}.md`
+  return `Plan-${sanitizeFilename(words)}.md`
 }
 
-export function validatePrdContent(content: string): {
+export function validatePlanContent(content: string): {
   valid: boolean
   issues: string[]
 } {
-  const issues: string[] = []
-  if (!content || content.trim().length < 100) {
-    issues.push('Content too short')
+  if (!content?.trim()) {
+    return { valid: false, issues: ['empty-output'] }
   }
-  const hasHeading = /^#\s+PRD/m.test(content) || /^## 1\.\s/m.test(content)
-  if (!hasHeading) {
-    issues.push('Missing PRD heading')
+  if (Buffer.byteLength(content, 'utf8') > PLAN_MAX_BYTES) {
+    return { valid: false, issues: ['oversized'] }
   }
-  let sectionCount = 0
-  for (const { marker } of PRD_SECTION_MARKERS) {
-    if (marker.test(content)) sectionCount++
+
+  const titleMatch = /^#[ \t]+[^\r\n]+$/m.exec(content)
+  if (!titleMatch) return { valid: false, issues: ['missing-title'] }
+
+  const body = content.slice((titleMatch.index ?? 0) + titleMatch[0].length)
+  if (body.replace(/\s/g, '').length < 80) {
+    return { valid: false, issues: ['content-too-short'] }
   }
-  if (sectionCount < 3) {
-    issues.push(`Only ${sectionCount}/7 sections detected`)
-  }
-  return { valid: issues.length === 0, issues }
+
+  return { valid: true, issues: [] }
 }

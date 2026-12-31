@@ -45,9 +45,9 @@ export const SKILL_REGISTRY: Record<SkillId, SkillDefinition> = {
   },
   'prd-plan': {
     id: 'prd-plan',
-    label: 'PRD Plan',
-    desc: 'Objective → DoD',
-    example: 'Buatkan PRD untuk ',
+    label: 'Plan',
+    desc: 'Perencanaan sesuai kebutuhan',
+    example: 'Buat rencana implementasi untuk ',
     outputMode: 'artifact',
     supportsCompare: false,
     artifactKind: 'prd',
@@ -84,24 +84,4 @@ export function skillSupportsCompare(id: string): boolean {
 
 export function artifactKindForSkill(id: string): ArtifactKind | null {
   return getSkillDefinition(id).artifactKind
-}
-
-const ACK_SUBJECT_MAX_CHARS = 80
-
-export function buildArtifactAck(
-  kind: ArtifactKind,
-  userContent: string,
-): string {
-  const normalized = userContent.trim().replace(/\s+/g, ' ')
-  const subject =
-    normalized.length > ACK_SUBJECT_MAX_CHARS
-      ? `${normalized.slice(0, ACK_SUBJECT_MAX_CHARS)}…`
-      : normalized
-  if (kind === 'agent-skill') {
-    return `Bisa. Saya buatkan skill dari permintaan: "${subject}". Saya siapkan SKILL.md-nya.`
-  }
-  if (kind === 'checklist') {
-    return `Bisa. Saya buatkan checklist dari permintaan: "${subject}".`
-  }
-  return `Bisa. Saya susun PRD dari permintaan: "${subject}".`
 }

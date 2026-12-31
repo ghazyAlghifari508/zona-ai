@@ -96,6 +96,21 @@ export function setStoredArtifactChecklist(
   } catch {}
 }
 
+export function copyStoredArtifactChecklistState(
+  artifactId: string,
+  sourceVersionId: string,
+  targetVersionId: string,
+): void {
+  if (sourceVersionId === targetVersionId) return
+  const source = getStoredArtifactChecklist(artifactId, sourceVersionId)
+  const target = getStoredArtifactChecklist(artifactId, targetVersionId)
+  if (Object.keys(source).length === 0) return
+  setStoredArtifactChecklist(artifactId, targetVersionId, {
+    ...source,
+    ...target,
+  })
+}
+
 export function toggleMarkdownTask(
   markdown: string,
   taskIndex: number,

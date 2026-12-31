@@ -11,7 +11,6 @@ export type ChecklistArtifact = {
   markdown: string
   fileName: string
   fileSize: number
-  summary: string
   title: string
   mimeType: typeof CHECKLIST_MIME_TYPE
 }
@@ -94,7 +93,7 @@ export function buildChecklistArtifact(
 
   const lines = checklist.items.map(
     (item) =>
-      `- [${item.completed ? 'x' : ' '}] ${item.text.replace(/\s+/g, ' ').trim()}`,
+      `- [${item.completed ? 'x' : ' '}] ${item.text} <!-- zona-checklist-id:${item.id} -->`,
   )
   const markdown = `# ${title}\n\n${lines.join('\n')}\n`
   if (markdown.includes('\r')) return null
@@ -102,13 +101,10 @@ export function buildChecklistArtifact(
   const fileSize = Buffer.byteLength(markdown, 'utf8')
   if (fileSize === 0 || fileSize > CHECKLIST_MAX_BYTES) return null
 
-  const summary = `Checklist \`${title}\` selesai dibuat dengan ${checklist.items.length} tugas.`
-
   return {
     markdown,
     fileName,
     fileSize,
-    summary,
     title,
     mimeType: CHECKLIST_MIME_TYPE,
   }

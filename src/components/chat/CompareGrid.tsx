@@ -34,6 +34,10 @@ type Generation = {
   timeToFirstTokenMs?: number | null
   error?: unknown
   artifact?: ArtifactDescriptor
+  artifactPhase?: import('@/lib/ai/artifact-stream').ArtifactPhase
+  artifactSection?: string
+  artifactKind?: import('@/lib/chat/skills').ArtifactKind
+  artifactErrorMessage?: string
   activity?: ResponseActivityState
   webSources?: CitationSource[]
 }

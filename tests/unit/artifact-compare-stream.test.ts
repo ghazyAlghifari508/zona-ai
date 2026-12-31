@@ -124,7 +124,7 @@ describe('artifact Compare stream state', () => {
         messageId: MESSAGE_ID,
         conversationId: CONVERSATION_ID,
         routerModelId: 'router-a',
-        summary: 'Created release checklist.',
+        summary: 'assistant-response-fixture',
         artifact: {
           attachmentId: ATTACHMENT_ID,
           fileName: 'release.md',

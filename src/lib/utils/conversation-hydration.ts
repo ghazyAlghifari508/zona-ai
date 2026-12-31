@@ -1,4 +1,7 @@
-import type { ChatMessage } from '../../components/chat/MessageList'
+import type {
+  ChatMessage,
+  ChatMessageArtifactGeneration,
+} from '../../components/chat/MessageList'
 import type { ArtifactDescriptor } from '../artifacts/contracts'
 import type { SafeArtifactMention } from '../artifacts/mentions'
 import type {
@@ -59,6 +62,8 @@ type PersistedMessage = {
     comparisonRunId?: string | null
     comparisonModelIds?: string[] | null
     messageId?: string
+    sourceArtifactId?: string | null
+    sourceVersionId?: string | null
     promptTokens?: number | null
     completionTokens?: number | null
     totalTokens?: number | null
@@ -123,6 +128,78 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
     const markdownAttachment = message.attachments?.find(
       (a) => a.mimeType === 'text/markdown' || a.fileName.endsWith('.md'),
     )
+    const artifactRuns = message.generationRuns.filter(
+      (candidate) =>
+        Boolean(candidate.artifact) ||
+        artifactKindForSkill(candidate.skillId ?? 'none') !== null,
+    )
+    if (!compRunId && artifactRuns.length > 0) {
+      const artifactGenerations = artifactRuns.flatMap((candidate) => {
+        const kind =
+          candidate.artifact?.kind ??
+          artifactKindForSkill(candidate.skillId ?? 'none')
+        if (!kind) return []
+        const phase: ChatMessageArtifactGeneration['phase'] =
+          candidate.status === 'completed' ||
+          candidate.status === 'failed' ||
+          candidate.status === 'cancelled'
+            ? candidate.status
+            : candidate.status === 'streaming'
+              ? 'generating'
+              : 'preparing'
+        const errorMessage =
+          typeof candidate.error === 'object' &&
+          candidate.error !== null &&
+          'message' in candidate.error &&
+          typeof candidate.error.message === 'string'
+            ? candidate.error.message
+            : undefined
+        const legacyArtifact =
+          !candidate.artifact && artifactRuns.length === 1 && markdownAttachment
+            ? {
+                kind,
+                attachmentId: markdownAttachment.id,
+                fileName: markdownAttachment.fileName,
+                fileSize: markdownAttachment.fileSize,
+                mimeType: markdownAttachment.mimeType,
+              }
+            : undefined
+        return [
+          {
+            id: candidate.id,
+            kind,
+            phase,
+            ...(candidate.sourceArtifactId
+              ? { sourceArtifactId: candidate.sourceArtifactId }
+              : {}),
+            ...(errorMessage ? { errorMessage } : {}),
+            ...(candidate.artifact || legacyArtifact
+              ? { artifact: candidate.artifact ?? legacyArtifact }
+              : {}),
+          },
+        ]
+      })
+      result.push({
+        id: message.id,
+        role: 'assistant',
+        content: message.content,
+        ...(run
+          ? {
+              modelId: run.modelId,
+              routerModelId: run.routerModelId,
+            }
+          : {}),
+        ...(artifactRuns.length === 1
+          ? { generationRunId: artifactRuns[0].id }
+          : {}),
+        artifactGenerations,
+        streaming: artifactRuns.some(
+          (candidate) => candidate.status === 'streaming',
+        ),
+      })
+      i++
+      continue
+    }
     const artifactKind = artifactKindForSkill(run?.skillId ?? 'none')
     const hasAttachmentArtifact =
       Boolean(markdownAttachment) && artifactKind !== null
@@ -260,6 +337,24 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
         error: finalError,
         ...(hydratedSources ? { webSources: hydratedSources } : {}),
         ...(hasRunArtifact && runArtifact ? { artifact: runArtifact } : {}),
+        ...(r?.skillId && artifactKindForSkill(r.skillId)
+          ? {
+              artifactKind: artifactKindForSkill(r.skillId) ?? undefined,
+              artifactPhase:
+                r.status === 'completed' ||
+                r.status === 'failed' ||
+                r.status === 'cancelled'
+                  ? r.status
+                  : 'generating',
+              artifactErrorMessage:
+                typeof r.error === 'object' &&
+                r.error !== null &&
+                'message' in r.error &&
+                typeof r.error.message === 'string'
+                  ? r.error.message
+                  : undefined,
+            }
+          : {}),
         ...(responseRating ? { responseRating } : {}),
       })
     }

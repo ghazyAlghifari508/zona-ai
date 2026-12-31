@@ -8,7 +8,6 @@ export type ArtifactProgressProps = {
   phase: ArtifactPhase
   section?: string
   errorMessage?: string
-  ack?: string
 }
 
 export function getArtifactStatusText(
@@ -54,36 +53,19 @@ export function getArtifactStatusText(
   }
   switch (phase) {
     case 'preparing':
-      return 'Menyiapkan PRD...'
+      return 'Menyiapkan Plan...'
     case 'generating':
-      switch (section) {
-        case 'overview':
-          return 'Menulis overview...'
-        case 'requirements':
-          return 'Menyusun requirements...'
-        case 'features':
-          return 'Menulis fitur inti...'
-        case 'userflow':
-          return 'Menyusun user flow...'
-        case 'architecture':
-          return 'Merancang arsitektur...'
-        case 'schema':
-          return 'Membuat database schema...'
-        case 'techstack':
-          return 'Menyusun tech stack...'
-        default:
-          return 'Menulis dokumen...'
-      }
+      return section ? `Menyusun ${section}...` : 'Menyusun Plan...'
     case 'validating':
       return 'Memvalidasi dokumen...'
     case 'saving':
       return 'Menyiapkan file Markdown...'
     case 'completed':
-      return 'PRD selesai dibuat.'
+      return 'Plan selesai dibuat.'
     case 'failed':
-      return 'Pembuatan PRD gagal.'
+      return 'Pembuatan Plan gagal.'
     case 'cancelled':
-      return 'Pembuatan PRD dibatalkan.'
+      return 'Pembuatan Plan dibatalkan.'
   }
 }
 
@@ -92,7 +74,6 @@ export function ArtifactProgress({
   phase,
   section,
   errorMessage,
-  ack,
 }: ArtifactProgressProps) {
   const isError = phase === 'failed'
   const isCompleted = phase === 'completed'
@@ -103,20 +84,12 @@ export function ArtifactProgress({
 
   return (
     <div className="my-2 min-w-0 space-y-2">
-      {ack && (
-        <p
-          data-testid="artifact-ack"
-          className="text-[15px] leading-[1.6] text-ink"
-        >
-          {ack}
-        </p>
-      )}
       <div
         data-testid="artifact-progress"
         data-phase={phase}
         data-section={section ?? ''}
         data-kind={kind}
-        className="inline-flex max-w-full items-center gap-3 rounded-xl border border-hairline bg-pure-white px-4 py-3 shadow-[0_1px_3px_rgba(0,0,0,0.03)]"
+        className="inline-flex max-w-full items-center gap-3 rounded-xl border border-hairline bg-pure-white px-4 py-3"
       >
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-paper">
           {isError ? (

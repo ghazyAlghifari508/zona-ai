@@ -17,6 +17,7 @@ import {
   creditTransactions,
   generationRuns,
   messages,
+  modelCatalog,
   usageRecords,
   users,
 } from '../../src/lib/db/schema'
@@ -45,7 +46,7 @@ vi.mock('../../src/lib/auth/session', () => ({
   }),
 }))
 
-let nextOutput = ''
+let nextOutputs: string[] = []
 const nextUsage = { inputTokens: 5, outputTokens: 10, totalTokens: 15 }
 let nextFinishReason: unknown = 'stop'
 let nextStreamGate: Promise<void> | null = null
@@ -55,14 +56,34 @@ function __setNextFinishReason(reason: unknown) {
 }
 
 function __setNextArtifactOutput(text: string) {
-  nextOutput = text
+  nextOutputs = [
+    `<<<ZONALLM_ASSISTANT_TEXT>>>\nAssistant response fixture.\n<<<ZONALLM_ARTIFACT>>>\n${text}\n<<<ZONALLM_END_ARTIFACT>>>`,
+  ]
+}
+
+function __setNextArtifactOutputs(texts: string[]) {
+  nextOutputs = texts.map((text, index) =>
+    index === 0
+      ? `<<<ZONALLM_ASSISTANT_TEXT>>>\nAssistant response fixture.\n<<<ZONALLM_ARTIFACT>>>\n${text}\n<<<ZONALLM_END_ARTIFACT>>>`
+      : text,
+  )
 }
 
 function __setNextStreamGate(gate: Promise<void> | null) {
   nextStreamGate = gate
 }
 
+function isTitleRequest(opts: Record<string, unknown>) {
+  return (
+    typeof opts.system === 'string' &&
+    opts.system.includes('short title shown for a chat conversation')
+  )
+}
+
 const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
+  const output = isTitleRequest(opts)
+    ? 'Judul fixture'
+    : (nextOutputs.shift() ?? '')
   const onChunk = opts.onChunk as (() => void) | undefined
   const onFinish = opts.onFinish as ((o: unknown) => Promise<void>) | undefined
   if (onChunk) onChunk()
@@ -80,7 +101,7 @@ const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
     start(controller) {
       const release = async () => {
         if (nextStreamGate) await nextStreamGate
-        controller.enqueue(nextOutput)
+        controller.enqueue(output)
         controller.close()
       }
       void release()
@@ -96,7 +117,7 @@ const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
   ;(globalThis as unknown as Record<string, unknown>).__lastStreamMessages =
     opts.messages
   return {
-    text: Promise.resolve(nextOutput),
+    text: Promise.resolve(output),
     stream: chatStream,
     textStream,
     usage: Promise.resolve(nextUsage),
@@ -155,6 +176,7 @@ const ARTIFACT_USERS = [
   'artifact-user-8',
   'artifact-user-9',
   'artifact-user-10',
+  'artifact-user-plan',
 ]
 
 async function cleanUser(userId: string) {
@@ -222,6 +244,7 @@ function userRequest(userId: string): Request {
 describe('artifact generation', () => {
   beforeEach(async () => {
     resetRateLimitForTest()
+    nextOutputs = []
     nextFinishReason = 'stop'
     for (const id of ARTIFACT_USERS) {
       await cleanUser(id)
@@ -279,7 +302,7 @@ describe('artifact generation', () => {
     if (created?.type !== 'artifact-created') throw new Error('missing created')
     expect(created.kind).toBe('agent-skill')
     expect(created.artifact.mimeType).toBe('text/markdown')
-    expect(created.artifact.fileName).toBe('frontend-design.md')
+    expect(created.artifact.fileName).toBe('SKILL.md')
 
     const done = events.find((e) => e.type === 'artifact-done')
     if (done?.type !== 'artifact-done') throw new Error('missing done')
@@ -301,14 +324,14 @@ describe('artifact generation', () => {
     expect(attRows.length).toBe(1)
     expect(attRows[0].messageId).toBe(done.messageId)
     expect(attRows[0].mimeType).toBe('text/markdown')
-    expect(attRows[0].fileName).toBe('frontend-design.md')
+    expect(attRows[0].fileName).toBe('SKILL.md')
 
     const [assistantMsg] = await db
       .select()
       .from(messages)
       .where(eq(messages.id, done.messageId))
-    expect(assistantMsg.content.startsWith('Skill `')).toBe(true)
     expect(assistantMsg.content).toBe(created.summary)
+    expect(assistantMsg.content.length).toBeGreaterThan(0)
 
     const [run] = await db
       .select()
@@ -360,6 +383,135 @@ describe('artifact generation', () => {
       .where(eq(generationRuns.id, genId))
     expect(run.status).toBe('failed')
     expect(await getCredits(USER)).toBe(creditsBefore)
+  })
+
+  it('uses one bounded correction call for an invalid Agent Skill document', async () => {
+    const USER = 'artifact-user-10'
+    const { generateArtifactCore } = await import(
+      '../../src/server/core/artifacts'
+    )
+    __setNextArtifactOutputs(['invalid skill document', FRONTEND_SKILL])
+    const response = await generateArtifactCore({
+      data: {
+        modelId: 'auto',
+        skillId: 'agent-skill',
+        content: 'Create a skill document',
+        enableWebSearch: false,
+      },
+      request: userRequest(USER),
+    })
+    const generationId = response.headers.get('X-Generation-Id') as string
+    const events = await readArtifactEvents(response)
+    expect(events.some((event) => event.type === 'artifact-created')).toBe(true)
+    expect(
+      mockStreamText.mock.calls.filter(([opts]) => !isTitleRequest(opts)),
+    ).toHaveLength(2)
+
+    const [run] = await db
+      .select()
+      .from(generationRuns)
+      .where(eq(generationRuns.id, generationId))
+    expect(run.status).toBe('completed')
+    const creditRows = await db
+      .select()
+      .from(creditTransactions)
+      .where(eq(creditTransactions.generationRunId, generationId))
+    expect(creditRows.filter((row) => row.type === 'refund')).toHaveLength(0)
+  })
+
+  it('persists a flexible Plan and revises it as a new artifact version', async () => {
+    const USER = 'artifact-user-plan'
+    const { generateArtifactsCore } = await import(
+      '../../src/server/core/artifact-generation'
+    )
+    const productPlan = `# Product Delivery Plan
+
+## Scope and owners
+Ship onboarding with clear ownership, dependencies, acceptance criteria, and a rollout boundary.
+
+## Milestones
+- Confirm the release checklist with the product and support teams.
+- Validate the rollout and rollback steps before launch.
+`
+    const eventPlan = `# Community Event Roadmap
+
+| Stage | Action |
+| --- | --- |
+| Prepare | Confirm venue access and volunteer availability |
+| Deliver | Assign roles and check event equipment |
+| Review | Collect outcomes and update the next event plan |
+`
+
+    __setNextArtifactOutput(productPlan)
+    const createdResponse = await generateArtifactsCore({
+      data: {
+        modelId: 'auto',
+        content: 'Create a product delivery plan for onboarding.',
+        operation: { type: 'create', skillId: 'prd-plan', context: [] },
+        enableWebSearch: false,
+      },
+      request: userRequest(USER),
+    })
+    const createdEvents = await readArtifactEvents(createdResponse)
+    const created = createdEvents.find(
+      (event) => event.type === 'artifact-created',
+    )
+    if (created?.type !== 'artifact-created')
+      throw new Error('missing created Plan')
+    expect(created.kind).toBe('prd')
+    expect(created.artifact.mimeType).toBe('text/markdown')
+    expect(created.artifact.fileName).toMatch(/^Plan-.*\.md$/)
+    expect(created.summary.trim().length).toBeGreaterThan(0)
+
+    const r2 = await import('../../src/lib/r2/client')
+    const storedPlan = vi.mocked(r2.putObject).mock.calls[0][0].body as Buffer
+    const [createdMessage] = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, created.messageId))
+    expect(createdMessage.content).toBe(created.summary)
+    expect(createdMessage.content).not.toContain(productPlan)
+
+    vi.mocked(r2.getObject).mockResolvedValue({
+      body: storedPlan,
+      contentType: 'text/markdown',
+    })
+    __setNextArtifactOutput(eventPlan)
+    const revisedResponse = await generateArtifactsCore({
+      data: {
+        conversationId: created.conversationId,
+        modelId: 'auto',
+        content: 'Revise the roadmap for a community event.',
+        operation: {
+          type: 'revise',
+          targets: [
+            { artifactId: created.artifactId, versionId: created.versionId },
+          ],
+          context: [],
+        },
+        enableWebSearch: false,
+      },
+      request: userRequest(USER),
+    })
+    const revisedEvents = await readArtifactEvents(revisedResponse)
+    const revised = revisedEvents.find(
+      (event) => event.type === 'artifact-created',
+    )
+    if (revised?.type !== 'artifact-created')
+      throw new Error('missing revised Plan')
+    expect(revised.artifactId).toBe(created.artifactId)
+    expect(revised.version).toBe(2)
+
+    const versions = await db
+      .select({ id: artifactVersions.id })
+      .from(artifactVersions)
+      .where(eq(artifactVersions.artifactId, created.artifactId))
+    expect(versions).toHaveLength(2)
+    const [artifact] = await db
+      .select()
+      .from(artifacts)
+      .where(eq(artifacts.id, created.artifactId))
+    expect(artifact.currentVersionId).toBe(revised.versionId)
   })
 
   it('fails closed when R2 upload throws', async () => {
@@ -554,6 +706,7 @@ describe('artifact conversation history', () => {
 
   beforeEach(async () => {
     resetRateLimitForTest()
+    nextOutputs = []
     for (const id of HISTORY_USERS) {
       await cleanUser(id)
     }
@@ -604,7 +757,7 @@ describe('artifact conversation history', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, done.messageId))
-    expect(assistantMsg.content.startsWith('Skill `')).toBe(true)
+    expect(assistantMsg.content.length).toBeGreaterThan(0)
     expect(assistantMsg.content).not.toContain('name: frontend-design')
 
     const followUp = (await sendMessageCore({
@@ -635,7 +788,7 @@ describe('artifact conversation history', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, done.messageId))
-    expect(persisted.content.startsWith('Skill `')).toBe(true)
+    expect(persisted.content.length).toBeGreaterThan(0)
     expect(persisted.content).not.toContain('name: frontend-design')
   })
 
@@ -681,6 +834,7 @@ describe('stop generation ownership', () => {
 
   beforeEach(async () => {
     resetRateLimitForTest()
+    nextOutputs = []
     for (const id of STOP_USERS) {
       await cleanUser(id)
     }
@@ -882,6 +1036,7 @@ describe('artifact finalization boundary', () => {
 
   beforeEach(async () => {
     resetRateLimitForTest()
+    nextOutputs = []
     nextFinishReason = 'stop'
     nextStreamGate = null
     for (const id of FINALIZE_USERS) {
@@ -916,7 +1071,8 @@ describe('artifact finalization boundary', () => {
     const r2 = await import('../../src/lib/r2/client')
     const seed = await seedStreamingGeneration(USER)
 
-    const descriptor = await finalizeArtifactVersion(createInput(USER, seed))
+    const input = createInput(USER, seed)
+    const descriptor = await finalizeArtifactVersion(input)
 
     expect(descriptor.version).toBe(1)
     expect(descriptor.kind).toBe('agent-skill')
@@ -952,9 +1108,7 @@ describe('artifact finalization boundary', () => {
       .select()
       .from(messages)
       .where(eq(messages.id, seed.assistantMsgId))
-    expect(assistantMsg.content).toBe(
-      'Skill `Finalize Fixture` selesai dibuat.',
-    )
+    expect(assistantMsg.content).toBe(input.summary)
 
     const [run] = await db
       .select()
@@ -1282,6 +1436,7 @@ describe('checklist artifact generation', () => {
 
   beforeEach(async () => {
     resetRateLimitForTest()
+    nextOutputs = []
     nextFinishReason = 'stop'
     nextStreamGate = null
     for (const id of CHECKLIST_USERS) {
@@ -1332,7 +1487,7 @@ describe('checklist artifact generation', () => {
     expect(created.title).toBe('Checklist puasa')
     expect(created.artifact.mimeType).toBe('text/markdown')
     expect(created.artifact.fileName.endsWith('.md')).toBe(true)
-    expect(created.summary).toContain('Checklist puasa')
+    expect(created.summary.length).toBeGreaterThan(0)
 
     const done = events.find((e) => e.type === 'artifact-done')
     if (done?.type !== 'artifact-done') throw new Error('missing done')
@@ -1374,9 +1529,21 @@ describe('checklist artifact generation', () => {
       }),
     ).rejects.toMatchObject({ status: 400, code: 'ERR-003' })
 
+    const { getEligibleModel } = await import(
+      '../../src/server/core/model-catalog'
+    )
+    const catalogRows = await db
+      .select({ id: modelCatalog.id })
+      .from(modelCatalog)
+    const eligibleModelIds: string[] = []
+    for (const row of catalogRows) {
+      if (await getEligibleModel(row.id)) eligibleModelIds.push(row.id)
+      if (eligibleModelIds.length === 2) break
+    }
+    expect(eligibleModelIds).toHaveLength(2)
     const compareRes = (await sendCompareMessageCore({
       data: {
-        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        modelIds: eligibleModelIds,
         skillId: 'checklist',
         content: 'buatkan checklist puasa',
       },

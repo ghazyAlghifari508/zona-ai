@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkdownContent } from '../../src/components/chat/MarkdownContent'
 import {
+  copyStoredArtifactChecklistState,
   createChecklistItemId,
   getArtifactChecklistStorageKey,
   getStoredArtifactChecklist,
@@ -139,6 +140,23 @@ describe('getStoredArtifactChecklist & setStoredArtifactChecklist', () => {
     )
   })
 
+  it('carries stable checked identities into a revised artifact version', () => {
+    setStoredArtifactChecklist('art-revise', 'v-1', {
+      'stable-task-1': true,
+      'stable-task-2': false,
+    })
+    copyStoredArtifactChecklistState('art-revise', 'v-1', 'v-2')
+
+    expect(getStoredArtifactChecklist('art-revise', 'v-2')).toEqual({
+      'stable-task-1': true,
+      'stable-task-2': false,
+    })
+    expect(getStoredArtifactChecklist('art-revise', 'v-1')).toEqual({
+      'stable-task-1': true,
+      'stable-task-2': false,
+    })
+  })
+
   it('migrates legacy markdown storage to structured checklist state', () => {
     const legacyMarkdown = `# Checklist\n- [x] Selesai tugas\n- [ ] Belum selesai`
     setStoredArtifactMarkdown('art-legacy:v-1', legacyMarkdown)
@@ -192,6 +210,30 @@ describe('MarkdownContent interactive checklist rendering and toggling', () => {
     expect(onToggle).toHaveBeenCalledTimes(1)
     expect(onToggle).toHaveBeenCalledWith(
       'task:audit-environment-variables:0',
+      true,
+    )
+  })
+
+  it('keeps a model-supplied task id when the task text is revised', () => {
+    const onToggle = vi.fn()
+    const revisedTask = `# Tasks\n- [ ] Revised task text <!-- zona-checklist-id:stable-task-1 -->`
+    render(<MarkdownContent text={revisedTask} onToggleTask={onToggle} />)
+
+    fireEvent.click(screen.getByRole('checkbox'))
+
+    expect(onToggle).toHaveBeenCalledWith('stable-task-1', true)
+  })
+
+  it('uses stable ids for overrides after a task changes wording', () => {
+    const revisedTask = `# Tasks\n- [ ] Updated wording <!-- zona-checklist-id:stable-task-1 -->`
+    render(
+      <MarkdownContent
+        text={revisedTask}
+        taskOverrides={{ 'stable-task-1': true }}
+      />,
+    )
+
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(
       true,
     )
   })

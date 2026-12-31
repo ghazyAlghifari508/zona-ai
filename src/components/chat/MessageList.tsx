@@ -73,6 +73,17 @@ export type ChatMessageArtifact =
       mimeType: string
     }
 
+export type ChatMessageArtifactGeneration = {
+  id: string
+  kind: ArtifactKind
+  phase: ArtifactPhase
+  section?: string
+  assistantText?: string
+  errorMessage?: string
+  sourceArtifactId?: string
+  artifact?: ChatMessageArtifact
+}
+
 export type ChatMessage = {
   id: string
   clientKey?: string
@@ -101,10 +112,10 @@ export type ChatMessage = {
   artifactStatus?: ArtifactPhase
   artifactSection?: string
   artifactKind?: ArtifactKind
-  artifactAck?: string
   generationRunId?: string
   responseRating?: ResponseRatingState
   artifact?: ChatMessageArtifact
+  artifactGenerations?: ChatMessageArtifactGeneration[]
   comparisonRunId?: string
   compareGenerations?: Array<{
     id: string
@@ -126,6 +137,10 @@ export type ChatMessage = {
     messageId?: string
     error?: { message?: string; code?: string } | unknown
     artifact?: ArtifactDescriptor
+    artifactPhase?: ArtifactPhase
+    artifactSection?: string
+    artifactKind?: ArtifactKind
+    artifactErrorMessage?: string
     activity?: ResponseActivityState
     webSources?: Array<{
       url: string
@@ -198,6 +213,12 @@ function getLastMessageScrollSignature(
         `${gen.content?.length ?? 0}:${gen.contentParts?.length ?? 0}:${gen.status}`,
     )
     .join(',')
+  const artifactGenerationState = (message.artifactGenerations ?? [])
+    .map(
+      (generation) =>
+        `${generation.id}:${generation.phase}:${generation.assistantText?.length ?? 0}:${generation.artifact?.attachmentId ?? ''}`,
+    )
+    .join(',')
   return [
     message.content.length,
     message.content,
@@ -210,6 +231,7 @@ function getLastMessageScrollSignature(
     message.activity?.toolActive ? 't' : '',
     message.webSources?.length ?? 0,
     compareLen,
+    artifactGenerationState,
   ].join('|')
 }
 
@@ -560,6 +582,7 @@ const MessageItem = memo(function MessageItem({
   if (
     hasUsedCompareMode &&
     !message.artifact &&
+    !message.artifactGenerations?.length &&
     !message.artifactStatus &&
     message.role === 'assistant'
   ) {
@@ -602,10 +625,17 @@ const MessageItem = memo(function MessageItem({
 
   const responseRatingRunId = message.generationRunId
   const providerName = getModelProviderName(entry, message.modelId)
+  const assistantText =
+    message.content ||
+    (message.artifactGenerations ?? [])
+      .map((generation) => generation.assistantText)
+      .filter((text): text is string => Boolean(text))
+      .join('\n\n')
   const hasVisibleContent =
     (message.contentParts?.length ?? 0) > 0 ||
-    hasRenderableResponseContent(message.content, Boolean(message.streaming))
-  const showResponseActivity = !message.artifactStatus
+    hasRenderableResponseContent(assistantText, Boolean(message.streaming))
+  const showResponseActivity =
+    !message.artifactStatus && !message.artifactGenerations?.length
   const retryResponse =
     message.onRetry ??
     (onRetryGeneration && message.generationRunId
@@ -656,7 +686,6 @@ const MessageItem = memo(function MessageItem({
                 phase={message.artifactStatus}
                 section={message.artifactSection}
                 errorMessage={message.errorMessage}
-                ack={message.artifactAck}
               />
               {message.artifactStatus === 'failed' &&
                 message.generationRunId &&
@@ -683,27 +712,54 @@ const MessageItem = memo(function MessageItem({
                 )}
             </>
           )}
-          {hasVisibleContent &&
-            (!message.artifactStatus ||
-              message.artifactStatus === 'completed') && (
-              <InlineCitationSourcesProvider value={citationMap}>
-                <AssistantContent
-                  content={message.content}
-                  contentParts={message.contentParts}
-                  isStreaming={Boolean(message.streaming)}
-                  storageKey={`msg:${storageId}`}
-                  modelLabel={entry?.displayName ?? 'Model AI'}
-                  renderMarkdown={(text) => (
-                    <MarkdownContent
-                      text={text}
-                      trimPartialCitations={Boolean(
-                        message.streaming && effectiveSearchState,
-                      )}
-                    />
-                  )}
+          {!message.artifactStatus &&
+            message.artifactGenerations?.map((generation) => (
+              <div key={generation.id}>
+                <ArtifactProgress
+                  kind={generation.kind}
+                  phase={generation.phase}
+                  section={generation.section}
+                  errorMessage={generation.errorMessage}
                 />
-              </InlineCitationSourcesProvider>
-            )}
+                {generation.phase === 'failed' && onRetryArtifact && (
+                  <div className="sm:pl-9">
+                    <button
+                      type="button"
+                      data-testid={`artifact-retry-${generation.id}`}
+                      onClick={() => onRetryArtifact(generation.id)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink transition-all duration-150 hover:bg-ink/5 active:scale-95"
+                    >
+                      <HugeiconsIcon
+                        icon={ReloadIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      Coba lagi
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          {hasVisibleContent && (
+            <InlineCitationSourcesProvider value={citationMap}>
+              <AssistantContent
+                content={assistantText}
+                contentParts={message.contentParts}
+                isStreaming={Boolean(message.streaming)}
+                storageKey={`msg:${storageId}`}
+                modelLabel={entry?.displayName ?? 'Model AI'}
+                renderMarkdown={(text) => (
+                  <MarkdownContent
+                    text={text}
+                    trimPartialCitations={Boolean(
+                      message.streaming && effectiveSearchState,
+                    )}
+                  />
+                )}
+              />
+            </InlineCitationSourcesProvider>
+          )}
           {message.artifact && (
             <FileCard
               artifact={message.artifact}
@@ -712,8 +768,26 @@ const MessageItem = memo(function MessageItem({
               }
             />
           )}
+          {!message.artifactStatus &&
+            message.artifactGenerations?.map(
+              (generation) =>
+                generation.artifact && (
+                  <FileCard
+                    key={`${generation.id}:${generation.artifact.attachmentId}`}
+                    artifact={generation.artifact}
+                    onOpen={
+                      'artifactId' in generation.artifact
+                        ? onOpenArtifact
+                        : undefined
+                    }
+                  />
+                ),
+            )}
           {message.errorMessage &&
             !message.artifactStatus &&
+            !message.artifactGenerations?.some(
+              (generation) => generation.phase === 'failed',
+            ) &&
             (hasVisibleContent && !message.artifactKind ? (
               <InterruptedResponseNotice
                 code={message.errorCode}
@@ -740,17 +814,18 @@ const MessageItem = memo(function MessageItem({
           {normalizedSources.length > 0 && (
             <SourcePreviews sources={normalizedSources} />
           )}
-          {!message.streaming && message.content && !message.artifact && (
+          {!message.streaming && assistantText && !message.artifact && (
             <div className="flex items-center gap-1 pt-1">
               <CopyButton
-                content={getCopyTextForMessage(message.content)}
+                content={getCopyTextForMessage(assistantText)}
                 label
                 testId={`copy-${message.id}`}
               />
               {onRateResponse &&
                 responseRatingRunId &&
                 !message.errorCode &&
-                !message.artifactStatus && (
+                !message.artifactStatus &&
+                !message.artifactGenerations?.length && (
                   <ResponseRatingControls
                     testId={`response-rating-${responseRatingRunId}`}
                     generationRunId={responseRatingRunId}

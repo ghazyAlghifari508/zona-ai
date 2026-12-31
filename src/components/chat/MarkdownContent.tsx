@@ -13,7 +13,7 @@ import {
 import ReactMarkdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeKatex from 'rehype-katex'
-import rehypeSanitize from 'rehype-sanitize'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { createChecklistItemId } from '@/lib/artifacts/checklist-toggle'
@@ -35,14 +35,23 @@ import { MermaidBlock } from './MermaidBlock'
 export const CHAT_MARKDOWN_PLUGINS: NonNullable<
   ComponentProps<typeof ReactMarkdown>['rehypePlugins']
 > = [
-  rehypeSanitize,
+  [
+    rehypeSanitize,
+    {
+      ...defaultSchema,
+      attributes: {
+        ...defaultSchema.attributes,
+        li: [...(defaultSchema.attributes?.li ?? []), 'data-task-id'],
+      },
+    },
+  ],
   [rehypeKatex, chatMathOptions],
   [rehypeHighlight, chatHighlightOptions],
 ]
 
 export const CHAT_MARKDOWN_REMARK_PLUGINS: NonNullable<
   ComponentProps<typeof ReactMarkdown>['remarkPlugins']
-> = [remarkGfm, [remarkMath, chatMathRemarkOptions]]
+> = [remarkGfm, remarkStableChecklistIds, [remarkMath, chatMathRemarkOptions]]
 
 export type MarkdownComponentOptions = {
   taskOverrides?: Record<string, boolean>
@@ -51,6 +60,61 @@ export type MarkdownComponentOptions = {
 
 type TaskContextValue = MarkdownComponentOptions & {
   occurrenceMap: Map<string, number>
+}
+
+type MarkdownNode = {
+  type: string
+  value?: unknown
+  checked?: unknown
+  children?: MarkdownNode[]
+  data?: { hProperties?: Record<string, unknown> }
+}
+
+function findChecklistTaskId(node: MarkdownNode): string | undefined {
+  if (node.type === 'html' && typeof node.value === 'string') {
+    const match = /<!--\s*zona-checklist-id:([a-zA-Z0-9_-]{1,80})\s*-->/.exec(
+      node.value,
+    )
+    if (match?.[1]) return match[1]
+  }
+  for (const child of node.children ?? []) {
+    const found = findChecklistTaskId(child)
+    if (found) return found
+  }
+  return undefined
+}
+
+function removeChecklistTaskId(node: MarkdownNode): void {
+  if (!node.children) return
+  node.children = node.children.filter((child) => {
+    if (child.type !== 'html' || typeof child.value !== 'string') return true
+    return !/<!--\s*zona-checklist-id:[a-zA-Z0-9_-]{1,80}\s*-->/.test(
+      child.value,
+    )
+  })
+  for (const child of node.children) removeChecklistTaskId(child)
+}
+
+function remarkStableChecklistIds() {
+  return (tree: MarkdownNode) => {
+    const visit = (node: MarkdownNode) => {
+      if (node.type === 'listItem' && typeof node.checked === 'boolean') {
+        const itemId = findChecklistTaskId(node)
+        if (itemId) {
+          node.data = {
+            ...node.data,
+            hProperties: {
+              ...node.data?.hProperties,
+              'data-task-id': itemId,
+            },
+          }
+          removeChecklistTaskId(node)
+        }
+      }
+      for (const child of node.children ?? []) visit(child)
+    }
+    visit(tree)
+  }
 }
 
 const TaskContext = createContext<TaskContextValue>({
@@ -62,7 +126,16 @@ function isTaskCheckbox(child: ReactNode): boolean {
   return child.props.type === 'checkbox' || child.props.checked !== undefined
 }
 
-function TaskListItem({ children, className, ...props }: ComponentProps<'li'>) {
+type MarkdownTaskListItemProps = ComponentProps<'li'> & {
+  'data-task-id'?: string
+}
+
+function TaskListItem({
+  children,
+  className,
+  'data-task-id': stableTaskId,
+  ...props
+}: MarkdownTaskListItemProps) {
   const { taskOverrides, onToggleTask, occurrenceMap } = useContext(TaskContext)
 
   if (!className?.includes('task-list-item')) {
@@ -104,7 +177,11 @@ function TaskListItem({ children, className, ...props }: ComponentProps<'li'>) {
       .slice(0, 60) || 'item'
   const occurrence = occurrenceMap.get(baseSlug) ?? 0
   occurrenceMap.set(baseSlug, occurrence + 1)
-  const itemId = createChecklistItemId(rawText, occurrence)
+  const itemId =
+    typeof stableTaskId === 'string' &&
+    /^[a-zA-Z0-9_-]{1,80}$/.test(stableTaskId)
+      ? stableTaskId
+      : createChecklistItemId(rawText, occurrence)
   const isChecked = taskOverrides?.[itemId] ?? baseChecked
 
   return (

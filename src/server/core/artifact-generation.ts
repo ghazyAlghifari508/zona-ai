@@ -3,6 +3,10 @@ import { streamText } from 'ai'
 import { and, eq, inArray } from 'drizzle-orm'
 import { nineRouter } from '../../lib/ai/9router'
 import {
+  ArtifactGenerationProtocolError,
+  createArtifactGenerationParser,
+} from '../../lib/ai/artifact-generation-protocol'
+import {
   type ArtifactStreamEvent,
   encodeArtifactSseEvent,
   parseArtifactStreamEvent,
@@ -288,7 +292,7 @@ export async function executeArtifactGeneration(
         finishReason?: string | null
       }) => {
         console.warn(
-          `[ARTIFACT_DIAG] stage=${reason.phase} kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} finishReason=${reason.finishReason ?? 'n/a'} contentLength=${reason.contentLength}`,
+          `[ARTIFACT_DIAG] stage=${reason.phase} kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} finishReason=${reason.finishReason ?? 'n/a'} contentLength=${reason.contentLength} issues=${reason.issues?.join(',') ?? 'none'}`,
         )
         return (async () => {
           const message =
@@ -368,6 +372,55 @@ export async function executeArtifactGeneration(
       let sentGenerating = false
       let oversize = false
       let firstDeltaLogged = false
+      const markGenerating = (section?: string) => {
+        if (section && section !== currentSection) {
+          currentSection = section
+          sentGenerating = true
+          sendEvent({
+            type: 'artifact-status',
+            generationId: genId,
+            modelId,
+            kind: profile.kind,
+            operation,
+            phase: 'generating',
+            section,
+          })
+          return
+        }
+        if (sentGenerating) return
+        sentGenerating = true
+        sendEvent({
+          type: 'artifact-status',
+          generationId: genId,
+          modelId,
+          kind: profile.kind,
+          operation,
+          phase: 'generating',
+        })
+      }
+      const parser = createArtifactGenerationParser(
+        (text) => {
+          markGenerating()
+          sendEvent({
+            type: 'artifact-assistant-text-delta',
+            generationId: genId,
+            modelId,
+            kind: profile.kind,
+            operation,
+            text,
+          })
+        },
+        (text) => {
+          if (oversize) return
+          fullText += text
+          if (Buffer.byteLength(fullText, 'utf8') > profile.maxBytes) {
+            oversize = true
+            return
+          }
+          markGenerating(profile.detectSection(fullText))
+        },
+        profile.maxBytes,
+      )
 
       try {
         await input.turn
@@ -382,87 +435,52 @@ export async function executeArtifactGeneration(
           },
         })
 
-        const streamSource =
-          (
-            result as {
-              textStream?: ReadableStream<string>
-              stream?: ReadableStream
+        const reader = result.textStream.getReader()
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (firstTokenAt === null) firstTokenAt = Date.now()
+            if (!firstDeltaLogged) {
+              firstDeltaLogged = true
+              logArtifactLifecycle({
+                generationId: genId,
+                conversationId: convId,
+                messageId: assistantMsgId,
+                operation,
+                kind: profile.kind,
+                phase: 'first-delta',
+                status: 'streaming',
+                latencyMs: Date.now() - startTime,
+                timeToFirstTokenMs: firstTokenAt
+                  ? firstTokenAt - startTime
+                  : null,
+              })
             }
-          ).textStream ?? (result as { stream?: ReadableStream }).stream
-        if (streamSource) {
-          const reader = streamSource.getReader()
-          try {
-            while (true) {
-              const { done, value } = await reader.read()
-              if (done) break
-              const chunk =
-                typeof value === 'string'
-                  ? value
-                  : ((value as { textDelta?: string; delta?: string })
-                      ?.textDelta ??
-                    (value as { textDelta?: string; delta?: string })?.delta ??
-                    '')
-              if (chunk) {
-                if (firstTokenAt === null) firstTokenAt = Date.now()
-                if (!firstDeltaLogged) {
-                  firstDeltaLogged = true
-                  logArtifactLifecycle({
-                    generationId: genId,
-                    conversationId: convId,
-                    messageId: assistantMsgId,
-                    operation,
-                    kind: profile.kind,
-                    phase: 'first-delta',
-                    status: 'streaming',
-                    latencyMs: Date.now() - startTime,
-                    timeToFirstTokenMs: firstTokenAt
-                      ? firstTokenAt - startTime
-                      : null,
-                  })
-                }
-                fullText += chunk
-                if (Buffer.byteLength(fullText, 'utf8') > profile.maxBytes) {
-                  oversize = true
-                  try {
-                    abortController.abort()
-                    await reader.cancel()
-                  } catch {}
-                  break
-                }
-                const detected = profile.detectSection(fullText)
-                if (detected && detected !== currentSection) {
-                  currentSection = detected
-                  sentGenerating = true
-                  sendEvent({
-                    type: 'artifact-status',
-                    generationId: genId,
-                    modelId,
-                    kind: profile.kind,
-                    operation,
-                    phase: 'generating',
-                    section: currentSection,
-                  })
-                } else if (!sentGenerating && fullText.trim().length > 0) {
-                  sentGenerating = true
-                  sendEvent({
-                    type: 'artifact-status',
-                    generationId: genId,
-                    modelId,
-                    kind: profile.kind,
-                    operation,
-                    phase: 'generating',
-                  })
-                }
-              }
-            }
-          } finally {
             try {
-              reader.releaseLock()
-            } catch {}
+              parser.push(value)
+            } catch (error) {
+              if (!(error instanceof ArtifactGenerationProtocolError)) {
+                throw error
+              }
+              await reader.cancel()
+              throw error
+            }
+            if (oversize) {
+              try {
+                abortController.abort()
+                await reader.cancel()
+              } catch {}
+              break
+            }
           }
+        } finally {
+          try {
+            reader.releaseLock()
+          } catch {}
         }
 
-        if (signal.aborted) {
+        if (signal.aborted && !oversize) {
           await refundOnce({
             userId,
             genId,
@@ -504,9 +522,6 @@ export async function executeArtifactGeneration(
         }
 
         const finishReason = await readFinishReason(result)
-        console.info(
-          `[ARTIFACT_DIAG] stage=stream_end kind=${profile.kind} modelId=${modelId} routerModelId=${routerModelId} genId=${genId} finishReason=${finishReason ?? 'unknown'} contentLength=${fullText.length} byteLength=${Buffer.byteLength(fullText, 'utf8')}`,
-        )
 
         logArtifactLifecycle({
           generationId: genId,
@@ -535,8 +550,92 @@ export async function executeArtifactGeneration(
           })
           return
         }
+        let assistantText = ''
+        try {
+          const output = parser.finish()
+          assistantText = output.assistantText
+          fullText = output.artifactText
+        } catch (error) {
+          const issue =
+            error instanceof ArtifactGenerationProtocolError
+              ? error.code
+              : 'invalid-envelope'
+          await failInvalid({
+            phase: 'validation',
+            issues: [issue],
+            contentLength: fullText.length,
+            finishReason,
+          })
+          return
+        }
         const validation = profile.validate(fullText)
-        if (!validation.valid) {
+        let validatedText = fullText
+        let correctionResult: ReturnType<typeof streamText> | null = null
+        let correctionFinishReason: string | null = null
+        if (!validation.valid && profile.buildCorrectionSystemPrompt) {
+          sendEvent({
+            type: 'artifact-status',
+            generationId: genId,
+            modelId,
+            kind: profile.kind,
+            operation,
+            phase: 'generating',
+            section: 'format correction',
+          })
+          correctionResult = streamText({
+            model: nineRouter(routerModelId),
+            system: profile.buildCorrectionSystemPrompt(validation.issues),
+            messages: [
+              ...aiMessages,
+              {
+                role: 'user',
+                content:
+                  '<invalid-artifact>\n' +
+                  fullText +
+                  '\n</invalid-artifact>\nReturn a corrected artifact only.',
+              },
+            ],
+            abortSignal: signal,
+          })
+          let correctedText = ''
+          const correctionReader = correctionResult.textStream.getReader()
+          try {
+            while (true) {
+              const { done, value } = await correctionReader.read()
+              if (done) break
+              correctedText += value
+              if (Buffer.byteLength(correctedText, 'utf8') > profile.maxBytes) {
+                oversize = true
+                await correctionReader.cancel()
+                break
+              }
+            }
+          } finally {
+            try {
+              correctionReader.releaseLock()
+            } catch {}
+          }
+          correctionFinishReason = await readFinishReason(correctionResult)
+          if (oversize || correctionFinishReason === 'length') {
+            await failInvalid({
+              phase: oversize ? 'oversize' : 'incomplete',
+              contentLength: correctedText.length,
+              finishReason: correctionFinishReason,
+            })
+            return
+          }
+          const correctedValidation = profile.validate(correctedText)
+          if (!correctedValidation.valid) {
+            await failInvalid({
+              phase: 'validation',
+              issues: correctedValidation.issues,
+              contentLength: correctedText.length,
+              finishReason: correctionFinishReason,
+            })
+            return
+          }
+          validatedText = correctedText
+        } else if (!validation.valid) {
           await failInvalid({
             phase: 'validation',
             issues: validation.issues,
@@ -546,7 +645,11 @@ export async function executeArtifactGeneration(
           return
         }
 
-        const built = profile.buildArtifact(fullText, userContent)
+        const built = profile.buildArtifact(
+          validatedText,
+          userContent,
+          assistantText,
+        )
         if (!built) {
           await failInvalid({
             phase: 'validation',
@@ -560,6 +663,28 @@ export async function executeArtifactGeneration(
         try {
           usageData = (await result.usage) as UsageLike
         } catch {}
+        if (correctionResult) {
+          try {
+            const correctionUsage = (await correctionResult.usage) as UsageLike
+            const inputTokens =
+              (usageData?.inputTokens ?? usageData?.promptTokens ?? 0) +
+              (correctionUsage?.inputTokens ??
+                correctionUsage?.promptTokens ??
+                0)
+            const outputTokens =
+              (usageData?.outputTokens ?? usageData?.completionTokens ?? 0) +
+              (correctionUsage?.outputTokens ??
+                correctionUsage?.completionTokens ??
+                0)
+            usageData = {
+              inputTokens,
+              outputTokens,
+              totalTokens:
+                (usageData?.totalTokens ?? inputTokens + outputTokens) +
+                (correctionUsage?.totalTokens ?? 0),
+            }
+          } catch {}
+        }
 
         const latencyMs = Date.now() - startTime
         const ttft = firstTokenAt ? firstTokenAt - startTime : null
@@ -756,6 +881,15 @@ export async function executeArtifactGeneration(
           conversationId: convId,
         })
       } catch (err) {
+        if (err instanceof ArtifactGenerationProtocolError) {
+          await failInvalid({
+            phase:
+              err.code === 'artifact-oversized' ? 'oversize' : 'validation',
+            issues: [err.code],
+            contentLength: fullText.length,
+          })
+          return
+        }
         const isAbort =
           (err instanceof Error && err.name === 'AbortError') || signal.aborted
         if (!isAbort) {
@@ -1249,16 +1383,17 @@ async function generateArtifactsWithinCapacity(
       modelId: string
       amount: number
     }> = []
+    const [assistantMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId: resolvedConvId,
+        role: 'assistant',
+        content: '',
+      })
+      .returning()
+
     for (let i = 0; i < planned.length; i++) {
       const target = planned[i]
-      const [assistantMsg] = await tx
-        .insert(messages)
-        .values({
-          conversationId: resolvedConvId,
-          role: 'assistant',
-          content: '',
-        })
-        .returning()
       const genId = crypto.randomUUID()
       const isRevise = target.type === 'revise'
       const source = isRevise

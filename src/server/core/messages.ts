@@ -64,6 +64,8 @@ export async function getMessagesCore({
         modelId: generationRuns.modelId,
         routerModelId: generationRuns.routerModelId,
         skillId: generationRuns.skillId,
+        sourceArtifactId: generationRuns.sourceArtifactId,
+        sourceVersionId: generationRuns.sourceVersionId,
         status: generationRuns.status,
         content: generationRuns.content,
         contentParts: generationRuns.contentParts,
@@ -183,9 +185,8 @@ export async function getMessagesCore({
   const redactedRunRows = runRows.map((run) => {
     const artifact = artifactByGeneration.get(run.id)
     const isArtifactRun =
-      run.status === 'completed' &&
-      ((ARTIFACT_SKILL_IDS as readonly string[]).includes(run.skillId ?? '') ||
-        artifact !== undefined)
+      (ARTIFACT_SKILL_IDS as readonly string[]).includes(run.skillId ?? '') ||
+      artifact !== undefined
     return {
       ...run,
       content: isArtifactRun ? null : run.content,

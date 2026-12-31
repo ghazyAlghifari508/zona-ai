@@ -23,7 +23,12 @@ import {
   ConversationLoading,
 } from '@/components/chat/ConversationMessageStates'
 import { InsufficientCreditsDialog } from '@/components/chat/InsufficientCreditsDialog'
-import { type ChatMessage, MessageList } from '@/components/chat/MessageList'
+import {
+  type ChatMessage,
+  type ChatMessageArtifact,
+  type ChatMessageArtifactGeneration,
+  MessageList,
+} from '@/components/chat/MessageList'
 import { GlobalNav } from '@/components/layout/GlobalNav'
 import { WorkspaceShell } from '@/components/layout/WorkspaceShell'
 import {
@@ -33,6 +38,7 @@ import {
 import { parseStreamEvent } from '@/lib/ai/multiplex'
 import { parseSseDataLine } from '@/lib/ai/sse-hardening'
 import { trackAnalyticsEvent } from '@/lib/analytics/analytics'
+import { copyStoredArtifactChecklistState } from '@/lib/artifacts/checklist-toggle'
 import {
   consumeArtifactEventResponse,
   stopConfirmedCompareGenerations,
@@ -102,7 +108,7 @@ import {
 } from '@/lib/chat/response-rating-sync'
 import { resolveEnabledSkillId } from '@/lib/chat/skill-availability'
 import { getDefaultSkillPreference } from '@/lib/chat/skill-preference'
-import { artifactKindForSkill, buildArtifactAck } from '@/lib/chat/skills'
+import { artifactKindForSkill } from '@/lib/chat/skills'
 import {
   readStreamTerminal,
   type StreamFailure,
@@ -156,6 +162,68 @@ import { getCurrentSession } from '@/server/functions/session'
 import type { RouterContext } from '../__root'
 
 type CompareColumn = NonNullable<ChatMessage['compareGenerations']>[number]
+
+function applyArtifactEventToMessage(
+  message: ChatMessage,
+  event: ArtifactStreamEvent,
+  artifact?: ChatMessageArtifact,
+): ChatMessage {
+  const generations = [...(message.artifactGenerations ?? [])]
+  let index = generations.findIndex(
+    (generation) =>
+      generation.id === event.generationId ||
+      (event.sourceArtifactId &&
+        generation.sourceArtifactId === event.sourceArtifactId),
+  )
+  if (index === -1) {
+    index = generations.length
+    generations.push({
+      id: event.generationId,
+      kind: event.kind,
+      phase: 'preparing',
+      ...(event.sourceArtifactId
+        ? { sourceArtifactId: event.sourceArtifactId }
+        : {}),
+    })
+  }
+  const current = generations[index]
+  let next: ChatMessageArtifactGeneration = {
+    ...current,
+    id: event.generationId,
+    kind: event.kind,
+  }
+  if (event.type === 'artifact-assistant-text-delta') {
+    next = {
+      ...next,
+      phase: 'generating',
+      assistantText: `${next.assistantText ?? ''}${event.text}`,
+    }
+  } else if (event.type === 'artifact-status') {
+    next = {
+      ...next,
+      phase: event.phase,
+      ...(event.section ? { section: event.section } : {}),
+      ...(event.message ? { errorMessage: event.message } : {}),
+    }
+  } else if (event.type === 'artifact-created') {
+    next = { ...next, phase: 'completed', artifact }
+  } else if (event.type === 'artifact-error') {
+    next = {
+      ...next,
+      phase: 'failed',
+      ...(event.message ? { errorMessage: event.message } : {}),
+    }
+  } else if (event.type === 'artifact-done') {
+    next = { ...next, phase: event.status }
+  }
+  generations[index] = next
+  return {
+    ...message,
+    artifactGenerations: generations,
+    ...(event.type === 'artifact-created' && artifact ? { artifact } : {}),
+    ...(event.type === 'artifact-created' ? { artifactKind: event.kind } : {}),
+  }
+}
 
 function createOptimisticCompareColumn(
   modelId: string,
@@ -580,7 +648,7 @@ function ChatThread() {
       artifact: summary,
       kindLabel:
         summary.kind === 'prd'
-          ? 'PRD'
+          ? 'Plan'
           : summary.kind === 'agent-skill'
             ? 'Agent Skill'
             : 'Checklist',
@@ -616,6 +684,12 @@ function ChatThread() {
       modelId: event.modelId,
       routerModelId: event.routerModelId,
     })
+    const previous = queryClient
+      .getQueryData<ArtifactSummary[]>([
+        'conversation-artifacts',
+        conversationId,
+      ])
+      ?.find((summary) => summary.artifactId === descriptor.artifactId)
     queryClient.setQueryData<ArtifactSummary[]>(
       ['conversation-artifacts', conversationId],
       (current = []) => {
@@ -647,6 +721,17 @@ function ChatThread() {
           : [summary, ...current]
       },
     )
+    if (
+      descriptor.kind === 'checklist' &&
+      previous &&
+      previous.currentVersionId !== descriptor.versionId
+    ) {
+      copyStoredArtifactChecklistState(
+        descriptor.artifactId,
+        previous.currentVersionId,
+        descriptor.versionId,
+      )
+    }
     void queryClient.invalidateQueries({
       queryKey: ['artifact', descriptor.artifactId],
     })
@@ -664,35 +749,52 @@ function ChatThread() {
     ) => void,
   ) => {
     if (event.type === 'artifact-status') {
-      updateGeneration(event, (generation) =>
-        event.phase === 'failed' || event.phase === 'cancelled'
+      updateGeneration(event, (generation) => ({
+        ...generation,
+        artifactPhase: event.phase,
+        artifactSection: event.section,
+        artifactKind: event.kind,
+        artifactErrorMessage: event.message,
+        ...(event.phase === 'failed' || event.phase === 'cancelled'
           ? {
-              ...generation,
               status: event.phase,
               error:
                 event.phase === 'failed'
                   ? { message: event.message, code: 'ERR-016' }
                   : undefined,
             }
-          : generation,
-      )
+          : {}),
+      }))
+    } else if (event.type === 'artifact-assistant-text-delta') {
+      updateGeneration(event, (generation) => ({
+        ...generation,
+        content: `${generation.content ?? ''}${event.text}`,
+        status: 'streaming',
+        artifactPhase: 'generating',
+        artifactKind: event.kind,
+      }))
     } else if (event.type === 'artifact-created') {
       const descriptor = mergeCreatedArtifact(event)
       updateGeneration(event, (generation) => ({
         ...generation,
-        content: event.summary,
         artifact: descriptor,
+        artifactPhase: 'saving',
+        artifactKind: event.kind,
       }))
     } else if (event.type === 'artifact-error') {
       updateGeneration(event, (generation) => ({
         ...generation,
         status: 'failed',
+        artifactPhase: 'failed',
+        artifactKind: event.kind,
+        artifactErrorMessage: event.message,
         error: { message: event.message ?? event.code, code: event.code },
       }))
     } else if (event.type === 'artifact-done') {
       updateGeneration(event, (generation) => ({
         ...generation,
         status: event.status,
+        artifactPhase: event.status,
         error:
           event.status === 'failed' && !generation.error
             ? { message: 'Artifact generation failed.', code: 'ERR-016' }
@@ -770,7 +872,6 @@ function ChatThread() {
     enableWebSearch?: boolean,
   ) => {
     const kind = artifactKindForSkill(skillId) ?? 'prd'
-    const ack = buildArtifactAck(kind, content)
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
@@ -786,7 +887,6 @@ function ChatThread() {
       streaming: true,
       artifactStatus: 'preparing',
       artifactKind: kind,
-      artifactAck: ack,
     }
     setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
@@ -844,88 +944,47 @@ function ChatThread() {
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
-          if (event.type === 'artifact-status') {
-            if (event.phase === 'failed') {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? {
-                        ...m,
-                        artifactStatus: 'failed',
-                        errorMessage: event.message,
-                        streaming: false,
-                      }
-                    : m,
-                ),
+          const descriptor =
+            event.type === 'artifact-created'
+              ? mergeCreatedArtifact(event)
+              : undefined
+          setMessages((prev) =>
+            prev.map((message) => {
+              if (message.id !== assistantId) return message
+              const updated = applyArtifactEventToMessage(
+                message,
+                event,
+                descriptor,
               )
-            } else if (event.phase === 'cancelled') {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? {
-                        ...m,
-                        artifactStatus: 'cancelled' as const,
-                        streaming: false,
-                      }
-                    : m,
-                ),
-              )
-            } else {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId
-                    ? {
-                        ...m,
-                        artifactStatus: event.phase,
-                        ...(event.phase === 'generating' && event.section
-                          ? { artifactSection: event.section }
-                          : {}),
-                      }
-                    : m,
-                ),
-              )
-            }
-          } else if (event.type === 'artifact-created') {
-            const descriptor = mergeCreatedArtifact(event)
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      artifactKind: event.kind,
-                      artifact: descriptor,
-                      content: event.summary,
-                    }
-                  : m,
-              ),
-            )
-          } else if (event.type === 'artifact-error') {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      artifactStatus: 'failed',
-                      errorMessage: event.message ?? event.code,
-                      streaming: false,
-                    }
-                  : m,
-              ),
-            )
-          } else if (event.type === 'artifact-done') {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? {
-                      ...m,
-                      artifactStatus:
-                        event.status === 'failed' ? 'failed' : event.status,
-                      streaming: false,
-                    }
-                  : m,
-              ),
-            )
-          }
+              if (event.type === 'artifact-status') {
+                return {
+                  ...updated,
+                  artifactStatus: event.phase,
+                  artifactSection: event.section ?? message.artifactSection,
+                  errorMessage: event.message ?? message.errorMessage,
+                  ...(event.phase === 'failed' || event.phase === 'cancelled'
+                    ? { streaming: false }
+                    : {}),
+                }
+              }
+              if (event.type === 'artifact-error') {
+                return {
+                  ...updated,
+                  artifactStatus: 'failed',
+                  errorMessage: event.message ?? event.code,
+                  streaming: false,
+                }
+              }
+              if (event.type === 'artifact-done') {
+                return {
+                  ...updated,
+                  artifactStatus: event.status,
+                  streaming: false,
+                }
+              }
+              return updated
+            }),
+          )
         },
         onError: () => {
           setMessages((prev) =>
@@ -1015,24 +1074,29 @@ function ChatThread() {
         version: m.version,
       })),
     }
-    const assistantIds = targets.map(() => crypto.randomUUID())
-    const assistantMsgs: ChatMessage[] = targets.map((target, idx) => {
-      const summary = artifactSummaries.find(
-        (s) => s.artifactId === target.artifactId,
-      )
-      const kind = summary?.kind ?? 'prd'
-      return {
-        id: assistantIds[idx],
-        role: 'assistant',
-        content: '',
-        modelId,
-        streaming: true,
-        artifactStatus: 'preparing',
-        artifactKind: kind,
-        artifactAck: buildArtifactAck(kind, content),
-      }
-    })
-    setMessages((prev) => [...prev, userMsg, ...assistantMsgs])
+    const assistantId = crypto.randomUUID()
+    const artifactGenerations: NonNullable<ChatMessage['artifactGenerations']> =
+      targets.map((target, idx) => {
+        const summary = artifactSummaries.find(
+          (s) => s.artifactId === target.artifactId,
+        )
+        return {
+          id: `pending:${target.artifactId}:${idx}`,
+          kind: summary?.kind ?? 'prd',
+          phase: 'preparing',
+          sourceArtifactId: target.artifactId,
+        }
+      })
+    const assistantMsg: ChatMessage = {
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      modelId,
+      streaming: true,
+      artifactGenerations,
+      artifactKind: artifactGenerations[0]?.kind,
+    }
+    setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
 
     try {
@@ -1064,66 +1128,17 @@ function ChatThread() {
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
-          if (event.type === 'artifact-created') {
-            const descriptor = mergeCreatedArtifact(event)
-            setMessages((prev) =>
-              prev.map((msg) => {
-                if (msg.role !== 'assistant') return msg
-                if (
-                  (msg.generationRunId &&
-                    msg.generationRunId === event.generationId) ||
-                  (!msg.generationRunId && msg.artifactKind === event.kind)
-                ) {
-                  return {
-                    ...msg,
-                    generationRunId: event.generationId,
-                    artifact: descriptor,
-                    artifactStatus: 'completed' as const,
-                    content: event.summary,
-                    streaming: false,
-                  }
-                }
-                return msg
-              }),
-            )
-          } else if (event.type === 'artifact-status') {
-            setMessages((prev) =>
-              prev.map((msg) => {
-                if (
-                  msg.role === 'assistant' &&
-                  (event.generationId === msg.generationRunId ||
-                    (!msg.generationRunId && msg.artifactKind === event.kind))
-                ) {
-                  return {
-                    ...msg,
-                    generationRunId: event.generationId,
-                    artifactStatus: event.phase,
-                    artifactSection: event.section,
-                  }
-                }
-                return msg
-              }),
-            )
-          } else if (event.type === 'artifact-error') {
-            setMessages((prev) =>
-              prev.map((msg) => {
-                if (
-                  msg.role === 'assistant' &&
-                  (event.generationId === msg.generationRunId ||
-                    (!msg.generationRunId && msg.artifactKind === event.kind))
-                ) {
-                  return {
-                    ...msg,
-                    generationRunId: event.generationId,
-                    artifactStatus: 'failed' as const,
-                    errorMessage: event.message ?? 'Revisi artifact gagal.',
-                    streaming: false,
-                  }
-                }
-                return msg
-              }),
-            )
-          }
+          const descriptor =
+            event.type === 'artifact-created'
+              ? mergeCreatedArtifact(event)
+              : undefined
+          setMessages((prev) =>
+            prev.map((message) =>
+              message.id === assistantId
+                ? applyArtifactEventToMessage(message, event, descriptor)
+                : message,
+            ),
+          )
         },
         onError: () => {},
       })
@@ -1134,6 +1149,13 @@ function ChatThread() {
         parser.push(decoder.decode(value, { stream: true }))
       }
       parser.flush()
+      setMessages((prev) =>
+        prev.map((message) =>
+          message.id === assistantId
+            ? { ...message, streaming: false }
+            : message,
+        ),
+      )
 
       await refreshMessages()
       refreshConversationList()
@@ -1142,7 +1164,7 @@ function ChatThread() {
       if (isConversationLimitError(e)) {
         handleConversationLimitRejection({
           content,
-          optimisticIds: [userMsg.id, ...assistantIds],
+          optimisticIds: [userMsg.id, assistantId],
         })
         return
       }
@@ -1152,11 +1174,18 @@ function ChatThread() {
       }
       setMessages((prev) =>
         prev.map((m) =>
-          (assistantIds as readonly string[]).includes(m.id)
+          m.id === assistantId
             ? {
                 ...m,
                 artifactStatus: 'failed',
                 errorMessage: humanizeGenerationError(err).userMessage,
+                artifactGenerations: (m.artifactGenerations ?? []).map(
+                  (generation) => ({
+                    ...generation,
+                    phase: 'failed',
+                    errorMessage: humanizeGenerationError(err).userMessage,
+                  }),
+                ),
                 streaming: false,
               }
             : m,
@@ -3162,7 +3191,6 @@ function ChatThread() {
         artifactStatus: 'preparing',
         artifactKind: kind,
         generationRunId: failedGenId,
-        artifactAck: 'Baik, saya coba buat ulang.',
       } satisfies ChatMessage,
     ])
     setIsStreaming(true)
@@ -3196,71 +3224,47 @@ function ChatThread() {
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
-          if (event.type === 'artifact-status') {
-            if (event.phase === 'failed' || event.phase === 'cancelled') {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === retryAckId
-                    ? {
-                        ...m,
-                        artifactStatus:
-                          event.phase === 'failed' ? 'failed' : 'cancelled',
-                        errorMessage: event.message,
-                        streaming: false,
-                      }
-                    : m,
-                ),
+          const descriptor =
+            event.type === 'artifact-created'
+              ? mergeCreatedArtifact(event)
+              : undefined
+          setMessages((prev) =>
+            prev.map((message) => {
+              if (message.id !== retryAckId) return message
+              const updated = applyArtifactEventToMessage(
+                message,
+                event,
+                descriptor,
               )
-            } else {
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === retryAckId
-                    ? { ...m, artifactStatus: event.phase }
-                    : m,
-                ),
-              )
-            }
-          } else if (event.type === 'artifact-created') {
-            const descriptor = mergeCreatedArtifact(event)
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === retryAckId
-                  ? {
-                      ...m,
-                      artifactKind: event.kind,
-                      artifact: descriptor,
-                      content: event.summary,
-                    }
-                  : m,
-              ),
-            )
-          } else if (event.type === 'artifact-error') {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === retryAckId
-                  ? {
-                      ...m,
-                      artifactStatus: 'failed',
-                      errorMessage: event.message ?? event.code,
-                      streaming: false,
-                    }
-                  : m,
-              ),
-            )
-          } else if (event.type === 'artifact-done') {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === retryAckId
-                  ? {
-                      ...m,
-                      artifactStatus:
-                        event.status === 'failed' ? 'failed' : event.status,
-                      streaming: false,
-                    }
-                  : m,
-              ),
-            )
-          }
+              if (event.type === 'artifact-status') {
+                return {
+                  ...updated,
+                  artifactStatus: event.phase,
+                  artifactSection: event.section,
+                  errorMessage: event.message,
+                  ...(event.phase === 'failed' || event.phase === 'cancelled'
+                    ? { streaming: false }
+                    : {}),
+                }
+              }
+              if (event.type === 'artifact-error') {
+                return {
+                  ...updated,
+                  artifactStatus: 'failed',
+                  errorMessage: event.message ?? event.code,
+                  streaming: false,
+                }
+              }
+              if (event.type === 'artifact-done') {
+                return {
+                  ...updated,
+                  artifactStatus: event.status,
+                  streaming: false,
+                }
+              }
+              return updated
+            }),
+          )
         },
         onError: () => {
           setMessages((prev) =>

@@ -29,7 +29,7 @@ const BASE_CREATE_INPUT = {
   fileName: 'release-plan.md',
   mimeType: 'text/markdown',
   bytes: new Uint8Array([1, 2, 3]),
-  summary: 'PRD selesai dibuat.',
+  summary: 'assistant-response-fixture',
   usage: null,
   timing: { latencyMs: 10, timeToFirstTokenMs: 2 },
 } as const
@@ -175,7 +175,9 @@ describe('finalizeArtifactVersionInputSchema', () => {
         title: 't'.repeat(200),
       }).title.length,
     ).toBe(200)
-    expect(() => finalizeArtifactVersionInputSchema.parse(withBytes(new Uint8Array(0)))).toThrow()
+    expect(() =>
+      finalizeArtifactVersionInputSchema.parse(withBytes(new Uint8Array(0))),
+    ).toThrow()
     expect(() =>
       finalizeArtifactVersionInputSchema.parse(
         withBytes(new Uint8Array(MAX_ARTIFACT_VERSION_BYTES + 1)),

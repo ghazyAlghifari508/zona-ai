@@ -9,7 +9,7 @@ type Props = {
 function kindBadge(kind: ArtifactKind): string {
   switch (kind) {
     case 'prd':
-      return 'PRD'
+      return 'Plan'
     case 'agent-skill':
       return 'Skill'
     case 'checklist':

@@ -2,6 +2,7 @@ import { ReloadIcon, StopIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { ProviderIcon } from '@/components/ui/ProviderIcons'
+import type { ArtifactPhase } from '@/lib/ai/artifact-stream'
 import type { ArtifactDescriptor } from '@/lib/artifacts/contracts'
 import {
   getChecklistCopyText,
@@ -12,6 +13,7 @@ import {
   NEUTRAL_RESPONSE_RATING,
   type ResponseRatingState,
 } from '@/lib/chat/response-rating'
+import type { ArtifactKind } from '@/lib/chat/skills'
 import {
   getResponseCopyText,
   hasRenderableResponseContent,
@@ -28,6 +30,7 @@ import {
 } from '@/lib/search/sources'
 import { cn } from '@/lib/utils'
 import { humanizeGenerationError } from '@/lib/utils/error-display'
+import { ArtifactProgress } from './ArtifactProgress'
 import { AssistantContent } from './AssistantContent'
 import { useCompareReadingMode } from './CompareReadingMode'
 import { CompareReadingToggle } from './CompareReadingToggle'
@@ -62,6 +65,10 @@ type Generation = {
   timeToFirstTokenMs?: number | null
   error?: unknown
   artifact?: ArtifactDescriptor
+  artifactPhase?: ArtifactPhase
+  artifactSection?: string
+  artifactKind?: ArtifactKind
+  artifactErrorMessage?: string
   activity?: ResponseActivityState
   webSources?: CitationSource[]
   unsaved?: boolean
@@ -309,6 +316,18 @@ export const ModelColumn = memo(function ModelColumn({
               {columnSearchState && (
                 <SearchActivity state={columnSearchState} compact={true} />
               )}
+              {generation.artifactPhase && (
+                <ArtifactProgress
+                  kind={
+                    generation.artifactKind ??
+                    generation.artifact?.kind ??
+                    'prd'
+                  }
+                  phase={generation.artifactPhase}
+                  section={generation.artifactSection}
+                  errorMessage={generation.artifactErrorMessage}
+                />
+              )}
               <ResponseActivityIndicator
                 activity={generation.activity}
                 isActive={isWaiting}
@@ -343,7 +362,7 @@ export const ModelColumn = memo(function ModelColumn({
               {normalizedSources.length > 0 && (
                 <SourcePreviews sources={normalizedSources} compact={true} />
               )}
-              {generation.status === 'completed' && generation.artifact ? (
+              {generation.artifact ? (
                 <FileCard
                   artifact={generation.artifact}
                   onOpen={onOpenArtifact}

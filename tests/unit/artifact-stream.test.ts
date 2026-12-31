@@ -34,7 +34,7 @@ describe('artifact stream protocol', () => {
       messageId: MSG_ID,
       conversationId: CONV_ID,
       routerModelId: ROUTER_MODEL_ID,
-      summary: 'Skill `X` selesai dibuat.',
+      summary: 'assistant-response-fixture',
       artifact: {
         attachmentId: GEN_ID,
         fileName: 'x.md',
@@ -133,20 +133,43 @@ describe('artifact stream protocol', () => {
       }),
     ).toThrow()
     expect(() =>
-      parseArtifactStreamEvent({ ...IDENTITY, type: 'artifact-status', phase: 'preparing' }),
+      parseArtifactStreamEvent({
+        ...IDENTITY,
+        type: 'artifact-status',
+        phase: 'preparing',
+      }),
     ).not.toThrow()
   })
 
   it('replaces the creating_file and error phases with saving and failed', () => {
     expect(() =>
-      parseArtifactStreamEvent({ ...IDENTITY, type: 'artifact-status', phase: 'creating_file' }),
+      parseArtifactStreamEvent({
+        ...IDENTITY,
+        type: 'artifact-status',
+        phase: 'creating_file',
+      }),
     ).toThrow()
     expect(() =>
-      parseArtifactStreamEvent({ ...IDENTITY, type: 'artifact-status', phase: 'error' }),
+      parseArtifactStreamEvent({
+        ...IDENTITY,
+        type: 'artifact-status',
+        phase: 'error',
+      }),
     ).toThrow()
-    for (const phase of ['preparing', 'generating', 'validating', 'saving', 'completed', 'failed'] as const) {
+    for (const phase of [
+      'preparing',
+      'generating',
+      'validating',
+      'saving',
+      'completed',
+      'failed',
+    ] as const) {
       expect(
-        parseArtifactStreamEvent({ ...IDENTITY, type: 'artifact-status', phase }).type,
+        parseArtifactStreamEvent({
+          ...IDENTITY,
+          type: 'artifact-status',
+          phase,
+        }).type,
       ).toBe('artifact-status')
     }
   })
@@ -167,7 +190,7 @@ describe('artifact stream protocol', () => {
       parseArtifactStreamEvent({
         ...IDENTITY,
         type: 'artifact-created',
-        summary: 'PRD selesai dibuat.',
+        summary: 'assistant-response-fixture',
         artifact: {
           attachmentId: GEN_ID,
           fileName: 'x.md',
@@ -186,7 +209,7 @@ describe('artifact stream protocol', () => {
       messageId: MSG_ID,
       conversationId: CONV_ID,
       routerModelId: ROUTER_MODEL_ID,
-      summary: 'PRD selesai dibuat.',
+      summary: 'assistant-response-fixture',
       artifact: {
         attachmentId: GEN_ID,
         fileName: 'x.md',

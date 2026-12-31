@@ -556,7 +556,7 @@ export function Composer({
     return availableArtifacts.map((artifact) => {
       const kindLabel =
         artifact.kind === 'prd'
-          ? 'PRD'
+          ? 'Plan'
           : artifact.kind === 'agent-skill'
             ? 'Agent Skill'
             : 'Checklist'
