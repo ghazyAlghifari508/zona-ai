@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
+import {
+  type ArtifactKind,
+  type ArtifactMimeType,
+  isNativeDocumentKind,
+} from '../../lib/artifacts/contracts'
 import { db } from '../../lib/db/index'
 import { artifactVersions } from '../../lib/db/schema'
+import { MAX_DOCUMENT_BINARY_BYTES } from '../../lib/documents/limits'
 import { getObject } from '../../lib/r2/client'
 import { AppError } from '../../lib/utils/errors'
 import { getOwnedArtifactVersion } from './artifact-repository'
@@ -30,15 +36,26 @@ export async function readArtifactVersionContentCore({
   userId: string
   artifactId: string
   versionId: string
-}): Promise<{ bytes: Uint8Array; contentSha256: string }> {
+}): Promise<{
+  bytes: Uint8Array
+  contentSha256: string
+  mimeType: ArtifactMimeType
+  fileName: string
+  kind: ArtifactKind
+}> {
   const source = await getOwnedArtifactVersion({
     userId,
     artifactId,
     versionId,
   })
-  const { body } = await getObject(source.locator)
+  const { body } = isNativeDocumentKind(source.kind)
+    ? await getObject({
+        ...source.locator,
+        maxBytes: MAX_DOCUMENT_BINARY_BYTES,
+      })
+    : await getObject(source.locator)
   const bytes = new Uint8Array(body)
-  if (bytes.byteLength > 5 * 1024 * 1024) {
+  if (bytes.byteLength > MAX_DOCUMENT_BINARY_BYTES) {
     throw new AppError(
       'Artifact content exceeds maximum allowed size.',
       413,
@@ -79,5 +96,11 @@ export async function readArtifactVersionContentCore({
     }
   }
 
-  return { bytes, contentSha256: computedHash }
+  return {
+    bytes,
+    contentSha256: computedHash,
+    mimeType: source.mimeType,
+    fileName: source.fileName,
+    kind: source.kind,
+  }
 }

@@ -4,7 +4,11 @@
  */
 import { and, asc, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import type { ArtifactDescriptor } from '../../lib/artifacts/contracts'
+import {
+  type ArtifactDescriptor,
+  isNativeDocumentKind,
+  isValidMimeForArtifactKind,
+} from '../../lib/artifacts/contracts'
 import type { SafeArtifactMention } from '../../lib/artifacts/mentions'
 import { getAuthSession } from '../../lib/auth/session'
 import { ARTIFACT_SKILL_IDS } from '../../lib/chat/skills'
@@ -161,7 +165,7 @@ export async function getMessagesCore({
   ])
   const artifactByGeneration = new Map<string, ArtifactDescriptor>()
   for (const row of artifactRows) {
-    if (row.mimeType !== 'text/markdown') continue
+    if (!isValidMimeForArtifactKind(row.kind, row.mimeType)) continue
     artifactByGeneration.set(row.generationId, {
       artifactId: row.artifactId,
       versionId: row.versionId,
@@ -171,7 +175,7 @@ export async function getMessagesCore({
       title: row.title,
       fileName: row.fileName,
       fileSize: row.fileSize,
-      mimeType: 'text/markdown',
+      mimeType: row.mimeType,
       version: row.version,
       modelId: row.modelId,
       routerModelId: row.routerModelId,
@@ -185,13 +189,13 @@ export async function getMessagesCore({
   }
   const redactedRunRows = runRows.map((run) => {
     const artifact = artifactByGeneration.get(run.id)
-    const isArtifactRun =
+    const isLegacyArtifactRun =
       (ARTIFACT_SKILL_IDS as readonly string[]).includes(run.skillId ?? '') ||
-      artifact !== undefined
+      (artifact !== undefined && !isNativeDocumentKind(artifact.kind))
     return {
       ...run,
-      content: isArtifactRun ? null : run.content,
-      contentParts: isArtifactRun ? null : run.contentParts,
+      content: isLegacyArtifactRun ? null : run.content,
+      contentParts: isLegacyArtifactRun ? null : run.contentParts,
       artifact,
     }
   })

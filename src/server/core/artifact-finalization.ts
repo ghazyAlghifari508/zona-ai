@@ -2,10 +2,14 @@ import { createHash } from 'node:crypto'
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
+  ALL_ARTIFACT_MIME_TYPES,
   ARTIFACT_KINDS,
   type ArtifactDescriptor,
   type ArtifactKind,
+  type ArtifactMimeType,
   artifactDescriptorSchema,
+  isNativeDocumentKind,
+  isValidMimeForArtifactKind,
 } from '../../lib/artifacts/contracts'
 import { type DatabaseTransaction, db } from '../../lib/db/index'
 import {
@@ -17,6 +21,7 @@ import {
   messages,
   usageRecords,
 } from '../../lib/db/schema'
+import { type DocumentSpec, documentSpecSchema } from '../../lib/documents/spec'
 import { env } from '../../lib/env.server'
 import {
   deleteObject,
@@ -60,7 +65,8 @@ const finalizeCommonSchema = z.object({
   modelId: z.string().min(1),
   routerModelId: z.string().min(1),
   fileName: z.string().trim().min(1).max(120),
-  mimeType: z.literal('text/markdown'),
+  mimeType: z.enum(ALL_ARTIFACT_MIME_TYPES),
+  sourceSpec: documentSpecSchema.nullable().optional(),
   bytes: z
     .instanceof(Uint8Array)
     .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' })
@@ -166,12 +172,13 @@ type CommitArgs = {
   routerModelId: string
   fileName: string
   fileSize: number
-  mimeType: 'text/markdown'
+  mimeType: ArtifactMimeType
+  sourceSpec: DocumentSpec | null
   summary: string
   usage: FinalizeUsage | null
   latencyMs: number
   timeToFirstTokenMs: number | null
-  markdown: string
+  markdown: string | null
   contentSha256: string
   attachmentId: string
   artifactId: string
@@ -311,6 +318,7 @@ async function commitFinalizedVersion(
     generationRunId: args.generationId,
     title: args.title,
     contentSha256: args.contentSha256,
+    sourceSpec: args.sourceSpec,
     createdByModelId: args.modelId,
     createdByRouterModelId: args.routerModelId,
     changeSummary: buildChangeSummary(args.mode, versionNumber),
@@ -345,7 +353,7 @@ async function commitFinalizedVersion(
   await tx
     .update(generationRuns)
     .set({
-      content: args.markdown,
+      ...(args.markdown !== null ? { content: args.markdown } : {}),
       promptTokens: args.usage?.inputTokens ?? args.usage?.promptTokens ?? null,
       completionTokens:
         args.usage?.outputTokens ?? args.usage?.completionTokens ?? null,
@@ -473,6 +481,9 @@ export async function finalizeArtifactVersion(
   overrides: FinalizeStorageOverrides = {},
 ): Promise<ArtifactDescriptor> {
   const input = finalizeArtifactVersionInputSchema.parse(rawInput)
+  if (!isValidMimeForArtifactKind(input.kind, input.mimeType)) {
+    throw new AppError('Artifact MIME type mismatch', 400, 'ERR-003')
+  }
   const writeObject = overrides.putObject ?? putObject
   const removeObject = overrides.deleteObject ?? deleteObject
   const newId = overrides.generateId ?? (() => crypto.randomUUID())
@@ -628,7 +639,9 @@ export async function finalizeArtifactVersion(
     })
   }
 
-  const markdown = Buffer.from(input.bytes).toString('utf8')
+  const markdown = isNativeDocumentKind(input.kind)
+    ? null
+    : Buffer.from(input.bytes).toString('utf8')
   let result: CommitResult
   try {
     result = await db.transaction((tx) =>
@@ -645,6 +658,7 @@ export async function finalizeArtifactVersion(
         fileName: input.fileName,
         fileSize,
         mimeType: input.mimeType,
+        sourceSpec: input.sourceSpec ?? null,
         summary: input.summary,
         usage: input.usage,
         latencyMs: input.timing.latencyMs,
@@ -691,4 +705,384 @@ export async function finalizeArtifactVersion(
     })
   }
   return result.descriptor
+}
+
+export const commitNativeDocumentInputSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('create'),
+    userId: z.string().min(1),
+    conversationId: uuidSchema,
+    messageId: uuidSchema,
+    generationId: uuidSchema,
+    kind: z.enum(['pdf', 'docx', 'xlsx']),
+    title: z.string().trim().min(1).max(ARTIFACT_TITLE_MAX_LENGTH),
+    modelId: z.string().min(1),
+    routerModelId: z.string().min(1),
+    fileName: z.string().trim().min(1).max(120),
+    mimeType: z.enum(ALL_ARTIFACT_MIME_TYPES),
+    sourceSpec: documentSpecSchema,
+    bytes: z
+      .instanceof(Uint8Array)
+      .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' })
+      .refine((bytes) => bytes.length <= 5 * 1024 * 1024, {
+        message: 'oversized-bytes',
+      }),
+    changeSummary: z.string().trim().min(1).max(200).optional(),
+  }),
+  z.object({
+    mode: z.literal('revise'),
+    userId: z.string().min(1),
+    conversationId: uuidSchema,
+    messageId: uuidSchema,
+    generationId: uuidSchema,
+    kind: z.enum(['pdf', 'docx', 'xlsx']),
+    title: z.string().trim().min(1).max(ARTIFACT_TITLE_MAX_LENGTH),
+    modelId: z.string().min(1),
+    routerModelId: z.string().min(1),
+    fileName: z.string().trim().min(1).max(120),
+    mimeType: z.enum(ALL_ARTIFACT_MIME_TYPES),
+    sourceSpec: documentSpecSchema,
+    bytes: z
+      .instanceof(Uint8Array)
+      .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' })
+      .refine((bytes) => bytes.length <= 5 * 1024 * 1024, {
+        message: 'oversized-bytes',
+      }),
+    artifactId: uuidSchema,
+    sourceVersionId: uuidSchema,
+    expectedCurrentVersionId: uuidSchema,
+    changeSummary: z.string().trim().min(1).max(200).optional(),
+  }),
+  z.object({
+    mode: z.literal('fork'),
+    userId: z.string().min(1),
+    conversationId: uuidSchema,
+    messageId: uuidSchema,
+    generationId: uuidSchema,
+    kind: z.enum(['pdf', 'docx', 'xlsx']),
+    title: z.string().trim().min(1).max(ARTIFACT_TITLE_MAX_LENGTH),
+    modelId: z.string().min(1),
+    routerModelId: z.string().min(1),
+    fileName: z.string().trim().min(1).max(120),
+    mimeType: z.enum(ALL_ARTIFACT_MIME_TYPES),
+    sourceSpec: documentSpecSchema,
+    bytes: z
+      .instanceof(Uint8Array)
+      .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' })
+      .refine((bytes) => bytes.length <= 5 * 1024 * 1024, {
+        message: 'oversized-bytes',
+      }),
+    sourceArtifactId: uuidSchema,
+    sourceVersionId: uuidSchema,
+    changeSummary: z.string().trim().min(1).max(200).optional(),
+  }),
+])
+
+export type CommitNativeDocumentInput = z.infer<
+  typeof commitNativeDocumentInputSchema
+>
+
+export async function commitNativeDocumentArtifact(
+  rawInput: CommitNativeDocumentInput,
+  overrides: FinalizeStorageOverrides = {},
+): Promise<ArtifactDescriptor> {
+  const input = commitNativeDocumentInputSchema.parse(rawInput)
+  if (!isValidMimeForArtifactKind(input.kind, input.mimeType)) {
+    throw new AppError('Artifact MIME type mismatch', 400, 'ERR-003')
+  }
+  const writeObject = overrides.putObject ?? putObject
+  const removeObject = overrides.deleteObject ?? deleteObject
+  const newId = overrides.generateId ?? (() => crypto.randomUUID())
+
+  const [conversation] = await db
+    .select({
+      userId: conversations.userId,
+      deletionStartedAt: conversations.deletionStartedAt,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, input.conversationId))
+    .limit(1)
+  if (!conversation || conversation.userId !== input.userId) {
+    throw new AppError('Forbidden', 403, 'ERR-003')
+  }
+  if (conversation.deletionStartedAt) {
+    throw new AppError('This conversation is being deleted.', 409, 'ERR-003')
+  }
+
+  const contentSha256 = computeContentSha256(input.bytes)
+  const fileSize = input.bytes.length
+  const attachmentId = newId()
+  const artifactId = input.mode === 'revise' ? input.artifactId : newId()
+  const versionId = newId()
+  const r2Key = buildArtifactObjectKey({
+    userId: input.userId,
+    attachmentId,
+    fileName: input.fileName,
+  })
+  const locator: StoredObjectLocator = {
+    bucket: env.R2_BUCKET_NAME,
+    key: r2Key,
+  }
+
+  await db.transaction(async (tx) => {
+    const [currentConversation] = await tx
+      .select({
+        deletionStartedAt: conversations.deletionStartedAt,
+        userId: conversations.userId,
+      })
+      .from(conversations)
+      .where(eq(conversations.id, input.conversationId))
+      .for('update')
+    if (!currentConversation || currentConversation.userId !== input.userId) {
+      throw new AppError('Forbidden', 403, 'ERR-003')
+    }
+    if (currentConversation.deletionStartedAt) {
+      throw new AppError('This conversation is being deleted.', 409, 'ERR-003')
+    }
+    await tx.insert(attachments).values({
+      id: attachmentId,
+      userId: input.userId,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
+      fileName: input.fileName,
+      fileSize,
+      mimeType: input.mimeType,
+      r2Key,
+      r2Bucket: locator.bucket,
+      processingStatus: 'writing',
+      extractedText: null,
+    })
+  })
+
+  try {
+    await writeObject({
+      bucket: locator.bucket,
+      key: locator.key,
+      body: input.bytes,
+      contentType: input.mimeType,
+    })
+  } catch (error) {
+    return compensateFinalization({
+      attachmentId,
+      conversationId: input.conversationId,
+      locator,
+      rejection: error,
+      removeObject,
+      userId: input.userId,
+    })
+  }
+
+  let committed: CommitResult
+  try {
+    committed = await db.transaction(async (tx) => {
+      const [currentConversation] = await tx
+        .select({
+          deletionStartedAt: conversations.deletionStartedAt,
+          userId: conversations.userId,
+        })
+        .from(conversations)
+        .where(eq(conversations.id, input.conversationId))
+        .for('update')
+      if (!currentConversation || currentConversation.userId !== input.userId) {
+        throw new AppError('Forbidden', 403, 'ERR-003')
+      }
+      if (currentConversation.deletionStartedAt) {
+        await tx
+          .update(attachments)
+          .set({ processingStatus: 'compensating' })
+          .where(
+            and(
+              eq(attachments.id, attachmentId),
+              eq(attachments.conversationId, input.conversationId),
+              eq(attachments.userId, input.userId),
+            ),
+          )
+        return { status: 'conversation-deleting' as const }
+      }
+
+      const [run] = await tx
+        .select({
+          status: generationRuns.status,
+          messageId: generationRuns.messageId,
+          conversationId: generationRuns.conversationId,
+        })
+        .from(generationRuns)
+        .where(eq(generationRuns.id, input.generationId))
+        .for('update')
+      if (
+        run?.status !== 'streaming' ||
+        run.messageId !== input.messageId ||
+        run.conversationId !== input.conversationId
+      ) {
+        throw generationInactiveError()
+      }
+
+      let versionNumber = 1
+      const sourceVersionId =
+        input.mode === 'create' ? null : input.sourceVersionId
+      const sourceArtifactId =
+        input.mode === 'revise'
+          ? input.artifactId
+          : input.mode === 'fork'
+            ? input.sourceArtifactId
+            : null
+
+      if (input.mode === 'revise') {
+        const [artifact] = await tx
+          .select()
+          .from(artifacts)
+          .where(eq(artifacts.id, input.artifactId))
+          .for('update')
+        if (
+          !artifact ||
+          artifact.userId !== input.userId ||
+          artifact.conversationId !== input.conversationId
+        ) {
+          throw new AppError('Forbidden', 403, 'ERR-003')
+        }
+        if (artifact.kind !== input.kind) {
+          throw new AppError(
+            'Cannot change document format in-place. Use convert mode instead.',
+            400,
+            'ERR-003',
+          )
+        }
+        if (artifact.currentVersionId !== input.expectedCurrentVersionId) {
+          throw staleArtifactError()
+        }
+        const [pointer] = await tx
+          .select({ version: artifactVersions.version })
+          .from(artifactVersions)
+          .where(eq(artifactVersions.id, artifact.currentVersionId ?? ''))
+          .limit(1)
+        if (!pointer) throw staleArtifactError()
+        versionNumber = pointer.version + 1
+      } else {
+        if (input.mode === 'fork') {
+          const [source] = await tx
+            .select()
+            .from(artifacts)
+            .where(eq(artifacts.id, input.sourceArtifactId))
+            .for('update')
+          if (
+            !source ||
+            source.userId !== input.userId ||
+            source.conversationId !== input.conversationId
+          ) {
+            throw new AppError('Forbidden', 403, 'ERR-003')
+          }
+          const [sourceVer] = await tx
+            .select({ id: artifactVersions.id })
+            .from(artifactVersions)
+            .where(
+              and(
+                eq(artifactVersions.id, input.sourceVersionId),
+                eq(artifactVersions.artifactId, input.sourceArtifactId),
+                eq(artifactVersions.conversationId, input.conversationId),
+              ),
+            )
+            .limit(1)
+          if (!sourceVer) {
+            throw new AppError('Artifact version not found.', 404, 'ERR-003')
+          }
+        }
+        await tx.insert(artifacts).values({
+          id: artifactId,
+          userId: input.userId,
+          conversationId: input.conversationId,
+          kind: input.kind,
+          title: input.title,
+          currentVersionId: null,
+        })
+      }
+
+      await tx
+        .update(attachments)
+        .set({ processingStatus: 'completed' })
+        .where(
+          and(
+            eq(attachments.id, attachmentId),
+            eq(attachments.conversationId, input.conversationId),
+            eq(attachments.userId, input.userId),
+          ),
+        )
+
+      await tx.insert(artifactVersions).values({
+        id: versionId,
+        artifactId,
+        conversationId: input.conversationId,
+        version: versionNumber,
+        sourceVersionId,
+        attachmentId,
+        generationRunId: input.generationId,
+        title: input.title,
+        contentSha256,
+        sourceSpec: input.sourceSpec,
+        createdByModelId: input.modelId,
+        createdByRouterModelId: input.routerModelId,
+        changeSummary:
+          input.changeSummary ?? buildChangeSummary(input.mode, versionNumber),
+      })
+
+      await tx
+        .update(artifacts)
+        .set({
+          currentVersionId: versionId,
+          title: input.title,
+          updatedAt: new Date(),
+        })
+        .where(eq(artifacts.id, artifactId))
+
+      await tx
+        .update(generationRuns)
+        .set({
+          sourceArtifactId,
+          sourceVersionId,
+        })
+        .where(eq(generationRuns.id, input.generationId))
+
+      return {
+        descriptor: artifactDescriptorSchema.parse({
+          artifactId,
+          versionId,
+          attachmentId,
+          generationId: input.generationId,
+          kind: input.kind,
+          title: input.title,
+          fileName: input.fileName,
+          fileSize,
+          mimeType: input.mimeType,
+          version: versionNumber,
+          modelId: input.modelId,
+          routerModelId: input.routerModelId,
+        }),
+        status: 'committed' as const,
+      }
+    })
+  } catch (error) {
+    return compensateFinalization({
+      attachmentId,
+      conversationId: input.conversationId,
+      locator,
+      rejection: error,
+      removeObject,
+      userId: input.userId,
+    })
+  }
+
+  if (committed.status === 'conversation-deleting') {
+    return compensateFinalization({
+      attachmentId,
+      conversationId: input.conversationId,
+      locator,
+      rejection: new AppError(
+        'This conversation is being deleted.',
+        409,
+        'ERR-003',
+      ),
+      removeObject,
+      userId: input.userId,
+    })
+  }
+  return committed.descriptor
 }

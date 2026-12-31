@@ -20,6 +20,7 @@ import {
   validatePlanContent,
 } from '../../lib/ai/prd-artifact'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
+import type { LegacyArtifactKind } from '../../lib/artifacts/contracts'
 import type { ArtifactKind } from '../../lib/chat/skills'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
@@ -257,7 +258,7 @@ export const checklistProfile: ArtifactProfile = {
   failureMessage: 'Gagal menghasilkan Checklist.',
 }
 
-export const ARTIFACT_PROFILES: Record<ArtifactKind, ArtifactProfile> = {
+export const ARTIFACT_PROFILES: Record<LegacyArtifactKind, ArtifactProfile> = {
   prd: prdProfile,
   'agent-skill': agentSkillProfile,
   checklist: checklistProfile,

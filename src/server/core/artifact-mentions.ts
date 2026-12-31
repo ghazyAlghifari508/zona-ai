@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { ModelMessage } from 'ai'
 import { and, eq, inArray } from 'drizzle-orm'
-import type {
-  ArtifactKind,
-  StoredObjectLocator,
+import {
+  type ArtifactKind,
+  isNativeDocumentKind,
+  type StoredObjectLocator,
 } from '../../lib/artifacts/contracts'
 import type { ArtifactMentionInput } from '../../lib/artifacts/mentions'
 import { type DatabaseTransaction, db } from '../../lib/db'
@@ -15,6 +16,7 @@ import {
   messageArtifactMentions,
   messages,
 } from '../../lib/db/schema'
+import type { DocumentSpec } from '../../lib/documents/spec'
 import { getObject } from '../../lib/r2/client'
 import { MAX_ARTIFACT_MENTION_CONTEXT_BYTES } from '../../lib/utils/constants'
 import { AppError } from '../../lib/utils/errors'
@@ -37,6 +39,7 @@ export type ResolvedArtifactMention = {
   routerModelId: string
   locator: StoredObjectLocator
   contentSha256: string | null
+  sourceSpec: DocumentSpec | null
 }
 
 export async function resolveArtifactMentions({
@@ -78,6 +81,7 @@ export async function resolveArtifactMentions({
       createdByModelId: artifactVersions.createdByModelId,
       createdByRouterModelId: artifactVersions.createdByRouterModelId,
       contentSha256: artifactVersions.contentSha256,
+      sourceSpec: artifactVersions.sourceSpec,
       kind: artifacts.kind,
       currentVersionId: artifacts.currentVersionId,
       attachmentId: attachments.id,
@@ -149,6 +153,7 @@ export async function resolveArtifactMentions({
         key: row.r2Key,
       },
       contentSha256: row.contentSha256,
+      sourceSpec: row.sourceSpec,
     })
   }
 
@@ -215,6 +220,31 @@ export async function loadArtifactMentionSources(
   let totalBytes = 0
 
   for (const mention of mentions) {
+    if (isNativeDocumentKind(mention.kind)) {
+      const content = mention.sourceSpec
+        ? JSON.stringify(mention.sourceSpec)
+        : `[Binary ${mention.kind.toUpperCase()} document: ${mention.title}]`
+      const encoded = new TextEncoder().encode(content)
+      totalBytes += encoded.length
+      if (totalBytes > MAX_ARTIFACT_MENTION_CONTEXT_BYTES) {
+        throw new AppError(
+          'Ukuran context mention melebihi batas yang diizinkan.',
+          400,
+          'ERR-003',
+        )
+      }
+      sources.push({
+        artifactId: mention.artifactId,
+        versionId: mention.versionId,
+        title: mention.title,
+        kind: mention.kind,
+        version: mention.version,
+        content,
+        bytes: encoded,
+      })
+      continue
+    }
+
     const { body } = await getObject(mention.locator)
     const bytes = new Uint8Array(body)
 

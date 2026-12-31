@@ -2,8 +2,13 @@ import { and, desc, eq } from 'drizzle-orm'
 import type {
   ArtifactDetail,
   ArtifactKind,
+  ArtifactMimeType,
   ArtifactSummary,
   ArtifactVersionDescriptor,
+} from '../../lib/artifacts/contracts'
+import {
+  ARTIFACT_MIME_TYPE_BY_KIND,
+  isNativeDocumentKind,
 } from '../../lib/artifacts/contracts'
 import { db } from '../../lib/db/index'
 import {
@@ -13,6 +18,7 @@ import {
   conversations,
   generationRuns,
 } from '../../lib/db/schema'
+import type { DocumentSpec } from '../../lib/documents/spec'
 import type { StoredObjectLocator } from '../../lib/r2/client'
 import { AppError } from '../../lib/utils/errors'
 
@@ -30,10 +36,11 @@ export type OwnedArtifactVersionSource = {
   version: number
   fileName: string
   fileSize: number
-  mimeType: 'text/markdown'
+  mimeType: ArtifactMimeType
   modelId: string
   routerModelId: string
   contentSha256: string | null
+  sourceSpec: DocumentSpec | null
   locator: StoredObjectLocator
 }
 
@@ -49,6 +56,7 @@ type OwnedArtifactVersionRow = {
   sourceVersionId: string | null
   versionTitle: string
   contentSha256: string | null
+  sourceSpec: DocumentSpec | null
   changeSummary: string
   versionCreatedAt: Date | null
   attachmentId: string
@@ -75,6 +83,7 @@ const ownedArtifactVersionProjection = {
   sourceVersionId: artifactVersions.sourceVersionId,
   versionTitle: artifactVersions.title,
   contentSha256: artifactVersions.contentSha256,
+  sourceSpec: artifactVersions.sourceSpec,
   changeSummary: artifactVersions.changeSummary,
   versionCreatedAt: artifactVersions.createdAt,
   attachmentId: attachments.id,
@@ -126,14 +135,24 @@ function ownedArtifactVersionQuery(userId: string) {
     )
 }
 
-function artifactMarkdownMimeType(
+function resolveArtifactMimeType(
+  kind: ArtifactKind,
   mimeType: string,
   fileName: string,
-): 'text/markdown' {
-  if (mimeType !== 'text/markdown' && !fileName.toLowerCase().endsWith('.md')) {
-    throw new AppError('Artifact content is unavailable.', 500, 'ERR-013')
+): ArtifactMimeType {
+  const expected = ARTIFACT_MIME_TYPE_BY_KIND[kind]
+  if (mimeType === expected) return expected
+  if (
+    !isNativeDocumentKind(kind) &&
+    fileName.toLowerCase().endsWith('.md') &&
+    mimeType === 'text/markdown'
+  ) {
+    return 'text/markdown'
   }
-  return 'text/markdown'
+  if (!isNativeDocumentKind(kind) && fileName.toLowerCase().endsWith('.md')) {
+    return 'text/markdown'
+  }
+  throw new AppError('Artifact content is unavailable.', 500, 'ERR-013')
 }
 
 function requireTimestamp(value: Date | null): Date {
@@ -153,7 +172,11 @@ function toVersionDescriptor(
     title: row.versionTitle,
     fileName: row.fileName,
     fileSize: row.fileSize,
-    mimeType: artifactMarkdownMimeType(row.mimeType, row.fileName),
+    mimeType: resolveArtifactMimeType(
+      row.artifactKind,
+      row.mimeType,
+      row.fileName,
+    ),
     version: row.version,
     modelId: row.modelId,
     routerModelId: row.routerModelId,
@@ -174,7 +197,11 @@ function toSummary(
     attachmentId: current.attachmentId,
     fileName: current.fileName,
     fileSize: current.fileSize,
-    mimeType: artifactMarkdownMimeType(current.mimeType, current.fileName),
+    mimeType: resolveArtifactMimeType(
+      current.artifactKind,
+      current.mimeType,
+      current.fileName,
+    ),
     modelId: current.modelId,
     routerModelId: current.routerModelId,
     currentVersionId: current.versionId,
@@ -222,10 +249,15 @@ export async function getOwnedArtifactVersion({
     version: row.version,
     fileName: row.fileName,
     fileSize: row.fileSize,
-    mimeType: artifactMarkdownMimeType(row.mimeType, row.fileName),
+    mimeType: resolveArtifactMimeType(
+      row.artifactKind,
+      row.mimeType,
+      row.fileName,
+    ),
     modelId: row.modelId,
     routerModelId: row.routerModelId,
     contentSha256: row.contentSha256,
+    sourceSpec: row.sourceSpec,
     locator: { bucket: row.r2Bucket, key: row.r2Key },
   }
 }

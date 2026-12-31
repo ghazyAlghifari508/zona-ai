@@ -1,4 +1,7 @@
-import type { ArtifactKind } from '../../lib/artifacts/contracts'
+import {
+  type ArtifactKind,
+  isNativeDocumentKind,
+} from '../../lib/artifacts/contracts'
 import { assertSkillAvailable } from '../../lib/chat/skill-availability'
 import { artifactKindForSkill } from '../../lib/chat/skills'
 import {
@@ -39,7 +42,7 @@ export async function planArtifactOperations(input: {
   if (input.operation.type === 'create') {
     assertSkillAvailable(input.operation.skillId)
     const kind = artifactKindForSkill(input.operation.skillId)
-    if (!kind)
+    if (!kind || isNativeDocumentKind(kind))
       throw new AppError('Skill artifact tidak didukung.', 400, 'ERR-003')
     return [
       {
@@ -64,6 +67,13 @@ export async function planArtifactOperations(input: {
       artifactId: target.artifactId,
       versionId: target.versionId,
     })
+    if (isNativeDocumentKind(source.kind)) {
+      throw new AppError(
+        'Revisi dokumen PDF/DOCX/XLSX dilakukan langsung melalui percakapan biasa.',
+        400,
+        'ERR-003',
+      )
+    }
     assertSkillAvailable(ARTIFACT_PROFILES[source.kind].skillId)
     planned.push({
       type: 'revise',

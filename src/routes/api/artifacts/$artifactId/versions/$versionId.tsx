@@ -44,9 +44,21 @@ export async function getArtifactVersionRoute({
       artifactId: parsedArtifactId.data,
       versionId: parsedVersionId.data,
     })
+    const url = new URL(request.url)
+    const wantsDownload = url.searchParams.get('download') === '1'
+    const isBinaryOffice = result.kind === 'docx' || result.kind === 'xlsx'
+    const disposition =
+      wantsDownload || isBinaryOffice ? 'attachment' : 'inline'
+    const safeAsciiName = result.fileName.replace(/["\r\n\\]/g, '_')
+    const encodedName = encodeURIComponent(result.fileName)
+    const contentType =
+      result.mimeType === 'text/markdown'
+        ? 'text/markdown; charset=utf-8'
+        : result.mimeType
     const etag = `"${result.contentSha256}"`
     const headers = new Headers({
-      'Content-Type': 'text/markdown; charset=utf-8',
+      'Content-Type': contentType,
+      'Content-Disposition': `${disposition}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`,
       'Content-Length': String(result.bytes.byteLength),
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',

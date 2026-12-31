@@ -2,6 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { ALL_ARTIFACT_MIME_TYPES } from '../../lib/artifacts/contracts'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { db } from '../../lib/db/index'
@@ -322,6 +323,13 @@ export async function getAttachmentCore({
     .where(eq(attachments.id, parsed.data.id))
   if (!att) throw httpError(404, 'Lampiran tidak ditemukan.', 'ERR-003')
   if (att.userId !== userId) throw httpError(403, 'Akses ditolak.', 'ERR-004')
+  const [conv] = await db
+    .select({ userId: conversations.userId })
+    .from(conversations)
+    .where(eq(conversations.id, att.conversationId))
+    .limit(1)
+  if (!conv || conv.userId !== userId)
+    throw httpError(403, 'Akses ditolak.', 'ERR-004')
 
   const { body } = await getObject({
     bucket: att.r2Bucket,
@@ -331,14 +339,18 @@ export async function getAttachmentCore({
   const disposition = parsed.data.download ? 'attachment' : 'inline'
   const safeAsciiName = att.fileName.replace(/["\r\n\\]/g, '_')
   const encodedName = encodeURIComponent(att.fileName)
+  const isKnownArtifactMime = (
+    ALL_ARTIFACT_MIME_TYPES as readonly string[]
+  ).includes(att.mimeType)
+  const resolvedContentType =
+    att.mimeType === 'text/markdown'
+      ? 'text/markdown; charset=utf-8'
+      : isKnownArtifactMime || validateMime(att.mimeType).ok
+        ? att.mimeType
+        : 'application/octet-stream'
   return new Response(new Uint8Array(buffer), {
     headers: {
-      'Content-Type':
-        att.mimeType === 'text/markdown'
-          ? 'text/markdown; charset=utf-8'
-          : validateMime(att.mimeType).ok
-            ? att.mimeType
-            : 'application/octet-stream',
+      'Content-Type': resolvedContentType,
       'Content-Disposition': `${disposition}; filename="${safeAsciiName}"; filename*=UTF-8''${encodedName}`,
       'Content-Length': String(buffer.length),
       'Cache-Control': 'private, max-age=3600',

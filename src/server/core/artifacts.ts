@@ -2,6 +2,7 @@ import type { ModelMessage } from 'ai'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
 import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
+import { isNativeDocumentKind } from '../../lib/artifacts/contracts'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { assertSkillAvailable } from '../../lib/chat/skill-availability'
@@ -144,7 +145,7 @@ export async function retryArtifactGenerationCore({
     throw new AppError('Only failed generations can be retried', 400, 'ERR-003')
   assertSkillAvailable(gen.skillId ?? 'none')
   const kind = artifactKindForSkill(gen.skillId ?? 'none')
-  if (!kind)
+  if (!kind || isNativeDocumentKind(kind))
     throw new AppError('Skill artifact tidak didukung.', 400, 'ERR-003')
   const profile = ARTIFACT_PROFILES[kind]
   return withInferenceCapacity(request, 1, (signal) =>

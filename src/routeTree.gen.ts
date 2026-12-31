@@ -46,6 +46,7 @@ import { Route as ApiFilesUploadRouteImport } from './routes/api/files/upload'
 import { Route as ApiPaymentsMayarWebhookRouteImport } from './routes/api/payments/mayar/webhook'
 import { Route as ApiPaymentsMidtransWebhookRouteImport } from './routes/api/payments/midtrans/webhook'
 import { Route as ApiArtifactsArtifactIdVersionsVersionIdRouteImport } from './routes/api/artifacts/$artifactId/versions/$versionId'
+import { Route as ApiArtifactsArtifactIdVersionsVersionIdPreviewRouteImport } from './routes/api/artifacts/$artifactId/versions/$versionId/preview'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -235,6 +236,12 @@ const ApiArtifactsArtifactIdVersionsVersionIdRoute =
     path: '/api/artifacts/$artifactId/versions/$versionId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute =
+  ApiArtifactsArtifactIdVersionsVersionIdPreviewRouteImport.update({
+    id: '/preview',
+    path: '/preview',
+    getParentRoute: () => ApiArtifactsArtifactIdVersionsVersionIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -273,7 +280,8 @@ export interface FileRoutesByFullPath {
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
   '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
-  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
+  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren
+  '/api/artifacts/$artifactId/versions/$versionId/preview': typeof ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -311,7 +319,8 @@ export interface FileRoutesByTo {
   '/api/attachments': typeof ApiAttachmentsIndexRoute
   '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
-  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
+  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren
+  '/api/artifacts/$artifactId/versions/$versionId/preview': typeof ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -351,7 +360,8 @@ export interface FileRoutesById {
   '/api/attachments/': typeof ApiAttachmentsIndexRoute
   '/api/payments/mayar/webhook': typeof ApiPaymentsMayarWebhookRoute
   '/api/payments/midtrans/webhook': typeof ApiPaymentsMidtransWebhookRoute
-  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
+  '/api/artifacts/$artifactId/versions/$versionId': typeof ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren
+  '/api/artifacts/$artifactId/versions/$versionId/preview': typeof ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -393,6 +403,7 @@ export interface FileRouteTypes {
     | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
+    | '/api/artifacts/$artifactId/versions/$versionId/preview'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -431,6 +442,7 @@ export interface FileRouteTypes {
     | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
+    | '/api/artifacts/$artifactId/versions/$versionId/preview'
   id:
     | '__root__'
     | '/'
@@ -470,6 +482,7 @@ export interface FileRouteTypes {
     | '/api/payments/mayar/webhook'
     | '/api/payments/midtrans/webhook'
     | '/api/artifacts/$artifactId/versions/$versionId'
+    | '/api/artifacts/$artifactId/versions/$versionId/preview'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -502,7 +515,7 @@ export interface RootRouteChildren {
   ApiAttachmentsIndexRoute: typeof ApiAttachmentsIndexRoute
   ApiPaymentsMayarWebhookRoute: typeof ApiPaymentsMayarWebhookRoute
   ApiPaymentsMidtransWebhookRoute: typeof ApiPaymentsMidtransWebhookRoute
-  ApiArtifactsArtifactIdVersionsVersionIdRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
+  ApiArtifactsArtifactIdVersionsVersionIdRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -766,6 +779,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/artifacts/$artifactId/versions/$versionId/preview': {
+      id: '/api/artifacts/$artifactId/versions/$versionId/preview'
+      path: '/preview'
+      fullPath: '/api/artifacts/$artifactId/versions/$versionId/preview'
+      preLoaderRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdPreviewRouteImport
+      parentRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdRoute
+    }
   }
 }
 
@@ -790,6 +810,21 @@ const AdminRouteChildren: AdminRouteChildren = {
 }
 
 const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
+interface ApiArtifactsArtifactIdVersionsVersionIdRouteChildren {
+  ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute: typeof ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute
+}
+
+const ApiArtifactsArtifactIdVersionsVersionIdRouteChildren: ApiArtifactsArtifactIdVersionsVersionIdRouteChildren =
+  {
+    ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute:
+      ApiArtifactsArtifactIdVersionsVersionIdPreviewRoute,
+  }
+
+const ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren =
+  ApiArtifactsArtifactIdVersionsVersionIdRoute._addFileChildren(
+    ApiArtifactsArtifactIdVersionsVersionIdRouteChildren,
+  )
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -822,7 +857,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPaymentsMayarWebhookRoute: ApiPaymentsMayarWebhookRoute,
   ApiPaymentsMidtransWebhookRoute: ApiPaymentsMidtransWebhookRoute,
   ApiArtifactsArtifactIdVersionsVersionIdRoute:
-    ApiArtifactsArtifactIdVersionsVersionIdRoute,
+    ApiArtifactsArtifactIdVersionsVersionIdRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
