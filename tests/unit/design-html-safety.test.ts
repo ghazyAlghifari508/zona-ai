@@ -121,6 +121,9 @@ describe('design HTML safety validator', () => {
       'body{behavior:url(#default#VML)}',
       'body{-moz-binding:url("https://evil.example/x.xml")}',
       'body{background:image-set("https://evil.example/a.png" 1x)}',
+      'body{background:url(\n"https://evil.example/bg.png"\n)}',
+      'body{background:url ("https://evil.example/bg.png")}',
+      'body{background:url("https://evil.example/bg.png',
       '@\\69mport "https://evil.example/a.css";',
       'body{background:\\75rl(https://evil.example/bg.png)}',
     ]

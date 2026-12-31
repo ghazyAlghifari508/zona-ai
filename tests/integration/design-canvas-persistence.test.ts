@@ -56,11 +56,12 @@ vi.mock('../../src/lib/r2/client', () => ({
 vi.mock('../../src/lib/auth/session', () => ({
   getAuthSession: vi.fn(async (req: Request) => {
     const testUser = req.headers.get('x-test-user') ?? OWNER_ID
+    const isBanned = req.headers.get('x-test-banned') === '1'
     return {
       user: {
         id: testUser,
         email: `${testUser}@example.com`,
-        banned: false,
+        banned: isBanned,
       },
     }
   }),
@@ -74,6 +75,8 @@ import { getOwnedArtifact, listConversationArtifactSummaries, updateOwnedDesignC
 import { saveDesignCanvasLayoutCore } from '../../src/server/core/design-layout.server'
 import { buildModelHistory } from '../../src/server/core/history'
 import { skillSupportsCompare } from '../../src/lib/chat/skills'
+import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
+import { RATE_LIMIT_DESIGN_LAYOUT_PER_MINUTE } from '../../src/lib/utils/constants'
 
 const OWNER_ID = 'design-canvas-owner'
 const OTHER_ID = 'design-canvas-other'
@@ -190,6 +193,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   objectStore.clear()
+  resetRateLimitForTest()
   await db.delete(conversations)
   await db.delete(users)
   await db.insert(users).values([
@@ -397,5 +401,43 @@ describe.sequential('design canvas persistence, layout, security, and download',
         }),
       }),
     ).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('enforces rate limiting on saveDesignCanvasLayoutCore and rejects banned users on download', async () => {
+    const seeded = await seedDesignArtifact(1)
+    const bannedRes = await getArtifactVersionRoute({
+      request: new Request('http://localhost/?download=1', {
+        headers: { 'x-test-banned': '1' },
+      }),
+      params: {
+        artifactId: seeded.descriptor.artifactId,
+        versionId: seeded.descriptor.versionId,
+      },
+    })
+    expect(bannedRes.status).toBe(403)
+
+    resetRateLimitForTest()
+    for (let i = 0; i < RATE_LIMIT_DESIGN_LAYOUT_PER_MINUTE; i++) {
+      await saveDesignCanvasLayoutCore({
+        data: {
+          artifactId: seeded.descriptor.artifactId,
+          patch: { viewport: { zoom: 1, pan: { x: i, y: 0 } } },
+        },
+        request: new Request('http://localhost/', {
+          headers: { 'x-test-user': OWNER_ID },
+        }),
+      })
+    }
+    await expect(
+      saveDesignCanvasLayoutCore({
+        data: {
+          artifactId: seeded.descriptor.artifactId,
+          patch: { viewport: { zoom: 1, pan: { x: 999, y: 0 } } },
+        },
+        request: new Request('http://localhost/', {
+          headers: { 'x-test-user': OWNER_ID },
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 429, code: 'ERR-017' })
   })
 })

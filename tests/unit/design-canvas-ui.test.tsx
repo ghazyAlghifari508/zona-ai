@@ -676,4 +676,106 @@ describe('design canvas UI', () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('rolls back only the rejected frame when another frame is dragged concurrently', async () => {
+    let rejectHome: ((err: Error) => void) | undefined
+    const onPersistLayout = vi.fn((patch: { frames?: Record<string, unknown> }) => {
+      if (patch.frames && 'home' in patch.frames) {
+        return new Promise<void>((_resolve, reject) => {
+          rejectHome = reject
+        })
+      }
+      return Promise.resolve()
+    })
+
+    render(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutState={{
+          frames: {},
+          viewport: { zoom: 1, pan: { x: 0, y: 0 } },
+        }}
+        onPersistLayout={onPersistLayout}
+      />,
+    )
+    const surface = screen.getByTestId('design-canvas-surface')
+    const homeLabel = await screen.findByTestId('design-frame-label-home')
+    const menuLabel = await screen.findByTestId('design-frame-label-menu')
+    const homeFrame = screen
+      .getAllByTestId('design-frame')
+      .find((el) => el.getAttribute('data-frame-id') === 'home')
+    const menuFrame = screen
+      .getAllByTestId('design-frame')
+      .find((el) => el.getAttribute('data-frame-id') === 'menu')
+
+    fireEvent.pointerDown(homeLabel, {
+      clientX: 100,
+      clientY: 100,
+      button: 0,
+      pointerId: 10,
+    })
+    fireEvent.pointerMove(surface, {
+      clientX: 180,
+      clientY: 120,
+      pointerId: 10,
+    })
+    fireEvent.pointerUp(surface, { pointerId: 10 })
+
+    fireEvent.pointerDown(menuLabel, {
+      clientX: 600,
+      clientY: 100,
+      button: 0,
+      pointerId: 11,
+    })
+    fireEvent.pointerMove(surface, {
+      clientX: 660,
+      clientY: 140,
+      pointerId: 11,
+    })
+    fireEvent.pointerUp(surface, { pointerId: 11 })
+
+    expect(homeFrame?.getAttribute('style')).toContain('left: 160px')
+    expect(menuFrame?.getAttribute('style')).toContain('left: 642px')
+
+    rejectHome?.(new Error('home save failed'))
+
+    await waitFor(() => {
+      expect(screen.getByTestId('design-layout-error')).toBeTruthy()
+      expect(homeFrame?.getAttribute('style')).toContain('left: 80px')
+      expect(menuFrame?.getAttribute('style')).toContain('left: 642px')
+    })
+  })
+
+  it('restores dirty viewport tracking when arrange persistence fails', async () => {
+    const onPersistLayout = vi.fn(
+      async (patch: { frames?: Record<string, unknown> }) => {
+        if (patch.frames) throw new Error('arrange failed')
+      },
+    )
+
+    const { unmount } = render(
+      <DesignCanvasSurface
+        document={sampleDoc}
+        layoutState={{
+          frames: {},
+          viewport: { zoom: 1, pan: { x: 0, y: 0 } },
+        }}
+        onPersistLayout={onPersistLayout}
+      />,
+    )
+
+    fireEvent.click(screen.getByTestId('design-zoom-out'))
+    expect(screen.getByTestId('design-zoom-percent').textContent).toBe('80%')
+
+    fireEvent.click(screen.getByTestId('design-tool-arrange'))
+    await waitFor(() => {
+      expect(screen.getByTestId('design-layout-error')).toBeTruthy()
+      expect(screen.getByTestId('design-zoom-percent').textContent).toBe('80%')
+    })
+
+    onPersistLayout.mockClear()
+    unmount()
+    expect(onPersistLayout).toHaveBeenCalledTimes(1)
+    expect(onPersistLayout.mock.calls[0][0].viewport?.zoom).toBeCloseTo(0.8, 3)
+  })
 })
