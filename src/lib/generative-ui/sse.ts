@@ -72,6 +72,7 @@ export function createGenerativeUiSseStream(
     registerEmit?: (emit: ((payload: unknown) => void) | null) => void
     onTextDelta?: (delta: string, send: (payload: unknown) => void) => boolean
     beforeTerminal?: (send: (payload: unknown) => void) => Promise<void>
+    hasArtifact?: () => boolean
   } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
@@ -175,9 +176,10 @@ export function createGenerativeUiSseStream(
             if (part.type !== 'finish' || part.finishReason === 'error') {
               terminal = generationErrorEvent
             } else {
+              const hasArtifact = Boolean(options.hasArtifact?.())
               terminal ??= planCompareTerminal({
                 settlement:
-                  hasText || specCount > 0 || visualCount > 0
+                  hasText || specCount > 0 || visualCount > 0 || hasArtifact
                     ? 'completed'
                     : 'failed',
                 timedOut: false,

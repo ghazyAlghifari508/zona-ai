@@ -1161,6 +1161,7 @@ async function sendMessageWithinCapacity(
           const {
             result,
             useNativeTools,
+            documentController,
             fenceRunner,
             setEmitter,
             consumeEmittedFlag,
@@ -1174,6 +1175,7 @@ async function sendMessageWithinCapacity(
             const upstream = createGenerativeUiSseStream(result.fullStream, {
               heartbeatMs: 0,
               registerEmit: setEmitter,
+              hasArtifact: () => Boolean(documentController.committedArtifact),
             })
             const reader = upstream.getReader()
             activeReader = reader
@@ -1427,6 +1429,7 @@ async function sendMessageWithinCapacity(
     const {
       result,
       useNativeTools,
+      documentController,
       fenceRunner,
       setEmitter,
       consumeEmittedFlag,
@@ -1488,6 +1491,7 @@ async function sendMessageWithinCapacity(
         upstream: createGenerativeUiSseStream(result.fullStream, {
           heartbeatMs: 0,
           registerEmit: setEmitter,
+          hasArtifact: () => Boolean(documentController.committedArtifact),
           onTextDelta:
             !useNativeTools && fenceRunner
               ? (delta) => {
@@ -3098,6 +3102,7 @@ async function retryChatWithinCapacity(
           activeRetrySend = send
           emitRetryArtifactEvent = send
         },
+        hasArtifact: () => Boolean(retryDocumentController.committedArtifact),
         onTextDelta:
           !useNativeTools && retryFenceRunner
             ? (delta) => {
