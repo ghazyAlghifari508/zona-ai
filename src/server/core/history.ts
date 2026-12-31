@@ -54,6 +54,7 @@ export async function buildModelHistory(
     if (
       run.status !== 'completed' ||
       !run.content ||
+      run.skillId === 'design-canvas' ||
       !(ARTIFACT_SKILL_IDS as readonly string[]).includes(run.skillId ?? '')
     )
       continue

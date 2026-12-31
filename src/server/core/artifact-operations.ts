@@ -1,5 +1,6 @@
 import {
   type ArtifactKind,
+  isDesignCanvasKind,
   isNativeDocumentKind,
 } from '../../lib/artifacts/contracts'
 import { assertSkillAvailable } from '../../lib/chat/skill-availability'
@@ -19,7 +20,7 @@ if (typeof window !== 'undefined') {
 
 export type PlannedCreateTarget = {
   type: 'create'
-  skillId: 'prd-plan' | 'agent-skill' | 'checklist'
+  skillId: 'prd-plan' | 'agent-skill' | 'checklist' | 'design-canvas'
   kind: ArtifactKind
   profile: ArtifactProfile
 }
@@ -70,6 +71,13 @@ export async function planArtifactOperations(input: {
     if (isNativeDocumentKind(source.kind)) {
       throw new AppError(
         'Revisi dokumen PDF/DOCX/XLSX dilakukan langsung melalui percakapan biasa.',
+        400,
+        'ERR-003',
+      )
+    }
+    if (isDesignCanvasKind(source.kind)) {
+      throw new AppError(
+        'Edit kontekstual Design Canvas belum tersedia pada tahap ini. Buat desain baru untuk perubahan besar.',
         400,
         'ERR-003',
       )

@@ -8,6 +8,7 @@ import type {
 } from '../../lib/artifacts/contracts'
 import {
   ARTIFACT_MIME_TYPE_BY_KIND,
+  isDesignCanvasKind,
   isNativeDocumentKind,
   NATIVE_DOCUMENT_KINDS,
 } from '../../lib/artifacts/contracts'
@@ -19,6 +20,14 @@ import {
   conversations,
   generationRuns,
 } from '../../lib/db/schema'
+import {
+  type DesignCanvasLayoutPatch,
+  type DesignCanvasLayoutState,
+  type DesignMeta,
+  designCanvasLayoutStateSchema,
+  designMetaSchema,
+  mergeDesignLayoutState,
+} from '../../lib/design/contracts'
 import type { DocumentSpec } from '../../lib/documents/spec'
 import type { StoredObjectLocator } from '../../lib/r2/client'
 import { AppError } from '../../lib/utils/errors'
@@ -42,6 +51,7 @@ export type OwnedArtifactVersionSource = {
   routerModelId: string
   contentSha256: string | null
   sourceSpec: DocumentSpec | null
+  designMeta: DesignMeta | null
   locator: StoredObjectLocator
 }
 
@@ -50,6 +60,7 @@ type OwnedArtifactVersionRow = {
   artifactKind: ArtifactKind
   artifactTitle: string
   currentVersionId: string | null
+  layoutState: DesignCanvasLayoutState | null
   artifactCreatedAt: Date | null
   artifactUpdatedAt: Date | null
   versionId: string
@@ -58,6 +69,7 @@ type OwnedArtifactVersionRow = {
   versionTitle: string
   contentSha256: string | null
   sourceSpec: DocumentSpec | null
+  designMeta: DesignMeta | null
   changeSummary: string
   versionCreatedAt: Date | null
   attachmentId: string
@@ -77,6 +89,7 @@ const ownedArtifactVersionProjection = {
   artifactKind: artifacts.kind,
   artifactTitle: artifacts.title,
   currentVersionId: artifacts.currentVersionId,
+  layoutState: artifacts.layoutState,
   artifactCreatedAt: artifacts.createdAt,
   artifactUpdatedAt: artifacts.updatedAt,
   versionId: artifactVersions.id,
@@ -85,6 +98,7 @@ const ownedArtifactVersionProjection = {
   versionTitle: artifactVersions.title,
   contentSha256: artifactVersions.contentSha256,
   sourceSpec: artifactVersions.sourceSpec,
+  designMeta: artifactVersions.designMeta,
   changeSummary: artifactVersions.changeSummary,
   versionCreatedAt: artifactVersions.createdAt,
   attachmentId: attachments.id,
@@ -145,12 +159,17 @@ function resolveArtifactMimeType(
   if (mimeType === expected) return expected
   if (
     !isNativeDocumentKind(kind) &&
+    !isDesignCanvasKind(kind) &&
     fileName.toLowerCase().endsWith('.md') &&
     mimeType === 'text/markdown'
   ) {
     return 'text/markdown'
   }
-  if (!isNativeDocumentKind(kind) && fileName.toLowerCase().endsWith('.md')) {
+  if (
+    !isNativeDocumentKind(kind) &&
+    !isDesignCanvasKind(kind) &&
+    fileName.toLowerCase().endsWith('.md')
+  ) {
     return 'text/markdown'
   }
   throw new AppError('Artifact content is unavailable.', 500, 'ERR-013')
@@ -163,9 +182,24 @@ function requireTimestamp(value: Date | null): Date {
   return value
 }
 
+function safeDesignMeta(raw: DesignMeta | null): DesignMeta | undefined {
+  if (!raw) return undefined
+  const parsed = designMetaSchema.safeParse(raw)
+  return parsed.success ? parsed.data : undefined
+}
+
+function safeLayoutState(
+  raw: DesignCanvasLayoutState | null,
+): DesignCanvasLayoutState | null {
+  if (!raw) return null
+  const parsed = designCanvasLayoutStateSchema.safeParse(raw)
+  return parsed.success ? parsed.data : null
+}
+
 function toVersionDescriptor(
   row: OwnedArtifactVersionRow,
 ): ArtifactVersionDescriptor {
+  const designMeta = safeDesignMeta(row.designMeta)
   return {
     versionId: row.versionId,
     attachmentId: row.attachmentId,
@@ -184,6 +218,7 @@ function toVersionDescriptor(
     sourceVersionId: row.sourceVersionId,
     changeSummary: row.changeSummary,
     createdAt: requireTimestamp(row.versionCreatedAt),
+    ...(designMeta ? { designMeta } : {}),
   }
 }
 
@@ -191,6 +226,7 @@ function toSummary(
   rows: OwnedArtifactVersionRow[],
   current: OwnedArtifactVersionRow,
 ): ArtifactSummary {
+  const designMeta = safeDesignMeta(current.designMeta)
   return {
     artifactId: current.artifactId,
     kind: current.artifactKind,
@@ -209,6 +245,7 @@ function toSummary(
     currentVersion: current.version,
     versionCount: rows.length,
     updatedAt: requireTimestamp(current.artifactUpdatedAt),
+    ...(designMeta ? { designMeta } : {}),
   }
 }
 
@@ -259,6 +296,7 @@ export async function getOwnedArtifactVersion({
     routerModelId: row.routerModelId,
     contentSha256: row.contentSha256,
     sourceSpec: row.sourceSpec,
+    designMeta: safeDesignMeta(row.designMeta) ?? null,
     locator: { bucket: row.r2Bucket, key: row.r2Key },
   }
 }
@@ -377,9 +415,71 @@ export async function getOwnedArtifact({
     throw new AppError('Artifact not found.', 404, 'ERR-003')
 
   const current = currentVersionRow(rows)
+  const layoutState = safeLayoutState(current.layoutState)
   return {
     ...toSummary(rows, current),
     createdAt: requireTimestamp(current.artifactCreatedAt),
     versions: rows.map(toVersionDescriptor),
+    ...(layoutState ? { layoutState } : {}),
   }
+}
+
+export async function updateOwnedDesignCanvasLayout({
+  userId,
+  artifactId,
+  patch,
+}: {
+  userId: string
+  artifactId: string
+  patch: DesignCanvasLayoutPatch
+}): Promise<DesignCanvasLayoutState> {
+  return db.transaction(async (tx) => {
+    const [artifact] = await tx
+      .select({
+        id: artifacts.id,
+        userId: artifacts.userId,
+        kind: artifacts.kind,
+        layoutState: artifacts.layoutState,
+      })
+      .from(artifacts)
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.userId, userId)))
+      .for('update')
+    if (!artifact) {
+      throw new AppError('Artifact not found.', 404, 'ERR-003')
+    }
+    if (!isDesignCanvasKind(artifact.kind)) {
+      throw new AppError(
+        'Layout updates apply only to Design Canvas artifacts.',
+        400,
+        'ERR-003',
+      )
+    }
+
+    const versionRows = await tx
+      .select({ designMeta: artifactVersions.designMeta })
+      .from(artifactVersions)
+      .where(eq(artifactVersions.artifactId, artifactId))
+    const allowedFrameIds = new Set<string>()
+    for (const row of versionRows) {
+      const meta = safeDesignMeta(row.designMeta)
+      if (!meta) continue
+      for (const frameId of meta.frameIds) {
+        allowedFrameIds.add(frameId)
+      }
+    }
+
+    const nextLayout = mergeDesignLayoutState(
+      safeLayoutState(artifact.layoutState),
+      patch,
+      allowedFrameIds.size > 0 ? allowedFrameIds : undefined,
+    )
+    const validated = designCanvasLayoutStateSchema.parse(nextLayout)
+
+    await tx
+      .update(artifacts)
+      .set({ layoutState: validated })
+      .where(and(eq(artifacts.id, artifactId), eq(artifacts.userId, userId)))
+
+    return validated
+  })
 }

@@ -9,6 +9,7 @@ import {
   type ArtifactMimeType,
   artifactDescriptorSchema,
   DOCX_MIME_TYPE,
+  isDesignCanvasKind,
   isNativeDocumentKind,
   isValidMimeForArtifactKind,
   NATIVE_DOCUMENT_KINDS,
@@ -25,6 +26,11 @@ import {
   messages,
   usageRecords,
 } from '../../lib/db/schema'
+import {
+  DESIGN_MAX_ARTIFACT_BYTES,
+  type DesignMeta,
+  designMetaSchema,
+} from '../../lib/design/contracts'
 import {
   MAX_GENERATED_DOCUMENT_BYTES_PER_CONVERSATION,
   MAX_GENERATED_DOCUMENT_BYTES_PER_USER,
@@ -76,12 +82,10 @@ const finalizeCommonSchema = z.object({
   fileName: z.string().trim().min(1).max(120),
   mimeType: z.enum(ALL_ARTIFACT_MIME_TYPES),
   sourceSpec: documentSpecSchema.nullable().optional(),
+  designMeta: designMetaSchema.nullable().optional(),
   bytes: z
     .instanceof(Uint8Array)
-    .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' })
-    .refine((bytes) => bytes.length <= MAX_ARTIFACT_VERSION_BYTES, {
-      message: 'oversized-bytes',
-    }),
+    .refine((bytes) => bytes.length > 0, { message: 'empty-bytes' }),
   summary: z.string().min(1),
   usage: finalizeUsageSchema.nullable(),
   timing: z.object({
@@ -90,9 +94,24 @@ const finalizeCommonSchema = z.object({
   }),
 })
 
-export const finalizeArtifactVersionInputSchema = z.discriminatedUnion(
-  'finalizationMode',
-  [
+function validateArtifactByteLimit(
+  data: { kind: ArtifactKind; bytes: Uint8Array },
+  ctx: z.RefinementCtx,
+) {
+  const limit = isDesignCanvasKind(data.kind)
+    ? DESIGN_MAX_ARTIFACT_BYTES
+    : MAX_ARTIFACT_VERSION_BYTES
+  if (data.bytes.length > limit) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['bytes'],
+      message: 'oversized-bytes',
+    })
+  }
+}
+
+export const finalizeArtifactVersionInputSchema = z
+  .discriminatedUnion('finalizationMode', [
     finalizeCommonSchema.extend({
       finalizationMode: z.literal('create'),
     }),
@@ -109,8 +128,8 @@ export const finalizeArtifactVersionInputSchema = z.discriminatedUnion(
       sourceVersionId: uuidSchema,
       expectedCurrentVersionId: uuidSchema,
     }),
-  ],
-)
+  ])
+  .superRefine(validateArtifactByteLimit)
 
 export type FinalizeArtifactVersionInput = z.infer<
   typeof finalizeArtifactVersionInputSchema
@@ -183,6 +202,7 @@ type CommitArgs = {
   fileSize: number
   mimeType: ArtifactMimeType
   sourceSpec: DocumentSpec | null
+  designMeta: DesignMeta | null
   summary: string
   usage: FinalizeUsage | null
   latencyMs: number
@@ -328,6 +348,7 @@ async function commitFinalizedVersion(
     title: args.title,
     contentSha256: args.contentSha256,
     sourceSpec: args.sourceSpec,
+    designMeta: args.designMeta,
     createdByModelId: args.modelId,
     createdByRouterModelId: args.routerModelId,
     changeSummary: buildChangeSummary(args.mode, versionNumber),
@@ -401,6 +422,7 @@ async function commitFinalizedVersion(
       version: versionNumber,
       modelId: args.modelId,
       routerModelId: args.routerModelId,
+      ...(args.designMeta ? { designMeta: args.designMeta } : {}),
     }),
     status: 'committed',
   }
@@ -658,9 +680,10 @@ export async function finalizeArtifactVersion(
     })
   }
 
-  const markdown = isNativeDocumentKind(input.kind)
-    ? null
-    : Buffer.from(input.bytes).toString('utf8')
+  const markdown =
+    isNativeDocumentKind(input.kind) || isDesignCanvasKind(input.kind)
+      ? null
+      : Buffer.from(input.bytes).toString('utf8')
   let result: CommitResult
   try {
     result = await db.transaction((tx) =>
@@ -678,6 +701,7 @@ export async function finalizeArtifactVersion(
         fileSize,
         mimeType: input.mimeType,
         sourceSpec: input.sourceSpec ?? null,
+        designMeta: input.designMeta ?? null,
         summary: input.summary,
         usage: input.usage,
         latencyMs: input.timing.latencyMs,

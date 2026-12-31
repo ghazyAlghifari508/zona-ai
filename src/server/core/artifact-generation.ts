@@ -728,6 +728,7 @@ export async function executeArtifactGeneration(
             fileName: built.fileName,
             mimeType: profile.mimeType,
             bytes: Buffer.from(built.markdown, 'utf-8'),
+            ...(built.designMeta ? { designMeta: built.designMeta } : {}),
             summary: built.summary,
             usage: usageData,
             timing: { latencyMs, timeToFirstTokenMs: ttft },
@@ -837,6 +838,9 @@ export async function executeArtifactGeneration(
             fileSize: descriptor.fileSize,
             mimeType: descriptor.mimeType,
           },
+          ...(descriptor.designMeta
+            ? { designMeta: descriptor.designMeta }
+            : {}),
         })
 
         logArtifactLifecycle({

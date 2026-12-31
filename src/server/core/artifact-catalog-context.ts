@@ -75,10 +75,12 @@ export function buildArtifactCatalogContext(
   }
 
   if (legacyArtifacts.length > 0) {
-    const lines = legacyArtifacts.map(
-      (s) =>
-        `- "${s.title}" (${s.kind}, v${s.currentVersion}, file: ${s.fileName}) [ID: ${s.artifactId}]`,
-    )
+    const lines = legacyArtifacts.map((s) => {
+      if (s.kind === 'design-canvas' && s.designMeta) {
+        return `- "${s.title}" (design-canvas, ${s.designMeta.frameCount} frame, platform: ${s.designMeta.platform}, v${s.currentVersion}) [ID: ${s.artifactId}]`
+      }
+      return `- "${s.title}" (${s.kind}, v${s.currentVersion}, file: ${s.fileName}) [ID: ${s.artifactId}]`
+    })
     sections.push(
       [
         'The following artifacts currently exist in this conversation:',

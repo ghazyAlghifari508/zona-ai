@@ -25,6 +25,7 @@ import {
   messages,
   webSources,
 } from '../../lib/db/schema'
+import { designMetaSchema } from '../../lib/design/contracts'
 import { AppError } from '../../lib/utils/errors'
 import { messageTimeline } from './history'
 
@@ -131,6 +132,7 @@ export async function getMessagesCore({
         fileName: attachments.fileName,
         fileSize: attachments.fileSize,
         mimeType: attachments.mimeType,
+        designMeta: artifactVersions.designMeta,
       })
       .from(artifactVersions)
       .innerJoin(
@@ -166,6 +168,9 @@ export async function getMessagesCore({
   const artifactByGeneration = new Map<string, ArtifactDescriptor>()
   for (const row of artifactRows) {
     if (!isValidMimeForArtifactKind(row.kind, row.mimeType)) continue
+    const parsedMeta = row.designMeta
+      ? designMetaSchema.safeParse(row.designMeta)
+      : null
     artifactByGeneration.set(row.generationId, {
       artifactId: row.artifactId,
       versionId: row.versionId,
@@ -179,6 +184,7 @@ export async function getMessagesCore({
       version: row.version,
       modelId: row.modelId,
       routerModelId: row.routerModelId,
+      ...(parsedMeta?.success ? { designMeta: parsedMeta.data } : {}),
     })
   }
   const sourcesByGeneration = new Map<string, typeof webSourceRows>()

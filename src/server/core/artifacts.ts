@@ -2,7 +2,10 @@ import type { ModelMessage } from 'ai'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
 import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
-import { isNativeDocumentKind } from '../../lib/artifacts/contracts'
+import {
+  isDesignCanvasKind,
+  isNativeDocumentKind,
+} from '../../lib/artifacts/contracts'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
 import { getAuthSession } from '../../lib/auth/session'
 import { assertSkillAvailable } from '../../lib/chat/skill-availability'
@@ -176,6 +179,13 @@ async function retryArtifactWithinCapacity(
   if (cur < cost) throwZonaError('ERR-019')
 
   const isRevision = Boolean(gen.sourceArtifactId && gen.sourceVersionId)
+  if (isRevision && isDesignCanvasKind(profile.kind)) {
+    throw new AppError(
+      'Edit kontekstual Design Canvas belum tersedia pada tahap ini.',
+      400,
+      'ERR-003',
+    )
+  }
   let revisionSource:
     | {
         artifactId: string

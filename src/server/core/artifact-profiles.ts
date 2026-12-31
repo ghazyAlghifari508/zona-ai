@@ -20,8 +20,24 @@ import {
   validatePlanContent,
 } from '../../lib/ai/prd-artifact'
 import { buildSystemPrompt } from '../../lib/ai/system-prompt'
-import type { LegacyArtifactKind } from '../../lib/artifacts/contracts'
+import type {
+  DesignCanvasKind,
+  LegacyArtifactKind,
+} from '../../lib/artifacts/contracts'
 import type { ArtifactKind } from '../../lib/chat/skills'
+import {
+  buildDesignArtifactFileName,
+  buildDesignMeta,
+  DESIGN_CANVAS_MIME_TYPE,
+  DESIGN_MAX_ARTIFACT_BYTES,
+  type DesignMeta,
+} from '../../lib/design/contracts'
+import { buildDesignCanvasCorrectionSystemPrompt } from '../../lib/design/prompt'
+import {
+  detectDesignFrameSection,
+  parseDesignCanvasPayload,
+  validateDesignCanvasPayload,
+} from '../../lib/design/protocol'
 import {
   ARTIFACT_TITLE_MAX_LENGTH,
   MAX_ARTIFACT_VERSION_BYTES,
@@ -39,6 +55,7 @@ export type ValidatedArtifact = {
   fileSize: number
   summary: string
   title: string
+  designMeta?: DesignMeta
 }
 
 function normalizeArtifactTitle(raw: string): string | null {
@@ -55,11 +72,11 @@ function extractArtifactTitle(markdown: string): string | null {
 
 export type ArtifactProfile = {
   kind: ArtifactKind
-  skillId: 'prd-plan' | 'agent-skill' | 'checklist'
+  skillId: 'prd-plan' | 'agent-skill' | 'checklist' | 'design-canvas'
   rateLimitKey: string
   rateLimitPerMinute: number
   maxBytes: number
-  mimeType: 'text/markdown'
+  mimeType: 'text/markdown' | typeof DESIGN_CANVAS_MIME_TYPE
   buildSystemPrompt: (input: {
     userContent: string
     ragSuffix: string
@@ -258,8 +275,59 @@ export const checklistProfile: ArtifactProfile = {
   failureMessage: 'Gagal menghasilkan Checklist.',
 }
 
-export const ARTIFACT_PROFILES: Record<LegacyArtifactKind, ArtifactProfile> = {
+export const designCanvasProfile: ArtifactProfile = {
+  kind: 'design-canvas',
+  skillId: 'design-canvas',
+  rateLimitKey: 'design-canvas',
+  rateLimitPerMinute: RATE_LIMIT_PRD_PER_MINUTE,
+  maxBytes: DESIGN_MAX_ARTIFACT_BYTES,
+  mimeType: DESIGN_CANVAS_MIME_TYPE,
+  buildSystemPrompt: ({ ragSuffix }) =>
+    createArtifactPrompt(
+      `${buildSystemPrompt({ skillId: 'design-canvas', hasWebSources: false })}${ragSuffix}`,
+    ),
+  buildRevisionSystemPrompt: () => {
+    throw new Error(
+      'Design Canvas contextual revision is not supported in Phase 04.',
+    )
+  },
+  buildCorrectionSystemPrompt: (issues) =>
+    [
+      buildSystemPrompt({ skillId: 'design-canvas', hasWebSources: false }),
+      buildDesignCanvasCorrectionSystemPrompt(issues),
+    ].join('\n\n'),
+  detectSection: (fullText) => detectDesignFrameSection(fullText) ?? undefined,
+  validate: validateDesignCanvasPayload,
+  buildArtifact: (fullText, _userContent, assistantText) => {
+    const parsed = parseDesignCanvasPayload(fullText)
+    if (!parsed.ok) return null
+    const title = normalizeArtifactTitle(parsed.document.title)
+    if (!title) return null
+    const normalizedDoc = { ...parsed.document, title }
+    const serialized = JSON.stringify(normalizedDoc)
+    return {
+      markdown: serialized,
+      fileName: sanitizeFilename(buildDesignArtifactFileName(title)),
+      fileSize: Buffer.byteLength(serialized, 'utf8'),
+      summary: assistantText,
+      title,
+      designMeta: buildDesignMeta(normalizedDoc),
+    }
+  },
+  validationErrorMessage:
+    'Format atau keamanan HTML Design Canvas dari model AI tidak valid.',
+  incompleteMessage:
+    'Design Canvas gagal dibuat. Hasil dari model tidak lengkap atau tidak dapat diproses.',
+  cancelledMessage: 'Pembuatan Design Canvas dibatalkan.',
+  failureMessage: 'Gagal menghasilkan Design Canvas.',
+}
+
+export const ARTIFACT_PROFILES: Record<
+  LegacyArtifactKind | DesignCanvasKind,
+  ArtifactProfile
+> = {
   prd: prdProfile,
   'agent-skill': agentSkillProfile,
   checklist: checklistProfile,
+  'design-canvas': designCanvasProfile,
 }
