@@ -330,6 +330,17 @@ export async function getAttachmentCore({
     .limit(1)
   if (!conv || conv.userId !== userId)
     throw httpError(403, 'Akses ditolak.', 'ERR-004')
+  if (
+    att.processingStatus === 'writing' ||
+    att.processingStatus === 'compensating' ||
+    att.processingStatus === 'cleanup_failed'
+  ) {
+    throw httpError(
+      409,
+      'File belum siap diunduh. Silakan coba lagi sebentar.',
+      'ERR-013',
+    )
+  }
 
   const { body } = await getObject({
     bucket: att.r2Bucket,
