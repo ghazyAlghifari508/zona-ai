@@ -49,6 +49,7 @@ export function buildDesignCanvasSystemPrompt(): string {
     '- NO http-equiv, srcdoc, formaction, target, download, ping, srcset, method, enctype, or crossorigin attributes.',
     '- Use system font stacks (e.g. Georgia, "Times New Roman", serif or system-ui, -apple-system, "Segoe UI", sans-serif) and crisp inline <svg> illustrations/icons (xmlns="http://www.w3.org/2000/svg") instead of external images or external font CDNs.',
     '- Keep each frame HTML under 128 KB and all frames combined under 512 KB. Produce complete, un-truncated documents.',
+    '- Keep markup, inline CSS, and inline SVGs crisp and concise (aim for compact layouts around 4-9 KB per frame using simple geometric SVGs rather than lengthy path illustrations) so multi-frame designs finish cleanly without timing out or truncating.',
     '- All buttons, links, and forms represent static prototype UI; never claim backend execution.',
   ].join('\n')
 }
