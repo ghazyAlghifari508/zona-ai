@@ -21,6 +21,11 @@ import {
   users,
 } from '../../src/lib/db/schema'
 import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
+import {
+  artifactResponseFixture,
+  isTitleFixtureRequest,
+  selectArtifactCompareModels,
+} from './artifact-fixtures'
 
 vi.mock('../../src/lib/r2/client', () => ({
   putObject: vi.fn(async () => {}),
@@ -53,6 +58,7 @@ const CHECKLIST_VALID = JSON.stringify({
 
 let outputQueue: string[] = []
 let delayQueue: number[] = []
+let artifactCallIndex = 0
 const nextUsage = { inputTokens: 5, outputTokens: 10, totalTokens: 15 }
 
 function __setOutputs(outputs: string[]) {
@@ -64,16 +70,18 @@ function __setDelays(delays: number[]) {
 }
 
 const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
-  const callIndex = mockStreamText.mock.calls.length - 1
-  const output = outputQueue[callIndex] ?? CHECKLIST_VALID
-  const delayMs = delayQueue[callIndex] ?? 0
+  const titleRequest = isTitleFixtureRequest(opts)
+  const callIndex = titleRequest ? -1 : artifactCallIndex++
+  const output = titleRequest
+    ? 'fixture title'
+    : artifactResponseFixture(outputQueue[callIndex] ?? CHECKLIST_VALID)
+  const delayMs = titleRequest ? 0 : (delayQueue[callIndex] ?? 0)
   const onChunk = opts.onChunk as (() => void) | undefined
   if (onChunk) onChunk()
   const textStream = new ReadableStream<string>({
     start(controller) {
       const release = async () => {
-        if (delayMs > 0)
-          await new Promise((r) => setTimeout(r, delayMs))
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
         controller.enqueue(output)
         controller.close()
       }
@@ -95,10 +103,19 @@ const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
 
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
-  return { ...actual, generateText: vi.fn(async () => ({ text: '' })), streamText: mockStreamText }
+  return {
+    ...actual,
+    generateText: vi.fn(async () => ({ text: '' })),
+    streamText: mockStreamText,
+  }
 })
 
-const COMPARE_USERS = ['compare-artifact-1', 'compare-artifact-2', 'compare-artifact-3', 'compare-artifact-4']
+const COMPARE_USERS = [
+  'compare-artifact-1',
+  'compare-artifact-2',
+  'compare-artifact-3',
+  'compare-artifact-4',
+]
 
 const FOUR_MODELS = [
   'gcli/grok-4.7',
@@ -106,7 +123,6 @@ const FOUR_MODELS = [
   'gh/gpt-4.1',
   'tokenharbor/mimo-v2.6-flash:free',
 ]
-const FOUR_MODEL_COST = 6 + 15 + 3 + 3
 
 async function cleanUser(userId: string) {
   await db.delete(usageRecords).where(eq(usageRecords.userId, userId))
@@ -144,7 +160,9 @@ async function cleanUser(userId: string) {
   await db.delete(users).where(eq(users.id, userId))
 }
 
-async function readArtifactEvents(res: Response): Promise<ArtifactStreamEvent[]> {
+async function readArtifactEvents(
+  res: Response,
+): Promise<ArtifactStreamEvent[]> {
   const text = await res.text()
   const events: ArtifactStreamEvent[] = []
   for (const frame of text.split('\n\n')) {
@@ -288,8 +306,15 @@ describe('compareArtifactSchema', () => {
 })
 
 describe.sequential('generateCompareArtifactsCore', () => {
+  let fourModels: string[] = []
+  let fourModelCost = 0
+
   beforeEach(async () => {
     resetRateLimitForTest()
+    artifactCallIndex = 0
+    const models = await selectArtifactCompareModels(4)
+    fourModels = models.map((model) => model.modelId)
+    fourModelCost = models.reduce((total, model) => total + model.cost, 0)
     outputQueue = []
     delayQueue = []
     for (const id of COMPARE_USERS) {
@@ -325,10 +350,15 @@ describe.sequential('generateCompareArtifactsCore', () => {
     const { generateCompareArtifactsCore } = await import(
       '../../src/server/core/artifact-generation'
     )
-    __setOutputs([CHECKLIST_VALID, CHECKLIST_VALID, CHECKLIST_VALID, CHECKLIST_VALID])
+    __setOutputs([
+      CHECKLIST_VALID,
+      CHECKLIST_VALID,
+      CHECKLIST_VALID,
+      CHECKLIST_VALID,
+    ])
     const res = await generateCompareArtifactsCore({
       data: {
-        modelIds: FOUR_MODELS,
+        modelIds: fourModels,
         content: 'Buatkan checklist compare',
         operation: { type: 'create', skillId: 'checklist' },
       },
@@ -379,7 +409,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
     expect(requestIds.size).toBe(1)
     expect(gens.every((g) => g.status === 'completed')).toBe(true)
     const [user] = await db.select().from(users).where(eq(users.id, USER))
-    expect(user.credits).toBe(1000 - FOUR_MODEL_COST)
+    expect(user.credits).toBe(1000 - fourModelCost)
   })
 
   it('two revision targets across four models plan eight generations and two comparison runs with fork lineage', async () => {
@@ -397,13 +427,19 @@ describe.sequential('generateCompareArtifactsCore', () => {
     const res = await generateCompareArtifactsCore({
       data: {
         conversationId: seed.convId,
-        modelIds: FOUR_MODELS,
+        modelIds: fourModels,
         content: 'Revisi compare',
         operation: {
           type: 'revise',
           targets: [
-            { artifactId: seed.first.artifactId, versionId: seed.first.versionId },
-            { artifactId: seed.second.artifactId, versionId: seed.second.versionId },
+            {
+              artifactId: seed.first.artifactId,
+              versionId: seed.first.versionId,
+            },
+            {
+              artifactId: seed.second.artifactId,
+              versionId: seed.second.versionId,
+            },
           ],
         },
       },
@@ -421,7 +457,9 @@ describe.sequential('generateCompareArtifactsCore', () => {
       expect(e.operation).toBe('fork')
     }
     const versions = await db.select().from(artifactVersions)
-    const forks = versions.filter((v) => v.version === 1 && v.sourceVersionId !== null)
+    const forks = versions.filter(
+      (v) => v.version === 1 && v.sourceVersionId !== null,
+    )
     expect(forks.length).toBeGreaterThanOrEqual(8)
     await pollComparisonTerminal(runIds)
     for (const runId of runIds) {
@@ -448,16 +486,23 @@ describe.sequential('generateCompareArtifactsCore', () => {
     const { generateCompareArtifactsCore } = await import(
       '../../src/server/core/artifact-generation'
     )
-    __setOutputs([CHECKLIST_VALID, 'bukan checklist valid', CHECKLIST_VALID, CHECKLIST_VALID])
+    __setOutputs([
+      CHECKLIST_VALID,
+      'bukan checklist valid',
+      CHECKLIST_VALID,
+      CHECKLIST_VALID,
+    ])
     const res = await generateCompareArtifactsCore({
       data: {
-        modelIds: FOUR_MODELS,
+        modelIds: fourModels,
         content: 'Partial failure compare',
         operation: { type: 'create', skillId: 'checklist' },
       },
       request: userRequest(USER),
     })
-    const runIds = (res.headers.get('X-Comparison-Run-Ids') as string).split(',')
+    const runIds = (res.headers.get('X-Comparison-Run-Ids') as string).split(
+      ',',
+    )
     const events = await readArtifactEvents(res)
     expect(events.filter((e) => e.type === 'artifact-created')).toHaveLength(3)
     expect(events.some((e) => e.type === 'artifact-error')).toBe(true)
@@ -479,13 +524,71 @@ describe.sequential('generateCompareArtifactsCore', () => {
       .where(eq(creditTransactions.userId, USER))
     const failed = gens.find((g) => g.status === 'failed')
     expect(
-      txs.filter((t) => t.generationRunId === failed?.id && t.type === 'refund'),
+      txs.filter(
+        (t) => t.generationRunId === failed?.id && t.type === 'refund',
+      ),
     ).toHaveLength(1)
     for (const ok of gens.filter((g) => g.status === 'completed')) {
       expect(
         txs.filter((t) => t.generationRunId === ok.id && t.type === 'refund'),
       ).toHaveLength(0)
     }
+  })
+
+  it('retries a failed compare revision as a fork without replacing the source artifact', async () => {
+    const USER = COMPARE_USERS[2]
+    const seed = await seedChecklistPair(USER)
+    const r2 = await import('../../src/lib/r2/client')
+    vi.mocked(r2.getObject).mockResolvedValue({
+      body: Buffer.from('# Seed\n\n- [ ] Sahur\n- [ ] Subuh\n', 'utf8'),
+      contentType: 'text/markdown',
+    })
+    const { generateCompareArtifactsCore } = await import(
+      '../../src/server/core/artifact-generation'
+    )
+    const { retryArtifactGenerationCore } = await import(
+      '../../src/server/core/artifacts'
+    )
+    __setOutputs(['invalid-checklist', CHECKLIST_VALID])
+    const response = await generateCompareArtifactsCore({
+      data: {
+        conversationId: seed.convId,
+        modelIds: fourModels.slice(0, 2),
+        content: 'Revise fixture',
+        operation: {
+          type: 'revise',
+          targets: [
+            {
+              artifactId: seed.first.artifactId,
+              versionId: seed.first.versionId,
+            },
+          ],
+        },
+      },
+      request: userRequest(USER),
+    })
+    const events = await readArtifactEvents(response)
+    const failed = events.find((event) => event.type === 'artifact-error')
+    if (failed?.type !== 'artifact-error')
+      throw new Error('missing failed compare generation')
+    const retry = await retryArtifactGenerationCore({
+      generationId: failed.generationId,
+      request: userRequest(USER),
+    })
+    const retriedEvents = await readArtifactEvents(retry)
+    const created = retriedEvents.find(
+      (event) => event.type === 'artifact-created',
+    )
+    if (created?.type !== 'artifact-created')
+      throw new Error('missing retried fork')
+    expect(created.operation).toBe('fork')
+    expect(created.comparisonRunId).toBe(failed.comparisonRunId)
+    expect(created.artifactId).not.toBe(seed.first.artifactId)
+    const [source] = await db
+      .select()
+      .from(artifacts)
+      .where(eq(artifacts.id, seed.first.artifactId))
+    expect(source.currentVersionId).toBe(seed.first.versionId)
   })
 
   it('comparison status finalizes only after every worker is terminal', async () => {
@@ -497,13 +600,15 @@ describe.sequential('generateCompareArtifactsCore', () => {
     __setDelays([0, 1200])
     const res = await generateCompareArtifactsCore({
       data: {
-        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        modelIds: fourModels.slice(0, 2),
         content: 'Barrier compare',
         operation: { type: 'create', skillId: 'checklist' },
       },
       request: userRequest(USER),
     })
-    const runIds = (res.headers.get('X-Comparison-Run-Ids') as string).split(',')
+    const runIds = (res.headers.get('X-Comparison-Run-Ids') as string).split(
+      ',',
+    )
     const [early] = await db
       .select()
       .from(comparisonRuns)
@@ -526,7 +631,11 @@ describe.sequential('generateCompareArtifactsCore', () => {
 
   it('insufficient credits creates no conversation, generations, comparison runs, deductions, messages, or R2 writes', async () => {
     const USER = COMPARE_USERS[0]
-    await db.update(users).set({ credits: 5 }).where(eq(users.id, USER))
+    const insufficientBalance = fourModelCost - 1
+    await db
+      .update(users)
+      .set({ credits: insufficientBalance })
+      .where(eq(users.id, USER))
     const r2 = await import('../../src/lib/r2/client')
     const convsBefore = await db
       .select({ id: conversations.id })
@@ -538,7 +647,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
     await expect(
       generateCompareArtifactsCore({
         data: {
-          modelIds: FOUR_MODELS,
+          modelIds: fourModels,
           content: 'Too expensive',
           operation: { type: 'create', skillId: 'checklist' },
         },
@@ -557,7 +666,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
       .where(eq(creditTransactions.userId, USER))
     expect(txs).toHaveLength(0)
     const [user] = await db.select().from(users).where(eq(users.id, USER))
-    expect(user.credits).toBe(5)
+    expect(user.credits).toBe(insufficientBalance)
   })
 
   it('rejects non-compare artifact skills in compare', async () => {
@@ -568,7 +677,7 @@ describe.sequential('generateCompareArtifactsCore', () => {
     await expect(
       generateCompareArtifactsCore({
         data: {
-          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+          modelIds: fourModels.slice(0, 2),
           content: 'PRD compare blocked',
           operation: { type: 'create', skillId: 'prd-plan' },
         },

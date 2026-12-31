@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { reserveGenerationBatchCredits } from '../../lib/ai/credits'
 import { withInferenceCapacity } from '../../lib/ai/inference-capacity'
 import { checkUserNotBanned } from '../../lib/auth/admin-guard'
@@ -233,18 +233,45 @@ async function retryArtifactWithinCapacity(
   const aiMessages: ModelMessage[] = await buildModelHistory(gen.conversationId)
 
   const preflight = await db.transaction(async (tx) => {
-    const [newMsg] = await tx
-      .insert(messages)
-      .values({
-        conversationId: gen.conversationId,
-        role: 'assistant',
-        content: '',
-      })
-      .returning()
+    await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(eq(messages.id, gen.messageId))
+      .for('update')
+    const [latest] = await tx
+      .select({ id: generationRuns.id })
+      .from(generationRuns)
+      .where(
+        and(
+          gen.comparisonRunId
+            ? eq(generationRuns.comparisonRunId, gen.comparisonRunId)
+            : eq(generationRuns.messageId, gen.messageId),
+          eq(generationRuns.modelId, gen.modelId),
+          gen.sourceArtifactId
+            ? eq(generationRuns.sourceArtifactId, gen.sourceArtifactId)
+            : isNull(generationRuns.sourceArtifactId),
+        ),
+      )
+      .orderBy(desc(generationRuns.createdAt), desc(generationRuns.id))
+      .limit(1)
+    if (latest?.id !== gen.id)
+      throw new AppError('Generation already retried', 409, 'ERR-003')
+    let messageId = gen.messageId
+    if (gen.comparisonRunId) {
+      const [newMsg] = await tx
+        .insert(messages)
+        .values({
+          conversationId: gen.conversationId,
+          role: 'assistant',
+          content: '',
+        })
+        .returning({ id: messages.id })
+      messageId = newMsg.id
+    }
     const newGenId = crypto.randomUUID()
     await tx.insert(generationRuns).values({
       id: newGenId,
-      messageId: newMsg.id,
+      messageId,
       requestMessageId: requestId,
       comparisonRunId: gen.comparisonRunId,
       conversationId: gen.conversationId,
@@ -263,16 +290,21 @@ async function retryArtifactWithinCapacity(
         { generationRunId: newGenId, modelId: gen.modelId, amount: cost },
       ],
     })
-    return { newMsgId: newMsg.id, newGenId }
+    return { messageId, newGenId }
   })
 
   return executeArtifactGeneration({
     signal,
     profile,
-    operation: isRevision ? 'revise' : 'create',
+    operation: isRevision
+      ? gen.comparisonRunId
+        ? 'fork'
+        : 'revise'
+      : 'create',
     userId,
     convId: gen.conversationId,
-    assistantMsgId: preflight.newMsgId,
+    assistantMsgId: preflight.messageId,
+    ...(gen.comparisonRunId ? { comparisonRunId: gen.comparisonRunId } : {}),
     genId: preflight.newGenId,
     modelId: gen.modelId,
     routerModelId,

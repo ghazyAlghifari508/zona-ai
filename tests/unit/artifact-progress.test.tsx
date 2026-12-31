@@ -41,16 +41,18 @@ describe('ArtifactProgress', () => {
     expect(text).not.toContain('PRD')
   })
 
-  it('renders completed and failed states', () => {
+  it('removes loading UI on completion and renders failures', () => {
     const { unmount } = render(
       <ArtifactProgress kind="prd" phase="completed" />,
     )
-    expect(
-      screen.getByTestId('artifact-progress').getAttribute('data-phase'),
-    ).toBe('completed')
+    expect(screen.queryByTestId('artifact-progress')).toBeNull()
     unmount()
     render(
-      <ArtifactProgress kind="agent-skill" phase="failed" errorMessage="boom" />,
+      <ArtifactProgress
+        kind="agent-skill"
+        phase="failed"
+        errorMessage="boom"
+      />,
     )
     expect(screen.getByTestId('artifact-progress-text').textContent).toContain(
       'boom',

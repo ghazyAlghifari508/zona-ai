@@ -15,13 +15,14 @@ import {
   messages,
   users,
 } from '../../src/lib/db/schema'
+import { selectArtifactCompareModels } from './artifact-fixtures'
 
 const USER_ID = 'artifact-context-owner'
 const USER_EMAIL = 'artifact-context-owner@example.com'
 
 const capturedChatMessages: Array<unknown> = []
 const capturedChatSystems: Array<unknown> = []
-let r2Storage = new Map<string, Buffer>()
+const r2Storage = new Map<string, Buffer>()
 
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
@@ -52,7 +53,8 @@ vi.mock('ai', async () => {
         }),
         toUIMessageStreamResponse: (init?: {
           headers?: Record<string, string>
-        }) => new Response('Context answer response', { headers: init?.headers }),
+        }) =>
+          new Response('Context answer response', { headers: init?.headers }),
         toTextStreamResponse: () => new Response('Context answer response'),
       }
     }),
@@ -253,8 +255,12 @@ async function seedArtifactWithTwoVersions(
 }
 
 describe('artifact context injection in chat and compare', () => {
+  let modelIds: string[] = []
   beforeAll(async () => {
     await resetOwner()
+    modelIds = (await selectArtifactCompareModels(2)).map(
+      (model) => model.modelId,
+    )
   })
 
   afterAll(async () => {
@@ -264,10 +270,7 @@ describe('artifact context injection in chat and compare', () => {
   it('injects the exact selected version bytes from R2 into streamText', async () => {
     const { sendMessageCore } = await import('../../src/server/core/chat')
     const conversationId = await createConversation()
-    const seeded = await seedArtifactWithTwoVersions(
-      conversationId,
-      'ExactPRD',
-    )
+    const seeded = await seedArtifactWithTwoVersions(conversationId, 'ExactPRD')
 
     capturedChatMessages.length = 0
     // Request specifically version 1 (not the latest version 2)
@@ -361,7 +364,7 @@ describe('artifact context injection in chat and compare', () => {
     await sendCompareMessageCore({
       data: {
         conversationId,
-        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        modelIds,
         content: 'Analyze this doc with both models',
         artifactMentions: [
           {
@@ -444,9 +447,7 @@ describe('artifact context injection in chat and compare', () => {
     })
 
     expect(capturedChatSystems.length).toBeGreaterThan(0)
-    const system = String(
-      capturedChatSystems[capturedChatSystems.length - 1],
-    )
+    const system = String(capturedChatSystems[capturedChatSystems.length - 1])
     expect(system).toContain('CatalogDoc')
     expect(system).toContain('The following artifacts currently exist')
     expect(system).not.toContain('Exact Version 1 Content')
@@ -455,7 +456,10 @@ describe('artifact context injection in chat and compare', () => {
   it('never creates new artifact versions or changes currentVersionId on context mentions', async () => {
     const { sendMessageCore } = await import('../../src/server/core/chat')
     const conversationId = await createConversation()
-    const doc = await seedArtifactWithTwoVersions(conversationId, 'NoSideEffect')
+    const doc = await seedArtifactWithTwoVersions(
+      conversationId,
+      'NoSideEffect',
+    )
 
     const [beforeArtifact] = await db
       .select()
@@ -554,7 +558,7 @@ describe('artifact context injection in chat and compare', () => {
     const compareRes = await sendCompareMessageCore({
       data: {
         conversationId,
-        modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+        modelIds,
         content: 'Compare chat prompt',
       },
       request: new Request('http://localhost:3000/api/chat/compare', {

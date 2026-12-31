@@ -1,9 +1,11 @@
 import {
+  Cancel01Icon,
   CheckmarkCircle02Icon,
   Copy01Icon,
   Download01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
 import {
   findCatalogEntry,
@@ -23,6 +25,8 @@ export type ArtifactHeaderProps = {
   onVersionChange: (input: { artifactId: string; versionId: string }) => void
   onCloseTab?: (artifactId: string) => void
   onClosePanel?: () => void
+  expanded?: boolean
+  onToggleExpanded?: () => void
   onCopy: (source: string) => void
   onAddMention?: (input: {
     artifactId: string
@@ -38,6 +42,9 @@ export function ArtifactHeader({
   source,
   onVersionChange,
   onCopy,
+  onClosePanel,
+  expanded = false,
+  onToggleExpanded,
 }: ArtifactHeaderProps) {
   const catalog = useModelCatalog()
   const [copied, setCopied] = useState(false)
@@ -182,6 +189,35 @@ export function ArtifactHeader({
               strokeWidth={1.75}
               aria-hidden="true"
             />
+          </button>
+        )}
+        {onToggleExpanded && (
+          <button
+            type="button"
+            aria-label={
+              expanded ? 'Restore artifact panel' : 'Expand artifact panel'
+            }
+            title={expanded ? 'Kembalikan ukuran panel' : 'Perluas panel'}
+            aria-pressed={expanded}
+            onClick={onToggleExpanded}
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded text-stone hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-notion-blue xl:inline-flex"
+          >
+            {expanded ? (
+              <Minimize2 size={14} aria-hidden="true" />
+            ) : (
+              <Maximize2 size={14} aria-hidden="true" />
+            )}
+          </button>
+        )}
+        {onClosePanel && (
+          <button
+            type="button"
+            aria-label="Close artifact panel"
+            title="Tutup panel artifact"
+            onClick={onClosePanel}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-stone hover:bg-ink/5 hover:text-ink focus-visible:outline-2 focus-visible:outline-notion-blue"
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={14} aria-hidden="true" />
           </button>
         )}
       </div>

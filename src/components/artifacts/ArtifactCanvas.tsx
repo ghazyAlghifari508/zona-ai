@@ -7,6 +7,7 @@ import {
 } from 'react'
 import { MarkdownContent } from '@/components/chat/MarkdownContent'
 import {
+  getArtifactChecklistProgress,
   getStoredArtifactChecklist,
   setStoredArtifactChecklist,
 } from '@/lib/artifacts/checklist-toggle'
@@ -27,6 +28,8 @@ export type ArtifactCanvasProps = {
   onVersionChange: (input: { artifactId: string; versionId: string }) => void
   onCloseTab: (artifactId: string) => void
   onClosePanel: () => void
+  expanded?: boolean
+  onToggleExpanded?: () => void
   onBackToChat: () => void
   onCopy: (source: string) => void
   onRememberScroll: (input: {
@@ -49,6 +52,8 @@ export function ArtifactCanvas({
   onVersionChange,
   onCloseTab,
   onClosePanel,
+  expanded,
+  onToggleExpanded,
   onBackToChat,
   onCopy,
   onRememberScroll,
@@ -87,6 +92,8 @@ export function ArtifactCanvas({
       onVersionChange={onVersionChange}
       onCloseTab={onCloseTab}
       onClosePanel={onClosePanel}
+      expanded={expanded}
+      onToggleExpanded={onToggleExpanded}
       onBackToChat={onBackToChat}
       onCopy={onCopy}
       onRememberScroll={onRememberScroll}
@@ -104,6 +111,8 @@ function ActiveArtifactCanvas({
   onVersionChange,
   onCloseTab,
   onClosePanel,
+  expanded,
+  onToggleExpanded,
   onBackToChat,
   onCopy,
   onRememberScroll,
@@ -117,6 +126,8 @@ function ActiveArtifactCanvas({
   onVersionChange: (input: { artifactId: string; versionId: string }) => void
   onCloseTab: (artifactId: string) => void
   onClosePanel: () => void
+  expanded?: boolean
+  onToggleExpanded?: () => void
   onBackToChat: () => void
   onCopy: (source: string) => void
   onRememberScroll: (input: {
@@ -155,6 +166,17 @@ function ActiveArtifactCanvas({
   }, [activeSummary.artifactId, activeVersionId])
 
   const activeSource = content.source ?? ''
+  const previewSource =
+    activeSummary.kind === 'agent-skill'
+      ? activeSource.replace(
+          /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/,
+          '',
+        )
+      : activeSource
+  const checklistProgress =
+    activeSummary.kind === 'checklist'
+      ? getArtifactChecklistProgress(activeSource, checklistState)
+      : null
 
   const handleToggleTask = (itemId: string, nextChecked: boolean) => {
     setChecklistState((prev) => {
@@ -247,6 +269,8 @@ function ActiveArtifactCanvas({
           onVersionChange={handleVersionChange}
           onCloseTab={handleCloseTab}
           onClosePanel={onClosePanel}
+          expanded={expanded}
+          onToggleExpanded={onToggleExpanded}
           onCopy={onCopy}
           onAddMention={onAddMention}
         />
@@ -275,11 +299,27 @@ function ActiveArtifactCanvas({
             </button>
           </div>
         ) : (
-          <MarkdownContent
-            text={activeSource}
-            taskOverrides={checklistState}
-            onToggleTask={handleToggleTask}
-          />
+          <>
+            {checklistProgress && checklistProgress.total > 0 && (
+              <div className="mb-4 flex items-center gap-3 text-[12px] text-stone">
+                <progress
+                  aria-label="Checklist progress"
+                  value={checklistProgress.completed}
+                  max={checklistProgress.total}
+                  className="h-1.5 min-w-0 flex-1 accent-notion-blue"
+                />
+                <span aria-live="polite">
+                  {checklistProgress.completed}/{checklistProgress.total}{' '}
+                  selesai
+                </span>
+              </div>
+            )}
+            <MarkdownContent
+              text={previewSource}
+              taskOverrides={checklistState}
+              onToggleTask={handleToggleTask}
+            />
+          </>
         )}
       </div>
     </section>

@@ -220,7 +220,9 @@ function applyArtifactEventToMessage(
   return {
     ...message,
     artifactGenerations: generations,
-    ...(event.type === 'artifact-created' && artifact ? { artifact } : {}),
+    ...(event.type === 'artifact-created' && artifact && message.artifactStatus
+      ? { artifact }
+      : {}),
     ...(event.type === 'artifact-created' ? { artifactKind: event.kind } : {}),
   }
 }
@@ -519,6 +521,7 @@ function ChatThread() {
   const [artifactWorkspace, setArtifactWorkspace] = useState(() =>
     createInitialArtifactWorkspace(),
   )
+  const [artifactPanelExpanded, setArtifactPanelExpanded] = useState(false)
   const artifactSummariesQuery = useQuery({
     queryKey: ['conversation-artifacts', conversationId],
     queryFn: () => listConversationArtifacts({ data: { conversationId } }),
@@ -1177,14 +1180,18 @@ function ChatThread() {
           m.id === assistantId
             ? {
                 ...m,
-                artifactStatus: 'failed',
                 errorMessage: humanizeGenerationError(err).userMessage,
                 artifactGenerations: (m.artifactGenerations ?? []).map(
-                  (generation) => ({
-                    ...generation,
-                    phase: 'failed',
-                    errorMessage: humanizeGenerationError(err).userMessage,
-                  }),
+                  (generation) =>
+                    generation.phase === 'completed' ||
+                    generation.phase === 'cancelled'
+                      ? generation
+                      : {
+                          ...generation,
+                          phase: 'failed',
+                          errorMessage:
+                            humanizeGenerationError(err).userMessage,
+                        },
                 ),
                 streaming: false,
               }
@@ -3177,48 +3184,80 @@ function ChatThread() {
 
   const handleRetryArtifact = async (failedGenId: string) => {
     if (isStreaming) return
-    const retryAckId = crypto.randomUUID()
-    const failedMsg = messages.find((m) => m.generationRunId === failedGenId)
-    const kind = failedMsg?.artifactKind ?? 'prd'
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: retryAckId,
-        role: 'assistant',
-        content: '',
-        modelId: failedMsg?.modelId,
-        streaming: true,
-        artifactStatus: 'preparing',
-        artifactKind: kind,
-        generationRunId: failedGenId,
-      } satisfies ChatMessage,
-    ])
+    const failedMsg = messages.find(
+      (m) =>
+        m.generationRunId === failedGenId ||
+        m.artifactGenerations?.some(
+          (generation) => generation.id === failedGenId,
+        ),
+    )
+    if (!failedMsg || failedGenId.startsWith('pending:')) return
+    const failedGeneration = failedMsg.artifactGenerations?.find(
+      (generation) => generation.id === failedGenId,
+    )
+    const pending: ChatMessageArtifactGeneration = {
+      ...failedGeneration,
+      id: failedGenId,
+      kind: failedGeneration?.kind ?? failedMsg.artifactKind ?? 'prd',
+      phase: 'preparing',
+      assistantText: '',
+      errorMessage: undefined,
+      artifact: undefined,
+    }
+    const updateMessage = (update: (message: ChatMessage) => ChatMessage) =>
+      setMessages((previous) =>
+        previous.map((message) =>
+          message.id === failedMsg.id ? update(message) : message,
+        ),
+      )
+    updateMessage((message) => ({
+      ...message,
+      streaming: true,
+      artifactStatus: undefined,
+      artifact: undefined,
+      errorMessage: undefined,
+      artifactGenerations: failedGeneration
+        ? message.artifactGenerations?.map((generation) =>
+            generation.id === failedGenId ? pending : generation,
+          )
+        : [pending],
+    }))
+    let activeGenId = failedGenId
+    const failRetry = (messageText: string) =>
+      updateMessage((message) => ({
+        ...message,
+        streaming: false,
+        artifactGenerations: message.artifactGenerations?.map((generation) =>
+          generation.id === activeGenId
+            ? { ...generation, phase: 'failed', errorMessage: messageText }
+            : generation,
+        ),
+      }))
     setIsStreaming(true)
-    setGenerationId(failedGenId)
+    setGenerationId(null)
     try {
       const response = (await retryGeneration({
         data: { generationId: failedGenId },
       })) as Response
       const routerModelId = response.headers.get('X-Router-Model-Id')
-      if (routerModelId) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === retryAckId ? { ...m, routerModelId } : m)),
-        )
-      }
+      activeGenId = response.headers.get('X-Generation-Id') ?? failedGenId
+      setGenerationId(activeGenId)
+      updateMessage((message) => ({
+        ...message,
+        ...(routerModelId ? { routerModelId } : {}),
+        generationRunId:
+          message.generationRunId === failedGenId
+            ? activeGenId
+            : message.generationRunId,
+        artifactGenerations: message.artifactGenerations?.map((generation) =>
+          generation.id === failedGenId
+            ? { ...generation, id: activeGenId }
+            : generation,
+        ),
+      }))
       const reader = response.body?.getReader()
       if (!reader) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === retryAckId
-              ? {
-                  ...m,
-                  artifactStatus: 'failed',
-                  errorMessage: 'Gagal menjalankan ulang pembuatan.',
-                  streaming: false,
-                }
-              : m,
-          ),
-        )
+        failRetry('Gagal menjalankan ulang pembuatan.')
         return
       }
       const decoder = new TextDecoder()
@@ -3228,57 +3267,16 @@ function ChatThread() {
             event.type === 'artifact-created'
               ? mergeCreatedArtifact(event)
               : undefined
-          setMessages((prev) =>
-            prev.map((message) => {
-              if (message.id !== retryAckId) return message
-              const updated = applyArtifactEventToMessage(
-                message,
-                event,
-                descriptor,
-              )
-              if (event.type === 'artifact-status') {
-                return {
-                  ...updated,
-                  artifactStatus: event.phase,
-                  artifactSection: event.section,
-                  errorMessage: event.message,
-                  ...(event.phase === 'failed' || event.phase === 'cancelled'
-                    ? { streaming: false }
-                    : {}),
-                }
-              }
-              if (event.type === 'artifact-error') {
-                return {
-                  ...updated,
-                  artifactStatus: 'failed',
-                  errorMessage: event.message ?? event.code,
-                  streaming: false,
-                }
-              }
-              if (event.type === 'artifact-done') {
-                return {
-                  ...updated,
-                  artifactStatus: event.status,
-                  streaming: false,
-                }
-              }
-              return updated
-            }),
-          )
+          updateMessage((message) => ({
+            ...applyArtifactEventToMessage(message, event, descriptor),
+            ...(event.type === 'artifact-done' ||
+            event.type === 'artifact-error'
+              ? { streaming: false }
+              : {}),
+          }))
         },
         onError: () => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === retryAckId
-                ? {
-                    ...m,
-                    artifactStatus: 'failed' as const,
-                    errorMessage: 'Koneksi terputus saat membuat ulang.',
-                    streaming: false,
-                  }
-                : m,
-            ),
-          )
+          failRetry('Koneksi terputus saat membuat ulang.')
         },
       })
       while (true) {
@@ -3295,18 +3293,7 @@ function ChatThread() {
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
       }
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === retryAckId
-            ? {
-                ...m,
-                artifactStatus: 'failed',
-                errorMessage: humanizeGenerationError(err).userMessage,
-                streaming: false,
-              }
-            : m,
-        ),
-      )
+      failRetry(humanizeGenerationError(err).userMessage)
     } finally {
       setIsStreaming(false)
       setGenerationId(null)
@@ -3323,9 +3310,12 @@ function ChatThread() {
     setArtifactWorkspace((current) => selectArtifactVersion(current, input))
   }
   const handleCloseArtifactTab = (artifactId: string) => {
+    if (artifactWorkspace.openArtifactIds.length === 1)
+      setArtifactPanelExpanded(false)
     setArtifactWorkspace((current) => closeArtifactTab(current, artifactId))
   }
   const handleCloseArtifactPanel = () => {
+    setArtifactPanelExpanded(false)
     setArtifactWorkspace((current) => closeArtifactPanel(current))
   }
   const handleRememberArtifactScroll = (input: {
@@ -3364,6 +3354,7 @@ function ChatThread() {
         )}
         <ConversationArtifactLayout
           canvasOpen={artifactWorkspace.isArtifactPanelOpen}
+          canvasExpanded={artifactPanelExpanded}
           chatPane={
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <header
@@ -3490,6 +3481,10 @@ function ChatThread() {
               onVersionChange={handleArtifactVersionChange}
               onCloseTab={handleCloseArtifactTab}
               onClosePanel={handleCloseArtifactPanel}
+              expanded={artifactPanelExpanded}
+              onToggleExpanded={() =>
+                setArtifactPanelExpanded((current) => !current)
+              }
               onBackToChat={handleCloseArtifactPanel}
               onCopy={() => undefined}
               onRememberScroll={handleRememberArtifactScroll}

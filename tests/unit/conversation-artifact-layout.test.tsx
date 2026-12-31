@@ -70,6 +70,23 @@ describe('ConversationArtifactLayout resizable docked panel', () => {
     expect(canvasPane.style.width).toBe('620px')
   })
 
+  it('restores the resizable split when the expanded panel returns to docked mode', () => {
+    localStorage.setItem('zona_canvas_width', '620')
+    const props = {
+      canvasOpen: true,
+      chatPane: <div>Chat</div>,
+      canvasPane: <div>Artifact</div>,
+    }
+    const { rerender } = render(
+      <ConversationArtifactLayout {...props} canvasExpanded />,
+    )
+    expect(screen.queryByRole('separator')).toBeNull()
+    expect(localStorage.getItem('zona_canvas_width')).toBe('620')
+    rerender(<ConversationArtifactLayout {...props} canvasExpanded={false} />)
+    expect(screen.getByRole('separator')).toBeTruthy()
+    expect(localStorage.getItem('zona_canvas_width')).toBe('620')
+  })
+
   it('allows resizing canvas using keyboard ArrowLeft and ArrowRight', () => {
     localStorage.setItem('zona_canvas_width', '500')
 

@@ -96,7 +96,8 @@ export async function getMessagesCore({
           eq(generationFeedback.userId, session.user.id),
         ),
       )
-      .where(eq(generationRuns.conversationId, data.conversationId)),
+      .where(eq(generationRuns.conversationId, data.conversationId))
+      .orderBy(asc(generationRuns.createdAt), asc(generationRuns.id)),
     db
       .select()
       .from(webSources)

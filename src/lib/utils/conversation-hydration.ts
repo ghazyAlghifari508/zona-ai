@@ -128,10 +128,23 @@ export function hydrateMessages(messages: PersistedMessage[]): ChatMessage[] {
     const markdownAttachment = message.attachments?.find(
       (a) => a.mimeType === 'text/markdown' || a.fileName.endsWith('.md'),
     )
-    const artifactRuns = message.generationRuns.filter(
+    const allArtifactRuns = message.generationRuns.filter(
       (candidate) =>
         Boolean(candidate.artifact) ||
         artifactKindForSkill(candidate.skillId ?? 'none') !== null,
+    )
+    const artifactRuns = allArtifactRuns.filter(
+      (candidate, index) =>
+        candidate.status !== 'failed' ||
+        !allArtifactRuns
+          .slice(index + 1)
+          .some(
+            (next) =>
+              next.modelId === candidate.modelId &&
+              next.skillId === candidate.skillId &&
+              (next.sourceArtifactId ?? null) ===
+                (candidate.sourceArtifactId ?? null),
+          ),
     )
     if (!compRunId && artifactRuns.length > 0) {
       const artifactGenerations = artifactRuns.flatMap((candidate) => {

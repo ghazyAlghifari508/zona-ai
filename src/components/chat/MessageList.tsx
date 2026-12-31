@@ -625,12 +625,14 @@ const MessageItem = memo(function MessageItem({
 
   const responseRatingRunId = message.generationRunId
   const providerName = getModelProviderName(entry, message.modelId)
-  const assistantText =
-    message.content ||
-    (message.artifactGenerations ?? [])
-      .map((generation) => generation.assistantText)
-      .filter((text): text is string => Boolean(text))
-      .join('\n\n')
+  const assistantText = [
+    message.content,
+    ...(message.artifactGenerations ?? []).map(
+      (generation) => generation.assistantText,
+    ),
+  ]
+    .filter((text): text is string => Boolean(text))
+    .join('\n\n')
   const hasVisibleContent =
     (message.contentParts?.length ?? 0) > 0 ||
     hasRenderableResponseContent(assistantText, Boolean(message.streaming))
@@ -721,24 +723,26 @@ const MessageItem = memo(function MessageItem({
                   section={generation.section}
                   errorMessage={generation.errorMessage}
                 />
-                {generation.phase === 'failed' && onRetryArtifact && (
-                  <div className="sm:pl-9">
-                    <button
-                      type="button"
-                      data-testid={`artifact-retry-${generation.id}`}
-                      onClick={() => onRetryArtifact(generation.id)}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink transition-all duration-150 hover:bg-ink/5 active:scale-95"
-                    >
-                      <HugeiconsIcon
-                        icon={ReloadIcon}
-                        size={14}
-                        strokeWidth={1.75}
-                        aria-hidden="true"
-                      />
-                      Coba lagi
-                    </button>
-                  </div>
-                )}
+                {generation.phase === 'failed' &&
+                  !generation.id.startsWith('pending:') &&
+                  onRetryArtifact && (
+                    <div className="sm:pl-9">
+                      <button
+                        type="button"
+                        data-testid={`artifact-retry-${generation.id}`}
+                        onClick={() => onRetryArtifact(generation.id)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-[13px] font-medium text-ink transition-all duration-150 hover:bg-ink/5 active:scale-95"
+                      >
+                        <HugeiconsIcon
+                          icon={ReloadIcon}
+                          size={14}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        Coba lagi
+                      </button>
+                    </div>
+                  )}
               </div>
             ))}
           {hasVisibleContent && (

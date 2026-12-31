@@ -137,6 +137,7 @@ type CanvasCallbacks = {
   onVersionChange: ReturnType<typeof vi.fn>
   onCloseTab: ReturnType<typeof vi.fn>
   onClosePanel: ReturnType<typeof vi.fn>
+  onToggleExpanded: ReturnType<typeof vi.fn>
   onBackToChat: ReturnType<typeof vi.fn>
   onCopy: ReturnType<typeof vi.fn>
   onRememberScroll: ReturnType<typeof vi.fn>
@@ -175,6 +176,7 @@ function setup(
     onVersionChange: vi.fn(),
     onCloseTab: vi.fn(),
     onClosePanel: vi.fn(),
+    onToggleExpanded: vi.fn(),
     onBackToChat: vi.fn(),
     onCopy: vi.fn(),
     onRememberScroll: vi.fn(),
@@ -198,6 +200,8 @@ function setup(
         onVersionChange={callbacks.onVersionChange}
         onCloseTab={callbacks.onCloseTab}
         onClosePanel={callbacks.onClosePanel}
+        expanded={false}
+        onToggleExpanded={callbacks.onToggleExpanded}
         onBackToChat={callbacks.onBackToChat}
         onCopy={callbacks.onCopy}
         onRememberScroll={callbacks.onRememberScroll}
@@ -216,6 +220,39 @@ describe('ArtifactCanvas', () => {
     cleanup()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('updates checklist completion from actual checked task state', async () => {
+    const checklist = summaryFor({ artifactId: ART_A, kind: 'checklist' })
+    setup({
+      summaries: [checklist],
+      detailsByArtifactId: { [ART_A]: detailFor(checklist) },
+      bodies: {
+        [`/api/artifacts/${ART_A}/versions/${VER_A1}`]:
+          '# Tasks\n- [ ] Alpha <!-- zona-checklist-id:alpha -->\n- [x] Beta <!-- zona-checklist-id:beta -->',
+      },
+    })
+    const progress = (await screen.findByRole('progressbar', {
+      name: 'Checklist progress',
+    })) as HTMLProgressElement
+    expect(progress.max).toBe(2)
+    expect(progress.value).toBe(1)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Alpha' }))
+    expect(progress.value).toBe(2)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Beta' }))
+    expect(progress.value).toBe(1)
+  })
+
+  it('dispatches expand and close panel actions from the shared header', async () => {
+    const { callbacks } = setup()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Expand artifact panel' }),
+    )
+    expect(callbacks.onToggleExpanded).toHaveBeenCalledTimes(1)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Close artifact panel' }),
+    )
+    expect(callbacks.onClosePanel).toHaveBeenCalledTimes(1)
   })
 
   it('exposes the active artifact name on the selected tab', async () => {
@@ -477,9 +514,7 @@ describe('ArtifactCanvas', () => {
     })
     await screen.findByRole('tab', { selected: true })
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Close Alpha Spec' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Close Alpha Spec' }))
     expect(callbacks.onCloseTab).toHaveBeenCalledWith(ART_A)
   })
 })

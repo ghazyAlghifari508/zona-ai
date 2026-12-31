@@ -14,6 +14,7 @@ const useIsomorphicLayoutEffect =
 
 export type ConversationArtifactLayoutProps = {
   canvasOpen: boolean
+  canvasExpanded?: boolean
   chatPane: ReactNode
   canvasPane: ReactNode
 }
@@ -50,12 +51,14 @@ function persistWidth(width: number): void {
 
 export function ConversationArtifactLayout({
   canvasOpen,
+  canvasExpanded = false,
   chatPane,
   canvasPane,
 }: ConversationArtifactLayoutProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [canvasWidth, setCanvasWidth] = useState<number>(DEFAULT_CANVAS_WIDTH)
   const [isDragging, setIsDragging] = useState(false)
+  const fullWidth = canvasOpen && canvasExpanded
   const canvasWidthRef = useRef(canvasWidth)
   canvasWidthRef.current = canvasWidth
 
@@ -194,13 +197,13 @@ export function ConversationArtifactLayout({
       <div
         data-testid="chat-pane"
         className={`relative h-full min-h-0 min-w-0 overflow-hidden flex-1 flex flex-col ${
-          canvasOpen ? 'hidden xl:flex' : 'flex'
+          fullWidth ? 'hidden' : canvasOpen ? 'hidden xl:flex' : 'flex'
         }`}
       >
         {chatPane}
       </div>
 
-      {isMounted ? (
+      {isMounted && !fullWidth ? (
         /* biome-ignore lint/a11y/useSemanticElements: interactive resizable splitter requires role="separator" */
         <div
           role="separator"
@@ -229,7 +232,13 @@ export function ConversationArtifactLayout({
         data-expanded={isExpanded}
         style={
           isMounted
-            ? { width: isExpanded ? `${canvasWidth}px` : 0 }
+            ? {
+                width: isExpanded
+                  ? fullWidth
+                    ? '100%'
+                    : `${canvasWidth}px`
+                  : 0,
+              }
             : { width: 0 }
         }
         className={`artifact-canvas-pane h-full min-h-0 min-w-0 overflow-hidden shrink-0 ${
@@ -244,7 +253,7 @@ export function ConversationArtifactLayout({
       >
         <div
           style={{
-            width: `${canvasWidth}px`,
+            width: fullWidth ? '100%' : `${canvasWidth}px`,
             maxWidth: '100%',
           }}
           className={`artifact-canvas-inner h-full min-h-0 flex flex-col shrink-0 ${

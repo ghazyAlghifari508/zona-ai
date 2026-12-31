@@ -96,7 +96,7 @@ export function ArtifactTabs({
             }}
             className={`group relative flex min-w-0 max-w-48 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] transition-all duration-150 select-none ${
               isActive
-                ? 'border border-hairline bg-pure-white font-semibold text-ink shadow-2xs'
+                ? 'border border-hairline bg-pure-white font-semibold text-ink'
                 : 'border border-transparent text-stone hover:bg-ink/5 hover:text-ink'
             }`}
           >
@@ -106,6 +106,7 @@ export function ArtifactTabs({
             <button
               type="button"
               aria-label={`Close ${summary.title}`}
+              title={`Tutup ${summary.title}`}
               data-testid={`artifact-close-${summary.artifactId}`}
               onClick={(e) => {
                 e.stopPropagation()

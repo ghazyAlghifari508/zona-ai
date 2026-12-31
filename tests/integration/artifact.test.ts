@@ -47,6 +47,7 @@ vi.mock('../../src/lib/auth/session', () => ({
 }))
 
 let nextOutputs: string[] = []
+let liveArtifactInference = false
 const nextUsage = { inputTokens: 5, outputTokens: 10, totalTokens: 15 }
 let nextFinishReason: unknown = 'stop'
 let nextStreamGate: Promise<void> | null = null
@@ -133,7 +134,10 @@ vi.mock('ai', async () => {
   return {
     ...actual,
     generateText: vi.fn(async () => ({ text: '' })),
-    streamText: mockStreamText,
+    streamText: (options: Parameters<typeof actual.streamText>[0]) =>
+      liveArtifactInference && !isTitleRequest(options)
+        ? actual.streamText(options)
+        : mockStreamText(options),
   }
 })
 
@@ -269,6 +273,109 @@ describe('artifact generation', () => {
       await cleanUser(id)
     }
   })
+
+  it.skipIf(!process.env.ZONA_ARTIFACT_LIVE_SMOKE_MODEL)(
+    'persists all three artifact kinds from real provider output',
+    async () => {
+      const modelId = process.env.ZONA_ARTIFACT_LIVE_SMOKE_MODEL
+      if (!modelId) throw new Error('Live smoke model is required')
+      const USER = 'artifact-user-1'
+      const { generateArtifactCore } = await import(
+        '../../src/server/core/artifacts'
+      )
+      const { resolveInferenceModel } = await import(
+        '../../src/server/core/inference-model'
+      )
+      const requests = [
+        {
+          skillId: 'prd-plan',
+          kind: 'prd',
+          content:
+            'Buat rencana belajar TypeScript selama seminggu dengan latihan dan evaluasi.',
+        },
+        {
+          skillId: 'checklist',
+          kind: 'checklist',
+          content: 'Buat checklist enam tugas persiapan presentasi sekolah.',
+        },
+        {
+          skillId: 'agent-skill',
+          kind: 'agent-skill',
+          content:
+            'Create a substantive SKILL.md for maintaining TypeScript documentation with concrete workflows and verification.',
+        },
+      ] as const
+      const r2 = await import('../../src/lib/r2/client')
+      liveArtifactInference = true
+      try {
+        for (const request of requests) {
+          const before = await getCredits(USER)
+          const model = await resolveInferenceModel({
+            modelId,
+            prompt: request.content,
+            credits: before,
+            planId: 'pro',
+          })
+          expect(model.cost).toBeGreaterThan(0)
+          expect(model.cost).toBeLessThanOrEqual(15)
+          const response = await generateArtifactCore({
+            data: {
+              modelId,
+              skillId: request.skillId,
+              content: request.content,
+              enableWebSearch: false,
+            },
+            request: userRequest(USER),
+          })
+          const events = await readArtifactEvents(response)
+          const created = events.find(
+            (event) => event.type === 'artifact-created',
+          )
+          if (created?.type !== 'artifact-created')
+            throw new Error(
+              `No artifact was persisted for ${request.kind}: ${JSON.stringify(events.filter((event) => event.type === 'artifact-error'))}`,
+            )
+          expect(created.kind).toBe(request.kind)
+          expect(
+            events.some(
+              (event) => event.type === 'artifact-assistant-text-delta',
+            ),
+          ).toBe(true)
+          expect(
+            events.some(
+              (event) =>
+                event.type === 'artifact-done' && event.status === 'completed',
+            ),
+          ).toBe(true)
+          const [run] = await db
+            .select()
+            .from(generationRuns)
+            .where(eq(generationRuns.id, created.generationId))
+          const [version] = await db
+            .select()
+            .from(artifactVersions)
+            .where(eq(artifactVersions.id, created.versionId))
+          const [assistant] = await db
+            .select()
+            .from(messages)
+            .where(eq(messages.id, created.messageId))
+          expect(run.status).toBe('completed')
+          expect(assistant.content).toBe(created.summary)
+          expect(assistant.content.trim().length).toBeGreaterThan(0)
+          const put = vi.mocked(r2.putObject).mock.calls.at(-1)?.[0]
+          if (!put) throw new Error('Missing storage write')
+          const bytes = Buffer.from(put.body as Uint8Array)
+          expect(version.contentSha256).toBe(
+            createHash('sha256').update(bytes).digest('hex'),
+          )
+          expect(await getCredits(USER)).toBe(before - model.cost)
+        }
+      } finally {
+        liveArtifactInference = false
+      }
+    },
+    180_000,
+  )
 
   it('creates an agent-skill artifact end to end', async () => {
     const USER = 'artifact-user-1'
@@ -624,6 +731,36 @@ Ship onboarding with clear ownership, dependencies, acceptance criteria, and a r
       .where(eq(attachments.conversationId, convId))
     expect(attRows.length).toBe(1)
     expect(attRows[0].mimeType).toBe('text/markdown')
+    expect(attRows[0].messageId).toBe(failedRun.messageId)
+    const assistantRows = (
+      await db
+        .select()
+        .from(messages)
+        .where(eq(messages.conversationId, convId))
+    ).filter((message) => message.role === 'assistant')
+    expect(assistantRows).toHaveLength(1)
+    const { getMessagesCore } = await import('../../src/server/core/messages')
+    const { hydrateMessages } = await import(
+      '../../src/lib/utils/conversation-hydration'
+    )
+    const hydrated = hydrateMessages(
+      await getMessagesCore({
+        data: { conversationId: convId },
+        request: userRequest(USER),
+      }),
+    )
+    expect(
+      hydrated.find((message) => message.id === failedRun.messageId)
+        ?.artifactGenerations,
+    ).toHaveLength(1)
+    const creditsAfterRetry = await getCredits(USER)
+    await expect(
+      retryArtifactGenerationCore({
+        generationId: failedGenId,
+        request: userRequest(USER),
+      }),
+    ).rejects.toMatchObject({ status: 409 })
+    expect(await getCredits(USER)).toBe(creditsAfterRetry)
   })
 
   it('treats a length finish reason as an incomplete retryable failure with a readable message', async () => {

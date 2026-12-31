@@ -75,8 +75,8 @@ export function ArtifactProgress({
   section,
   errorMessage,
 }: ArtifactProgressProps) {
+  if (phase === 'completed') return null
   const isError = phase === 'failed'
-  const isCompleted = phase === 'completed'
   const statusText =
     isError && errorMessage
       ? errorMessage
@@ -100,8 +100,13 @@ export function ArtifactProgress({
               className="text-coral"
               aria-hidden="true"
             />
-          ) : isCompleted ? (
-            <span className="h-2.5 w-2.5 rounded-full bg-success" />
+          ) : phase === 'cancelled' ? (
+            <HugeiconsIcon
+              icon={AlertCircleIcon}
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+            />
           ) : (
             <HugeiconsIcon
               icon={Loading03Icon}
@@ -121,14 +126,6 @@ export function ArtifactProgress({
             >
               {statusText}
             </p>
-            {phase === 'generating' && section && (
-              <span
-                data-testid="artifact-progress-badge"
-                className="min-w-0 truncate text-[10px] font-medium text-stone"
-              >
-                {section}
-              </span>
-            )}
           </div>
         </div>
       </div>

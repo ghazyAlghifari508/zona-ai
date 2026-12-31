@@ -21,6 +21,10 @@ import {
   users,
 } from '../../src/lib/db/schema'
 import { resetRateLimitForTest } from '../../src/lib/security/rate-limit'
+import {
+  artifactResponseFixture,
+  isTitleFixtureRequest,
+} from './artifact-fixtures'
 
 vi.mock('../../src/lib/r2/client', () => ({
   putObject: vi.fn(async () => {}),
@@ -55,20 +59,26 @@ function __setNextFinishReason(reason: unknown) {
 }
 
 const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
+  const titleRequest = isTitleFixtureRequest(opts)
+  const output = titleRequest
+    ? 'fixture title'
+    : artifactResponseFixture(nextOutput)
   const onChunk = opts.onChunk as (() => void) | undefined
   if (onChunk) onChunk()
   const textStream = new ReadableStream<string>({
     start(controller) {
-      controller.enqueue(nextOutput)
+      controller.enqueue(output)
       controller.close()
     },
   })
-  ;(globalThis as unknown as Record<string, unknown>).__lastRevisionMessages =
-    opts.messages
-  ;(globalThis as unknown as Record<string, unknown>).__lastRevisionSystem =
-    opts.system
+  if (!titleRequest) {
+    ;(globalThis as unknown as Record<string, unknown>).__lastRevisionMessages =
+      opts.messages
+    ;(globalThis as unknown as Record<string, unknown>).__lastRevisionSystem =
+      opts.system
+  }
   return {
-    text: Promise.resolve(nextOutput),
+    text: Promise.resolve(output),
     stream: new ReadableStream({
       start(controller) {
         controller.close()
@@ -82,7 +92,11 @@ const mockStreamText = vi.fn((opts: Record<string, unknown>) => {
 
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
-  return { ...actual, generateText: vi.fn(async () => ({ text: '' })), streamText: mockStreamText }
+  return {
+    ...actual,
+    generateText: vi.fn(async () => ({ text: '' })),
+    streamText: mockStreamText,
+  }
 })
 
 const REVISION_USERS = [
@@ -112,6 +126,9 @@ const CHECKLIST_V2 = JSON.stringify({
     { id: 'task-3', text: 'Tadarus', completed: false },
   ],
 })
+
+const CHECKLIST_V1_MARKDOWN =
+  '# Checklist rev\n\n- [ ] Sahur <!-- zona-checklist-id:task-1 -->\n- [ ] Subuh <!-- zona-checklist-id:task-2 -->\n'
 
 async function cleanUser(userId: string) {
   await db.delete(usageRecords).where(eq(usageRecords.userId, userId))
@@ -146,7 +163,9 @@ async function cleanUser(userId: string) {
   await db.delete(users).where(eq(users.id, userId))
 }
 
-async function readArtifactEvents(res: Response): Promise<ArtifactStreamEvent[]> {
+async function readArtifactEvents(
+  res: Response,
+): Promise<ArtifactStreamEvent[]> {
   const text = await res.text()
   const events: ArtifactStreamEvent[] = []
   for (const frame of text.split('\n\n')) {
@@ -198,11 +217,8 @@ async function seedChecklistV1(
   const convId = res.headers.get('X-Conversation-Id') as string
   const events = await readArtifactEvents(res)
   const created = events.find((e) => e.type === 'artifact-created')
-  if (created?.type !== 'artifact-created') throw new Error('seed missing created')
-  const [version] = await db
-    .select()
-    .from(artifactVersions)
-    .where(eq(artifactVersions.id, created.versionId))
+  if (created?.type !== 'artifact-created')
+    throw new Error('seed missing created')
   const [attachment] = await db
     .select()
     .from(attachments)
@@ -214,7 +230,6 @@ async function seedChecklistV1(
     attachmentId: created.artifact.attachmentId,
     r2Key: attachment.r2Key,
   }
-  void version
 }
 
 describe('artifact revision', () => {
@@ -251,7 +266,7 @@ describe('artifact revision', () => {
     const { generateArtifactsCore } = await import(
       '../../src/server/core/artifact-generation'
     )
-    const exactV1 = '# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n'
+    const exactV1 = CHECKLIST_V1_MARKDOWN
     vi.mocked(r2.getObject).mockImplementation(async () => ({
       body: Buffer.from(exactV1, 'utf8'),
       contentType: 'text/markdown',
@@ -290,10 +305,13 @@ describe('artifact revision', () => {
       .select()
       .from(attachments)
       .where(eq(attachments.id, seed.attachmentId))
-    const exactV1 = '# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n'
+    const exactV1 = CHECKLIST_V1_MARKDOWN
     vi.mocked(r2.getObject).mockImplementation(async (locator) => {
       if (locator.key === v1AttachmentBefore.r2Key) {
-        return { body: Buffer.from(exactV1, 'utf8'), contentType: 'text/markdown' }
+        return {
+          body: Buffer.from(exactV1, 'utf8'),
+          contentType: 'text/markdown',
+        }
       }
       return { body: Buffer.from('seed-bytes'), contentType: 'text/markdown' }
     })
@@ -359,7 +377,7 @@ describe('artifact revision', () => {
       '../../src/server/core/artifact-generation'
     )
     vi.mocked(r2.getObject).mockResolvedValue({
-      body: Buffer.from('# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n', 'utf8'),
+      body: Buffer.from(CHECKLIST_V1_MARKDOWN, 'utf8'),
       contentType: 'text/markdown',
     })
     __setNextRevisionOutput('bukan checklist valid')
@@ -393,7 +411,7 @@ describe('artifact revision', () => {
       '../../src/server/core/artifact-generation'
     )
     vi.mocked(r2.getObject).mockResolvedValue({
-      body: Buffer.from('# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n', 'utf8'),
+      body: Buffer.from(CHECKLIST_V1_MARKDOWN, 'utf8'),
       contentType: 'text/markdown',
     })
     __setNextRevisionOutput(CHECKLIST_V2)
@@ -422,7 +440,9 @@ describe('artifact revision', () => {
           content: 'Coba revisi basi',
           operation: {
             type: 'revise',
-            targets: [{ artifactId: seed.artifactId, versionId: seed.versionId }],
+            targets: [
+              { artifactId: seed.artifactId, versionId: seed.versionId },
+            ],
           },
         },
         request: userRequest(USER),
@@ -446,7 +466,7 @@ describe('artifact revision', () => {
       '../../src/server/core/artifacts'
     )
     vi.mocked(r2.getObject).mockResolvedValue({
-      body: Buffer.from('# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n', 'utf8'),
+      body: Buffer.from(CHECKLIST_V1_MARKDOWN, 'utf8'),
       contentType: 'text/markdown',
     })
     __setNextRevisionOutput('bukan checklist valid')
@@ -493,10 +513,7 @@ describe('artifact revision', () => {
       '../../src/server/core/artifact-generation'
     )
     vi.mocked(r2.getObject).mockResolvedValue({
-      body: Buffer.from(
-        '# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n',
-        'utf8',
-      ),
+      body: Buffer.from(CHECKLIST_V1_MARKDOWN, 'utf8'),
       contentType: 'text/markdown',
     })
     __setNextRevisionOutput(CHECKLIST_V2)
@@ -552,7 +569,7 @@ describe('artifact revision', () => {
       '../../src/server/core/artifact-generation'
     )
     vi.mocked(r2.getObject).mockResolvedValue({
-      body: Buffer.from('# Checklist rev\n\n- [ ] Sahur\n- [ ] Subuh\n', 'utf8'),
+      body: Buffer.from(CHECKLIST_V1_MARKDOWN, 'utf8'),
       contentType: 'text/markdown',
     })
     __setNextRevisionOutput(CHECKLIST_V2)
