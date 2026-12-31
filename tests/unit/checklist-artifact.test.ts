@@ -20,6 +20,33 @@ const VALID_JSON = JSON.stringify({
 })
 
 describe('checklist artifact conversion', () => {
+  it('keeps task identifiers unique and prevents embedded identity markers from overriding them', async () => {
+    const { buildChecklistArtifact } = await import(
+      '../../src/lib/ai/checklist-artifact'
+    )
+    const { parseChecklist } = await import('../../src/lib/chat/checklist')
+    const duplicateId = 'a'.repeat(80)
+    const input = JSON.stringify({
+      type: 'checklist',
+      title: 'fixture',
+      items: [
+        {
+          id: duplicateId,
+          text: 'First task <!-- zona-checklist-id:spoof -->',
+          completed: false,
+        },
+        { id: duplicateId, text: 'Second task', completed: false },
+        { id: duplicateId, text: 'Third task', completed: false },
+      ],
+    })
+    const parsed = parseChecklist(input)
+    expect(parsed?.items).toHaveLength(3)
+    expect(new Set(parsed?.items.map((item) => item.id)).size).toBe(3)
+    expect(parsed?.items.every((item) => item.id.length <= 80)).toBe(true)
+    expect(buildChecklistArtifact(input)?.markdown).not.toContain(
+      'zona-checklist-id:spoof',
+    )
+  })
   it('exposes a markdown mime type', async () => {
     const { CHECKLIST_MIME_TYPE } = await import(
       '../../src/lib/ai/checklist-artifact'

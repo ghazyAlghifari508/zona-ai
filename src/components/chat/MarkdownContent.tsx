@@ -182,7 +182,10 @@ function TaskListItem({
     /^[a-zA-Z0-9_-]{1,80}$/.test(stableTaskId)
       ? stableTaskId
       : createChecklistItemId(rawText, occurrence)
-  const isChecked = taskOverrides?.[itemId] ?? baseChecked
+  const isChecked =
+    taskOverrides && Object.hasOwn(taskOverrides, itemId)
+      ? taskOverrides[itemId]
+      : baseChecked
 
   return (
     <li

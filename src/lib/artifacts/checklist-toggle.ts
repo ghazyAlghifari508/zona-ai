@@ -16,6 +16,30 @@ export function createChecklistItemId(text: string, occurrence = 0): string {
   return `task:${clean || 'item'}:${occurrence}`
 }
 
+export function getArtifactChecklistProgress(
+  markdown: string,
+  state: ArtifactChecklistState,
+): { completed: number; total: number } {
+  let completed = 0
+  let total = 0
+  const occurrences = new Map<string, number>()
+  for (const match of markdown.matchAll(
+    /^\s*(?:[-*+]\s+|\d+[.)]\s+)\[([ xX])\]\s+(.+)$/gm,
+  )) {
+    const text = match[2].trim()
+    const stableId =
+      /<!--\s*zona-checklist-id:([a-zA-Z0-9_-]{1,80})\s*-->\s*$/.exec(text)?.[1]
+    const baseId = createChecklistItemId(text)
+    const occurrence = occurrences.get(baseId) ?? 0
+    occurrences.set(baseId, occurrence + 1)
+    const id = stableId ?? createChecklistItemId(text, occurrence)
+    total++
+    if (Object.hasOwn(state, id) ? state[id] : match[1].toLowerCase() === 'x')
+      completed++
+  }
+  return { completed, total }
+}
+
 export function getArtifactChecklistStorageKey(
   artifactId: string,
   versionId: string,

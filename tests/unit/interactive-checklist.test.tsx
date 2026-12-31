@@ -4,6 +4,7 @@ import { MarkdownContent } from '../../src/components/chat/MarkdownContent'
 import {
   copyStoredArtifactChecklistState,
   createChecklistItemId,
+  getArtifactChecklistProgress,
   getArtifactChecklistStorageKey,
   getStoredArtifactChecklist,
   getStoredArtifactMarkdown,
@@ -45,6 +46,26 @@ describe('toggleMarkdownTask', () => {
   it('returns original markdown when index is out of bounds', () => {
     const updated = toggleMarkdownTask(sampleMarkdown, 99)
     expect(updated).toBe(sampleMarkdown)
+  })
+})
+
+describe('artifact checklist progress', () => {
+  it('counts only actual tasks and uses stable overrides across revisions', () => {
+    const markdown =
+      '# Tasks\n- [ ] Revised task <!-- zona-checklist-id:stable-1 -->\n- [x] Existing task <!-- zona-checklist-id:stable-2 -->\n- [ ] New task <!-- zona-checklist-id:stable-3 -->'
+    expect(
+      getArtifactChecklistProgress(markdown, {
+        'stable-1': true,
+        'stable-2': false,
+        'removed-task': true,
+      }),
+    ).toEqual({ completed: 1, total: 3 })
+    expect(
+      getArtifactChecklistProgress(markdown, {
+        'stable-1': true,
+        'stable-3': true,
+      }),
+    ).toEqual({ completed: 3, total: 3 })
   })
 })
 

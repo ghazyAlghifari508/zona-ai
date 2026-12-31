@@ -63,13 +63,16 @@ export function parseChecklist(
     const item = checklistItemSchema.safeParse(entry)
     if (!item.success) continue
     const text = item.data.text
+      .replace(/<!--\s*zona-checklist-id:[a-zA-Z0-9_-]{1,80}\s*-->/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, MAX_ITEM_TEXT)
     if (!text) continue
-    let itemId = item.data.id || `task-${items.length + 1}`
-    if (seenIds.has(itemId)) {
-      itemId = `${itemId}-${items.length + 1}`
+    const baseId = item.data.id || `task-${items.length + 1}`
+    let itemId = baseId
+    for (let suffix = 2; seenIds.has(itemId); suffix++) {
+      const ending = `-${suffix}`
+      itemId = `${baseId.slice(0, 80 - ending.length)}${ending}`
     }
     seenIds.add(itemId)
     items.push({
