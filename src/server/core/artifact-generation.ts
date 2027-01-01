@@ -577,12 +577,15 @@ export async function executeArtifactGeneration(
             error instanceof ArtifactGenerationProtocolError
               ? error.code
               : 'invalid-envelope'
+          const trimmedOpening = rawOpeningText.trimStart()
           if (
             !profile.buildCorrectionSystemPrompt ||
             issue === 'artifact-oversized' ||
             issue === 'assistant-text-oversized' ||
-            !rawOpeningText.trim() ||
-            /^\s*(?:```|~~~|[[{<])/.test(rawOpeningText)
+            !trimmedOpening ||
+            trimmedOpening.startsWith('```') ||
+            trimmedOpening.startsWith('~~~') ||
+            /^[[{<]/.test(trimmedOpening)
           ) {
             await failInvalid({
               phase: 'validation',
