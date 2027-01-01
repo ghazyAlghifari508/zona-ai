@@ -14,8 +14,14 @@ type PdfPreviewProps = {
   fileName: string
 }
 
+type PdfDocumentLoadingTask = {
+  promise: Promise<PdfDocumentProxy>
+  destroy(): Promise<void>
+}
+
 type PdfDocumentProxy = {
   numPages: number
+  cleanup(): Promise<void>
   getPage(pageNumber: number): Promise<{
     getViewport(params: { scale: number }): { width: number; height: number }
     render(params: {
@@ -24,7 +30,6 @@ type PdfDocumentProxy = {
       viewport: { width: number; height: number }
     }): { promise: Promise<void>; cancel?: () => void }
   }>
-  destroy(): Promise<void>
 }
 
 export default function PdfPreview({
@@ -45,7 +50,7 @@ export default function PdfPreview({
 
   useEffect(() => {
     let active = true
-    let loadedDoc: PdfDocumentProxy | null = null
+    let loadingTask: PdfDocumentLoadingTask | null = null
     const abortController = new AbortController()
 
     setLoading(true)
@@ -80,13 +85,13 @@ export default function PdfPreview({
         const task = pdfjs.getDocument({
           data: bytes,
           useSystemFonts: false,
-        })
-        const doc = (await task.promise) as unknown as PdfDocumentProxy
+        }) as unknown as PdfDocumentLoadingTask
+        loadingTask = task
+        const doc = await task.promise
         if (!active) {
-          await doc.destroy()
+          await task.destroy()
           return
         }
-        loadedDoc = doc
         setPdfDoc(doc)
         setNumPages(doc.numPages)
         setPageNumber(1)
@@ -107,8 +112,8 @@ export default function PdfPreview({
     return () => {
       active = false
       abortController.abort()
-      if (loadedDoc) {
-        void loadedDoc.destroy().catch(() => {})
+      if (loadingTask) {
+        void loadingTask.destroy().catch(() => {})
       }
     }
   }, [artifactId, versionId])
