@@ -399,28 +399,42 @@ describe('sendMessage integration', () => {
       .update(users)
       .set({ planId: 'free' })
       .where(eq(users.id, mockUserId))
-    const { sendCompareMessageCore } = await import(
-      '../../src/server/core/chat'
+    const modelCatalogModule = await import(
+      '../../src/server/core/model-catalog'
     )
-    const request = new Request('http://localhost:3000', {
-      headers: { 'x-test-user': mockUserId },
-    })
-    const sessionMod = await import('../../src/lib/auth/session')
-    vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
-      user: { id: mockUserId, email: 'test1@example.com' },
-    } as never)
-    await expect(
-      sendCompareMessageCore({
-        data: {
-          modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
-          content: 'compare premium',
-          skillId: 'none',
-        },
-        request,
-      }) as unknown as Promise<Response>,
-    ).rejects.toMatchObject({ status: 403, code: 'ERR-022' })
-    const [user] = await db.select().from(users).where(eq(users.id, mockUserId))
-    expect(user.credits).toBe(100)
+    const { getFixtureEligibleModel } = await import('./catalog-fixtures')
+    const eligibleSpy = vi
+      .spyOn(modelCatalogModule, 'getEligibleModel')
+      .mockImplementation(async (id: string) => getFixtureEligibleModel(id))
+    try {
+      const { sendCompareMessageCore } = await import(
+        '../../src/server/core/chat'
+      )
+      const request = new Request('http://localhost:3000', {
+        headers: { 'x-test-user': mockUserId },
+      })
+      const sessionMod = await import('../../src/lib/auth/session')
+      vi.mocked(sessionMod.getAuthSession).mockResolvedValueOnce({
+        user: { id: mockUserId, email: 'test1@example.com' },
+      } as never)
+      await expect(
+        sendCompareMessageCore({
+          data: {
+            modelIds: ['gcli/grok-4.7', 'cx/gpt-6.2-sol'],
+            content: 'compare premium',
+            skillId: 'none',
+          },
+          request,
+        }) as unknown as Promise<Response>,
+      ).rejects.toMatchObject({ status: 403, code: 'ERR-022' })
+      const [user] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mockUserId))
+      expect(user.credits).toBe(100)
+    } finally {
+      eligibleSpy.mockRestore()
+    }
   })
 
   it('throws 403 if accessing other user conversation', async () => {

@@ -78,6 +78,25 @@ vi.mock('mammoth', () => ({
   }),
 }))
 
+vi.mock('../../src/server/core/model-catalog', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../src/server/core/model-catalog')>()
+  const fixtures = await import('./catalog-fixtures')
+  return {
+    ...actual,
+    getEligibleModel: vi.fn(async (id: string) =>
+      fixtures.getFixtureEligibleModel(id),
+    ),
+    findHistoricalModelLabel: vi.fn(async (id: string) =>
+      fixtures.findFixtureHistoricalModelLabel(id),
+    ),
+    resolveAutoForInference: vi.fn(async (input) =>
+      fixtures.resolveFixtureAutoCandidate(input),
+    ),
+    resolveTitleModel: vi.fn(async () => 'tokenharbor/mimo-v2.6-flash:free'),
+  }
+})
+
 vi.mock('../../src/lib/auth/session', () => ({
   getAuthSession: vi.fn(async (req: Request) => {
     const testUser = (req as unknown as { headers: Headers })?.headers?.get(
