@@ -621,6 +621,214 @@ Ship onboarding with clear ownership, dependencies, acceptance criteria, and a r
     expect(artifact.currentVersionId).toBe(revised.versionId)
   })
 
+  it('cross-feature scenario A: Plan revision and Checklist stay associated in one conversation', async () => {
+    const USER = 'artifact-user-plan'
+    const { generateArtifactCore } = await import(
+      '../../src/server/core/artifacts'
+    )
+    const { generateArtifactsCore } = await import(
+      '../../src/server/core/artifact-generation'
+    )
+    const { listConversationArtifactsCore } = await import(
+      '../../src/server/core/artifact-reads.server'
+    )
+    const { readArtifactVersionContentCore } = await import(
+      '../../src/server/core/artifact-workspace'
+    )
+    const { getArtifactChecklistProgress } = await import(
+      '../../src/lib/artifacts/checklist-toggle'
+    )
+    const r2 = await import('../../src/lib/r2/client')
+
+    const planV1 = `# Rencana Peluncuran Produk
+
+## Ringkasan
+Rilis bertahap untuk modul artifact workspace dengan fokus stabilitas, keamanan, dan verifikasi lintas fitur.
+
+## Minggu 1 — Persiapan
+- Kunci scope dan daftar pemilik setiap modul.
+- Siapkan checklist rilis dan kriteria penerimaan.
+- Verifikasi migrasi database dan cadangan sebelum rilis.
+
+## Minggu 2 — Eksekusi
+- Jalankan smoke test Plan, Checklist, Skill, dokumen, dan Design Canvas.
+- Pantau kredit, error generation, dan performa workspace.
+`
+    const planV2 = `# Rencana Peluncuran Produk Revisi
+
+## Ringkasan
+Rilis bertahap dengan gate kualitas yang lebih ketat, termasuk verifikasi keamanan artifact dan jalur rollback.
+
+## Minggu 1 — Persiapan
+- Kunci scope, pemilik, dan kriteria terima yang terukur.
+- Siapkan checklist rilis, cadangan database, dan skema rollback.
+- Tinjau hak akses artifact, unduhan, dan isolasi antar pengguna.
+
+## Minggu 2 — Eksekusi
+- Jalankan smoke test Plan, Checklist, Skill, dokumen, dan Design Canvas.
+- Validasi kredit, retry, dan pemulihan kegagalan tanpa duplikasi artifact.
+- Simpan bukti hasil uji dan catat masalah sebelum live testing.
+`
+    const checklistJson = JSON.stringify({
+      type: 'checklist',
+      title: 'Checklist Rilis',
+      items: [
+        {
+          id: 'release-1',
+          text: 'Verifikasi migrasi database',
+          completed: false,
+        },
+        { id: 'release-2', text: 'Smoke test artifact', completed: false },
+        {
+          id: 'release-3',
+          text: 'Cek kredit dan entitlement',
+          completed: false,
+        },
+      ],
+    })
+
+    const objects = new Map<string, Buffer>()
+    const putMock = vi.mocked(r2.putObject)
+    const getMock = vi.mocked(r2.getObject)
+    const originalGet = getMock.getMockImplementation()
+    putMock.mockImplementation(
+      async (input?: { key: string; body: Uint8Array }) => {
+        if (input) objects.set(input.key, Buffer.from(input.body))
+      },
+    )
+    getMock.mockImplementation(async (input?: unknown) => {
+      const key =
+        typeof input === 'string'
+          ? input
+          : input && typeof input === 'object' && 'key' in input
+            ? String((input as { key: unknown }).key)
+            : ''
+      const body = key ? objects.get(key) : undefined
+      if (body) return { body, contentType: 'text/markdown' }
+      return {
+        body: Buffer.from('file-content'),
+        contentType: 'application/pdf',
+      }
+    })
+
+    try {
+      __setNextArtifactOutput(planV1)
+      const planResponse = await generateArtifactCore({
+        data: {
+          modelId: 'auto',
+          skillId: 'prd-plan',
+          content: 'Buat rencana peluncuran produk.',
+          enableWebSearch: false,
+        },
+        request: userRequest(USER),
+      })
+      const planEvents = await readArtifactEvents(planResponse)
+      const planCreated = planEvents.find(
+        (event) => event.type === 'artifact-created',
+      )
+      if (planCreated?.type !== 'artifact-created')
+        throw new Error('missing Plan artifact')
+      const conversationId = planCreated.conversationId
+
+      __setNextArtifactOutput(planV2)
+      const reviseResponse = await generateArtifactsCore({
+        data: {
+          conversationId,
+          modelId: 'auto',
+          content: 'Perketat rencana dengan kriteria terima dan rollback.',
+          operation: {
+            type: 'revise',
+            targets: [
+              {
+                artifactId: planCreated.artifactId,
+                versionId: planCreated.versionId,
+              },
+            ],
+            context: [],
+          },
+          enableWebSearch: false,
+        },
+        request: userRequest(USER),
+      })
+      const reviseEvents = await readArtifactEvents(reviseResponse)
+      const planV2Created = reviseEvents.find(
+        (event) => event.type === 'artifact-created',
+      )
+      if (planV2Created?.type !== 'artifact-created')
+        throw new Error('missing revised Plan artifact')
+      expect(planV2Created.artifactId).toBe(planCreated.artifactId)
+      expect(planV2Created.version).toBe(2)
+
+      __setNextArtifactOutput(checklistJson)
+      const checklistResponse = await generateArtifactCore({
+        data: {
+          conversationId,
+          modelId: 'auto',
+          skillId: 'checklist',
+          content: 'Buat checklist rilis berdasarkan rencana.',
+          enableWebSearch: false,
+        },
+        request: userRequest(USER),
+      })
+      const checklistEvents = await readArtifactEvents(checklistResponse)
+      const checklistCreated = checklistEvents.find(
+        (event) => event.type === 'artifact-created',
+      )
+      if (checklistCreated?.type !== 'artifact-created')
+        throw new Error('missing Checklist artifact')
+      expect(checklistCreated.kind).toBe('checklist')
+      expect(checklistCreated.conversationId).toBe(conversationId)
+
+      const summaries = await listConversationArtifactsCore({
+        data: { conversationId },
+        request: userRequest(USER),
+      })
+      expect(summaries).toHaveLength(2)
+      const planSummary = summaries.find((item) => item.kind === 'prd')
+      const checklistSummary = summaries.find(
+        (item) => item.kind === 'checklist',
+      )
+      expect(planSummary?.versionCount).toBe(2)
+      expect(checklistSummary?.versionCount).toBe(1)
+
+      const planV1Content = await readArtifactVersionContentCore({
+        userId: USER,
+        artifactId: planCreated.artifactId,
+        versionId: planCreated.versionId,
+      })
+      const planV2Content = await readArtifactVersionContentCore({
+        userId: USER,
+        artifactId: planCreated.artifactId,
+        versionId: planV2Created.versionId,
+      })
+      expect(
+        Buffer.from(planV1Content.bytes).equals(
+          Buffer.from(planV2Content.bytes),
+        ),
+      ).toBe(false)
+      expect(new TextDecoder().decode(planV1Content.bytes)).toContain(
+        'Rencana Peluncuran Produk',
+      )
+
+      const checklistContent = await readArtifactVersionContentCore({
+        userId: USER,
+        artifactId: checklistCreated.artifactId,
+        versionId: checklistCreated.versionId,
+      })
+      const markdown = new TextDecoder().decode(checklistContent.bytes)
+      expect(markdown).toContain('- [ ]')
+      const emptyProgress = getArtifactChecklistProgress(markdown, {})
+      expect(emptyProgress.total).toBe(3)
+      expect(emptyProgress.completed).toBe(0)
+      const oneDone = getArtifactChecklistProgress(markdown, {
+        'release-2': true,
+      })
+      expect(oneDone.completed).toBe(1)
+    } finally {
+      if (originalGet) getMock.mockImplementation(originalGet)
+    }
+  })
+
   it('fails closed when R2 upload throws', async () => {
     const USER = 'artifact-user-3'
     const { generateArtifactCore } = await import(
