@@ -1,10 +1,22 @@
+import { createHash } from 'node:crypto'
+import { DESIGN_EDIT_BRIDGE_SCRIPT } from '../design/bridge-script'
+
 export function securityHeaders(nonce: string, snapOrigin?: string): Headers {
-  const scripts = ["'self'", `'nonce-${nonce}'`, snapOrigin]
+  const bridgeHash = createHash('sha256')
+    .update(DESIGN_EDIT_BRIDGE_SCRIPT)
+    .digest('base64')
+  const scripts = [
+    "'self'",
+    `'sha256-${bridgeHash}'`,
+    `'nonce-${nonce}'`,
+    snapOrigin,
+  ]
     .filter(Boolean)
     .join(' ')
   return new Headers({
     'Content-Security-Policy': [
       "default-src 'self'",
+      "worker-src 'self'",
       `script-src ${scripts} https://www.googletagmanager.com`,
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",

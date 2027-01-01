@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type DesignCanvasDocument,
   designCanvasDocumentSchema,
@@ -71,10 +71,12 @@ export function useDesignCanvasDocument({
       fetchDesignCanvasDocument({ artifactId, versionId, signal }),
     enabled: enabled && artifactId.length > 0 && versionId.length > 0,
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
     retry: false,
   })
   return {
     document: query.data,
+    isPrevious: query.isPlaceholderData,
     isPending: query.isPending && query.fetchStatus !== 'idle',
     error:
       query.error instanceof Error

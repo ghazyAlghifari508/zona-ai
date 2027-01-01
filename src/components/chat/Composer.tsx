@@ -6,6 +6,7 @@ import {
   StopIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { PanelsTopLeft, X } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -16,6 +17,7 @@ import {
 } from 'react'
 import { ArtifactMentionChips } from '@/components/artifacts/ArtifactMentionChips'
 import { ArtifactMentionPicker } from '@/components/artifacts/ArtifactMentionPicker'
+import type { DesignFrameContext } from '@/components/artifacts/design/DesignCanvasPreview'
 import type { ArtifactSummary } from '@/lib/artifacts/contracts'
 import {
   type ArtifactMentionCandidate,
@@ -50,6 +52,9 @@ import { SKILLS, SkillSelector } from './SkillSelector'
 import { findCatalogEntry, useModelCatalog } from './useModelCatalog'
 
 type Props = {
+  designContext?: DesignFrameContext | null
+  onRemoveDesignContext?: () => void
+  designDraftPending?: boolean
   onSend: (
     content: string,
     modelId: string,
@@ -99,6 +104,9 @@ const MIN_TEXTAREA_HEIGHT = 56
 const MAX_TEXTAREA_HEIGHT = 240
 
 export function Composer({
+  designContext,
+  onRemoveDesignContext,
+  designDraftPending,
   onSend,
   onSendCompare,
   onStop,
@@ -375,13 +383,23 @@ export function Composer({
       attachment.processingStatus === 'completed',
   )
   const hasContent = content.trim().length > 0 || attachmentIds.length > 0
-  const canSendCompare = canSendCompareWith(compareModelIds, {
-    hasContent: hasContent && attachmentsReady,
-    enoughCredits: !compareInsufficient,
-    idle: !isStreaming && !uploading && !disabled,
-  })
+  const designBlocked = Boolean(
+    designDraftPending || (designContext && compareEnabled),
+  )
+  const canSendCompare =
+    !designBlocked &&
+    canSendCompareWith(compareModelIds, {
+      hasContent: hasContent && attachmentsReady,
+      enoughCredits: !compareInsufficient,
+      idle: !isStreaming && !uploading && !disabled,
+    })
   const canSendNormal =
-    hasContent && attachmentsReady && !isStreaming && !uploading && !disabled
+    hasContent &&
+    attachmentsReady &&
+    !isStreaming &&
+    !uploading &&
+    !disabled &&
+    !designBlocked
 
   async function handleFiles(fileList: FileList | File[]) {
     const files = Array.from(fileList as FileList)
@@ -624,6 +642,7 @@ export function Composer({
   }
 
   const handleSend = () => {
+    if (designBlocked) return
     const trimmed = content.trim()
     if (
       sendingRef.current ||
@@ -663,7 +682,21 @@ export function Composer({
       artifactId: m.artifactId,
       versionId: m.versionId,
       mode: m.mode,
+      ...(m.frameId ? { frameId: m.frameId } : {}),
     }))
+    if (designContext) {
+      const index = payloadMentions.findIndex(
+        (m) => m.artifactId === designContext.artifactId,
+      )
+      const target: ArtifactMentionInput = {
+        artifactId: designContext.artifactId,
+        versionId: designContext.versionId,
+        mode: 'revise',
+        frameId: designContext.frameId,
+      }
+      if (index >= 0) payloadMentions[index] = target
+      else payloadMentions.unshift(target)
+    }
 
     sendingRef.current = true
     setTimeout(() => {
@@ -927,6 +960,34 @@ export function Composer({
                   </span>
                 )}
               </div>
+            )}
+            {designContext && (
+              <div className="flex min-w-0 items-center gap-2 px-1 pb-1">
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-hairline bg-paper px-2 py-1 text-xs text-ink">
+                  <PanelsTopLeft
+                    size={14}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{designContext.frameName}</span>
+                  <button
+                    type="button"
+                    onClick={onRemoveDesignContext}
+                    aria-label="Hapus konteks frame"
+                    title="Hapus konteks frame"
+                    className="shrink-0 rounded p-0.5 text-stone hover:text-ink"
+                  >
+                    <X size={13} />
+                  </button>
+                </span>
+              </div>
+            )}
+            {designBlocked && (
+              <p role="status" className="px-1 text-xs text-stone">
+                {designDraftPending
+                  ? 'Simpan atau batalkan perubahan desain sebelum mengirim pesan.'
+                  : 'Revisi Design Canvas tersedia dalam mode satu model.'}
+              </p>
             )}
             {mentions.length > 0 && (
               <ArtifactMentionChips

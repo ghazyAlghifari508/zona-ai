@@ -1,5 +1,5 @@
 import { AlertTriangle, Monitor, Smartphone, Tablet } from 'lucide-react'
-import { memo, useMemo } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   type CanvasSize,
   type CanvasView,
@@ -10,6 +10,11 @@ import {
   screenRectIntersectsViewport,
 } from '@/lib/design/canvas-layout'
 import type { DesignFrame as DesignFrameData } from '@/lib/design/contracts'
+import {
+  applyInlineText,
+  prepareEditableFrame,
+  readBridgeMessage,
+} from '@/lib/design/editing-bridge'
 import { prepareFrameHtmlForDisplay } from '@/lib/design/frame-document'
 
 const DEVICE_ICONS = {
@@ -24,6 +29,12 @@ export type DesignFrameProps = {
   selected: boolean
   dragging: boolean
   panMode: boolean
+  editing?: boolean
+  editVersionId?: string
+  processing?: boolean
+  onInlineEdit?: (id: string, baseHtml: string, html: string) => void
+  onEditingSelect?: (id: string) => void
+  onEditingError?: (message: string) => void
 }
 
 function sameFrameProps(
@@ -42,7 +53,14 @@ function sameFrameProps(
     prev.bounds.height === next.bounds.height &&
     prev.selected === next.selected &&
     prev.dragging === next.dragging &&
-    prev.panMode === next.panMode
+    prev.panMode === next.panMode &&
+    prev.editing === next.editing &&
+    (!(prev.editing || next.editing) ||
+      prev.editVersionId === next.editVersionId) &&
+    prev.processing === next.processing &&
+    prev.onInlineEdit === next.onInlineEdit &&
+    prev.onEditingSelect === next.onEditingSelect &&
+    prev.onEditingError === next.onEditingError
   )
 }
 
@@ -52,12 +70,83 @@ export const DesignFrame = memo(function DesignFrame({
   selected,
   dragging,
   panMode,
+  editing,
+  editVersionId,
+  processing,
+  onInlineEdit,
+  onEditingSelect,
+  onEditingError,
 }: DesignFrameProps) {
   const contentHeight = Math.max(1, bounds.height - DESIGN_FRAME_HEADER_PX)
   const displayHtml = useMemo(
     () => prepareFrameHtmlForDisplay(frame.html),
     [frame.html],
   )
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const bridge = useMemo(() => {
+    if (!editing || !editVersionId) return null
+    try {
+      const channel = crypto.randomUUID()
+      return { channel, html: prepareEditableFrame(frame.html, channel) }
+    } catch {
+      return null
+    }
+  }, [editing, frame.html, editVersionId])
+  const [readyChannel, setReadyChannel] = useState<string | null>(null)
+  const readyRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!editing) return
+    if (!bridge) {
+      onEditingError?.('Sumber frame tidak dapat diedit dengan aman.')
+      return
+    }
+    const timeout = window.setTimeout(() => {
+      if (readyRef.current !== bridge.channel)
+        onEditingError?.(
+          'Koneksi editor teks belum siap. Pilih ulang Text Tool.',
+        )
+    }, 5000)
+    const receive = (event: MessageEvent) => {
+      const message = readBridgeMessage(
+        event,
+        iframeRef.current?.contentWindow,
+        bridge.channel,
+      )
+      if (!message) return
+      if (message.type === 'design-text-ready') {
+        window.clearTimeout(timeout)
+        readyRef.current = bridge.channel
+        setReadyChannel(bridge.channel)
+      }
+      if (message.type === 'design-text-select') onEditingSelect?.(frame.id)
+      if (message.type === 'design-text-edit') {
+        try {
+          onInlineEdit?.(
+            frame.id,
+            frame.html,
+            applyInlineText(frame.html, message.elementId, message.text),
+          )
+        } catch (error) {
+          onEditingError?.(
+            error instanceof Error ? error.message : 'Edit teks gagal.',
+          )
+        }
+      }
+    }
+    window.addEventListener('message', receive)
+    return () => {
+      window.clearTimeout(timeout)
+      window.removeEventListener('message', receive)
+    }
+  }, [
+    bridge,
+    editing,
+    frame.id,
+    frame.html,
+    onInlineEdit,
+    onEditingSelect,
+    onEditingError,
+  ])
   const hasDocument = displayHtml.trim().length > 0
 
   return (
@@ -88,11 +177,12 @@ export const DesignFrame = memo(function DesignFrame({
         {hasDocument ? (
           <iframe
             title={frame.name}
-            sandbox=""
+            ref={iframeRef}
+            sandbox={bridge ? 'allow-scripts' : ''}
             referrerPolicy="no-referrer"
-            srcDoc={displayHtml}
+            srcDoc={bridge?.html ?? displayHtml}
             data-testid="design-frame-iframe"
-            className="pointer-events-none absolute inset-0 block border-0 bg-white"
+            className={`absolute inset-0 block border-0 bg-white ${bridge && readyChannel === bridge.channel && !panMode ? 'pointer-events-auto' : 'pointer-events-none'}`}
             style={{ width: bounds.width, height: contentHeight }}
           />
         ) : (
@@ -114,11 +204,21 @@ export const DesignFrame = memo(function DesignFrame({
             </p>
           </div>
         )}
-        <div
-          data-frame-hit-area={frame.id}
-          data-canvas-gesture-surface=""
-          className={`absolute inset-0 ${panMode ? 'cursor-grab' : dragging ? 'cursor-grabbing' : 'cursor-default'}`}
-        />
+        {processing && (
+          <div
+            role="status"
+            className="pointer-events-none absolute top-3 right-3 rounded-md border border-hairline bg-pure-white px-3 py-1.5 text-sm text-ink"
+          >
+            Memproses frame...
+          </div>
+        )}
+        {(!bridge || readyChannel !== bridge.channel || panMode) && (
+          <div
+            data-frame-hit-area={frame.id}
+            data-canvas-gesture-surface=""
+            className={`absolute inset-0 ${panMode ? 'cursor-grab' : dragging ? 'cursor-grabbing' : 'cursor-default'}`}
+          />
+        )}
       </div>
     </article>
   )

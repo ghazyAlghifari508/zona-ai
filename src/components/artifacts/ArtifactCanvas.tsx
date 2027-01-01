@@ -23,9 +23,16 @@ import {
   type ArtifactWorkspaceState,
   artifactVersionKey,
 } from '@/lib/artifacts/workspace-state'
-import type { DesignCanvasLayoutPatch } from '@/lib/design/contracts'
+import type {
+  DesignCanvasLayoutPatch,
+  SaveDesignSourceInput,
+} from '@/lib/design/contracts'
 import { ArtifactHeader } from './ArtifactHeader'
 import { ArtifactTabs } from './ArtifactTabs'
+import type {
+  DesignFrameContext,
+  DesignMode,
+} from './design/DesignCanvasPreview'
 import { useArtifactContent } from './useArtifactContent'
 
 const PdfPreview = lazy(() => import('./PdfPreview'))
@@ -61,6 +68,11 @@ export type ArtifactCanvasProps = {
     patch: DesignCanvasLayoutPatch
   }) => Promise<void> | void
   onSelectedDesignFrameChange?: (frameId: string | null) => void
+  onDesignContextChange?: (context: DesignFrameContext | null) => void
+  onDesignDirtyChange?: (dirty: boolean) => void
+  onSaveDesignSource?: (input: SaveDesignSourceInput) => Promise<void>
+  designBusy?: boolean
+  processingFrameIds?: readonly string[]
 }
 
 export function ArtifactCanvas({
@@ -80,6 +92,11 @@ export function ArtifactCanvas({
   onAddMention,
   onPersistDesignLayout,
   onSelectedDesignFrameChange,
+  onDesignContextChange,
+  onDesignDirtyChange,
+  onSaveDesignSource,
+  designBusy,
+  processingFrameIds,
 }: ArtifactCanvasProps) {
   const openSummaries = workspace.openArtifactIds.flatMap((artifactId) => {
     const summary = summaries.find((entry) => entry.artifactId === artifactId)
@@ -106,6 +123,7 @@ export function ArtifactCanvas({
 
   return (
     <ActiveArtifactCanvas
+      key={activeSummary.artifactId}
       openSummaries={openSummaries}
       activeSummary={activeSummary}
       detail={detailsByArtifactId[activeSummary.artifactId]}
@@ -127,6 +145,11 @@ export function ArtifactCanvas({
       onAddMention={onAddMention}
       onPersistDesignLayout={onPersistDesignLayout}
       onSelectedDesignFrameChange={onSelectedDesignFrameChange}
+      onDesignContextChange={onDesignContextChange}
+      onDesignDirtyChange={onDesignDirtyChange}
+      onSaveDesignSource={onSaveDesignSource}
+      designBusy={designBusy}
+      processingFrameIds={processingFrameIds}
     />
   )
 }
@@ -149,6 +172,11 @@ function ActiveArtifactCanvas({
   onAddMention,
   onPersistDesignLayout,
   onSelectedDesignFrameChange,
+  onDesignContextChange,
+  onDesignDirtyChange,
+  onSaveDesignSource,
+  designBusy,
+  processingFrameIds,
 }: {
   openSummaries: ArtifactSummary[]
   activeSummary: ArtifactSummary
@@ -178,7 +206,18 @@ function ActiveArtifactCanvas({
     patch: DesignCanvasLayoutPatch
   }) => Promise<void> | void
   onSelectedDesignFrameChange?: (frameId: string | null) => void
+  onDesignContextChange?: (context: DesignFrameContext | null) => void
+  onDesignDirtyChange?: (dirty: boolean) => void
+  onSaveDesignSource?: (input: SaveDesignSourceInput) => Promise<void>
+  designBusy?: boolean
+  processingFrameIds?: readonly string[]
 }) {
+  const [designMode, setDesignMode] = useState<DesignMode>('canvas')
+  const [designDirty, setDesignDirty] = useState(false)
+  const reportDirty = (dirty: boolean) => {
+    setDesignDirty(dirty)
+    onDesignDirtyChange?.(dirty)
+  }
   const versions = detail?.versions ?? []
   const activeVersionId =
     workspace.activeVersionByArtifactId[activeSummary.artifactId] ??
@@ -265,7 +304,7 @@ function ActiveArtifactCanvas({
     })
   }
   const handleSelectTab = (artifactId: string) => {
-    if (artifactId === activeSummary.artifactId) return
+    if (artifactId === activeSummary.artifactId || designDirty) return
     rememberCurrentScroll()
     onSelectTab(artifactId)
   }
@@ -273,11 +312,12 @@ function ActiveArtifactCanvas({
     artifactId: string
     versionId: string
   }) => {
-    if (input.versionId === activeVersionId) return
+    if (input.versionId === activeVersionId || designDirty) return
     rememberCurrentScroll()
     onVersionChange(input)
   }
   const handleCloseTab = (artifactId: string) => {
+    if (designDirty) return
     if (artifactId === activeSummary.artifactId) rememberCurrentScroll()
     onCloseTab(artifactId)
   }
@@ -294,7 +334,9 @@ function ActiveArtifactCanvas({
             type="button"
             aria-label="Back to chat"
             data-testid="artifact-back-to-chat"
-            onClick={onBackToChat}
+            onClick={() => {
+              if (!designDirty) onBackToChat()
+            }}
             className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[13px] font-medium text-stone hover:text-ink xl:hidden"
           >
             Back
@@ -313,7 +355,12 @@ function ActiveArtifactCanvas({
           source={activeSource}
           onVersionChange={handleVersionChange}
           onCloseTab={handleCloseTab}
-          onClosePanel={onClosePanel}
+          onClosePanel={() => {
+            if (!designDirty) onClosePanel()
+          }}
+          designMode={designMode}
+          onDesignModeChange={setDesignMode}
+          designDirty={designDirty}
           expanded={expanded}
           onToggleExpanded={onToggleExpanded}
           onCopy={onCopy}
@@ -340,6 +387,13 @@ function ActiveArtifactCanvas({
             <DesignCanvasPreview
               artifactId={activeSummary.artifactId}
               versionId={activeVersionId}
+              currentVersionId={activeSummary.currentVersionId}
+              mode={designMode}
+              onContextChange={onDesignContextChange}
+              onDirtyChange={reportDirty}
+              onSave={onSaveDesignSource}
+              busy={designBusy}
+              processingFrameIds={processingFrameIds}
               layoutState={detail?.layoutState}
               layoutStateReady={layoutStateReady}
               onPersistLayout={

@@ -1,5 +1,8 @@
+import { FileCode2, RotateCcw, Save } from 'lucide-react'
 import {
+  lazy,
   type PointerEvent as ReactPointerEvent,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,14 +37,27 @@ import {
   type DesignCanvasLayoutState,
   type DesignPoint,
   reconcileDesignLayout,
+  type SaveDesignSourceInput,
+  sanitizeDesignFileStem,
 } from '@/lib/design/contracts'
+import { applySourceEdits } from '@/lib/design/mutations'
 import {
   type DesignCanvasTool,
   DesignCanvasToolbar,
 } from './DesignCanvasToolbar'
 import { DesignDotGrid } from './DesignDotGrid'
+import { DesignEditorBoundary } from './DesignEditorBoundary'
 import { DesignFrame, DesignFrameScreenOverlay } from './DesignFrame'
 import { useDesignCanvasDocument } from './useDesignCanvasDocument'
+
+const DesignCodeEditor = lazy(() => import('./DesignCodeEditor'))
+export type DesignFrameContext = {
+  artifactId: string
+  versionId: string
+  frameId: string
+  frameName: string
+}
+export type DesignMode = 'canvas' | 'code'
 
 type PanGesture = {
   startClient: DesignPoint
@@ -69,6 +85,14 @@ export type DesignCanvasSurfaceProps = {
   layoutStateReady?: boolean
   onPersistLayout?: DesignCanvasPersistHandler
   onSelectedFrameChange?: (frameId: string | null) => void
+  selectedId?: string | null
+  editVersionId?: string
+  visible?: boolean
+  textEnabled?: boolean
+  processingFrameIds?: readonly string[]
+  focusAddedFrame?: boolean
+  onInlineEdit?: (id: string, baseHtml: string, html: string) => void
+  onEditingError?: (message: string) => void
 }
 
 export function DesignCanvasSurface({
@@ -77,6 +101,14 @@ export function DesignCanvasSurface({
   layoutStateReady = true,
   onPersistLayout,
   onSelectedFrameChange,
+  selectedId,
+  editVersionId,
+  visible = true,
+  textEnabled = false,
+  processingFrameIds,
+  focusAddedFrame = false,
+  onInlineEdit,
+  onEditingError,
 }: DesignCanvasSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [size, setSize] = useState<CanvasSize>({ width: 0, height: 0 })
@@ -115,7 +147,9 @@ export function DesignCanvasSurface({
   const [spacePan, setSpacePan] = useState(false)
   const panMode = tool === 'pan' || spacePan
 
-  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null)
+  const [internalSelectedId, setSelectedFrameId] = useState<string | null>(null)
+  const selectedFrameId =
+    selectedId === undefined ? internalSelectedId : selectedId
   const selectedRef = useRef(selectedFrameId)
   selectedRef.current = selectedFrameId
 
@@ -288,6 +322,25 @@ export function DesignCanvasSurface({
     setView(nextView)
   }, [])
 
+  const previousFrameIds = useRef(designDoc.frames.map((frame) => frame.id))
+  useEffect(() => {
+    const added = designDoc.frames.filter(
+      (frame) => !previousFrameIds.current.includes(frame.id),
+    )
+    previousFrameIds.current = designDoc.frames.map((frame) => frame.id)
+    if (
+      focusAddedFrame &&
+      added.length === 1 &&
+      sizeRef.current.width > 0 &&
+      sizeRef.current.height > 0
+    ) {
+      setSelection(added[0].id)
+      applyView(
+        computeArrangeView(boundsRef.current, sizeRef.current, added[0].id),
+      )
+    }
+  }, [designDoc.frames, focusAddedFrame, setSelection, applyView])
+
   useEffect(() => {
     if (!view || !viewportDirtyRef.current) return
     window.clearTimeout(persistTimerRef.current)
@@ -350,6 +403,7 @@ export function DesignCanvasSurface({
   }, [applyView])
 
   useEffect(() => {
+    if (!visible) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) return
       if (event.code === 'Space') {
@@ -370,6 +424,7 @@ export function DesignCanvasSurface({
       const key = event.key.toLowerCase()
       if (key === 'v') setTool('select')
       else if (key === 'h') setTool('pan')
+      else if (key === 't' && textEnabled) setTool('text')
       else if (key === 'escape' && selectedRef.current) setSelection(null)
     }
     const handleKeyUp = (event: KeyboardEvent) => {
@@ -386,7 +441,7 @@ export function DesignCanvasSurface({
       window.removeEventListener('keyup', handleKeyUp)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [setSelection])
+  }, [setSelection, visible, textEnabled])
 
   function capturePointer(event: ReactPointerEvent<HTMLDivElement>) {
     try {
@@ -416,7 +471,7 @@ export function DesignCanvasSurface({
     if (frameId && frameById.has(frameId)) {
       setSelection(frameId)
       const bound = boundsRef.current.find((entry) => entry.frameId === frameId)
-      if (bound) {
+      if (bound && (tool !== 'text' || !textEnabled)) {
         dragGestureRef.current = {
           frameId,
           startClient,
@@ -680,6 +735,18 @@ export function DesignCanvasSurface({
               selected={selectedFrameId === frame.id}
               dragging={draggingId === frame.id}
               panMode={panMode}
+              editing={
+                visible &&
+                textEnabled &&
+                tool === 'text' &&
+                selectedFrameId === frame.id &&
+                !panMode
+              }
+              editVersionId={editVersionId}
+              processing={processingFrameIds?.includes(frame.id)}
+              onInlineEdit={onInlineEdit}
+              onEditingSelect={setSelection}
+              onEditingError={onEditingError}
             />
           )
         })}
@@ -736,6 +803,8 @@ export function DesignCanvasSurface({
             tool={panMode ? 'pan' : tool}
             zoom={activeZoom}
             onToolChange={setTool}
+            textEnabled={textEnabled}
+            editingSupported={Boolean(onInlineEdit)}
             onArrange={handleArrangeFrames}
             onZoomIn={() => zoomAtCenter(activeZoom * ZOOM_STEP_FACTOR)}
             onZoomOut={() => zoomAtCenter(activeZoom / ZOOM_STEP_FACTOR)}
@@ -750,72 +819,342 @@ export function DesignCanvasSurface({
 export type DesignCanvasPreviewProps = {
   artifactId: string
   versionId: string
+  currentVersionId?: string
+  mode?: DesignMode
   layoutState?: DesignCanvasLayoutState | null
   layoutStateReady?: boolean
   onPersistLayout?: DesignCanvasPersistHandler
   onSelectedFrameChange?: (frameId: string | null) => void
+  onContextChange?: (context: DesignFrameContext | null) => void
+  onDirtyChange?: (dirty: boolean) => void
+  onSave?: (input: SaveDesignSourceInput) => Promise<void>
+  busy?: boolean
+  processingFrameIds?: readonly string[]
 }
 
 export default function DesignCanvasPreview({
   artifactId,
   versionId,
+  currentVersionId = versionId,
+  mode = 'canvas',
   layoutState,
   layoutStateReady = true,
   onPersistLayout,
   onSelectedFrameChange,
+  onContextChange,
+  onDirtyChange,
+  onSave,
+  busy = false,
+  processingFrameIds,
 }: DesignCanvasPreviewProps) {
   const {
     document: designDoc,
     isPending,
+    isPrevious,
     error,
     refetch,
   } = useDesignCanvasDocument({ artifactId, versionId })
+  const [selected, setSelected] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const [editingError, setEditingError] = useState<string | null>(null)
+  const [editorOpened, setEditorOpened] = useState(mode === 'code')
+  const historical = currentVersionId !== versionId
+  const dirty = Object.keys(drafts).length > 0
+  const availableId = designDoc?.frames.some((frame) => frame.id === selected)
+    ? selected
+    : null
+  const activeFile = availableId ?? designDoc?.frames[0]?.id ?? ''
+  const contextRef = useRef(onContextChange)
+  contextRef.current = onContextChange
+  const dirtyRef = useRef(onDirtyChange)
+  dirtyRef.current = onDirtyChange
+  const blocked = busy || saving || isPrevious || historical || !onSave
 
-  if (isPending || (!error && designDoc && !layoutStateReady)) {
+  useEffect(() => {
+    if (mode === 'code') setEditorOpened(true)
+  }, [mode])
+  useEffect(() => {
+    if (isPrevious) return
+    const frame = designDoc?.frames.find((item) => item.id === availableId)
+    contextRef.current?.(
+      frame && !historical
+        ? { artifactId, versionId, frameId: frame.id, frameName: frame.name }
+        : null,
+    )
+    if (!availableId && selected) setSelected(null)
+  }, [
+    artifactId,
+    versionId,
+    designDoc,
+    availableId,
+    selected,
+    historical,
+    isPrevious,
+  ])
+  useEffect(() => {
+    dirtyRef.current?.(dirty || saving)
+  }, [dirty, saving])
+  useEffect(
+    () => () => {
+      contextRef.current?.(null)
+      dirtyRef.current?.(false)
+    },
+    [],
+  )
+
+  const select = useCallback(
+    (id: string | null) => {
+      setSelected(id)
+      onSelectedFrameChange?.(id)
+    },
+    [onSelectedFrameChange],
+  )
+  const changeSource = useCallback(
+    (id: string, html: string) => {
+      if (!designDoc || blocked) return
+      setEditingError(null)
+      setDrafts((current) => {
+        const next = { ...current }
+        if (designDoc.frames.find((frame) => frame.id === id)?.html === html)
+          delete next[id]
+        else next[id] = html
+        return next
+      })
+    },
+    [designDoc, blocked],
+  )
+
+  const save = useCallback(
+    async (edits?: { frameId: string; html: string }[]) => {
+      if (!designDoc || !onSave || savingRef.current || busy || isPrevious)
+        return
+      if (edits && historical) return
+      setEditingError(null)
+      try {
+        if (edits) applySourceEdits(designDoc, edits)
+        savingRef.current = true
+        setSaving(true)
+        await onSave({
+          artifactId,
+          versionId,
+          expectedCurrentVersionId: currentVersionId,
+          ...(edits ? { edits } : {}),
+        })
+        setDrafts({})
+      } catch (error) {
+        setEditingError(
+          error instanceof Error ? error.message : 'Perubahan gagal disimpan.',
+        )
+      } finally {
+        savingRef.current = false
+        setSaving(false)
+      }
+    },
+    [
+      artifactId,
+      versionId,
+      currentVersionId,
+      designDoc,
+      onSave,
+      busy,
+      isPrevious,
+      historical,
+    ],
+  )
+
+  const inlineEdit = useCallback(
+    (id: string, baseHtml: string, html: string) => {
+      if (
+        blocked ||
+        dirty ||
+        !designDoc ||
+        designDoc.frames.find((frame) => frame.id === id)?.html !== baseHtml
+      ) {
+        setEditingError('Sumber berubah. Pilih ulang elemen untuk mengedit.')
+        return
+      }
+      setDrafts({ [id]: html })
+      void save([{ frameId: id, html }])
+    },
+    [blocked, dirty, designDoc, save],
+  )
+  const reportError = useCallback(
+    (message: string) => setEditingError(message),
+    [],
+  )
+
+  if (isPending || (!error && designDoc && !layoutStateReady))
     return (
       <div
         role="status"
         data-testid="design-canvas-loading"
-        className="flex h-full w-full items-center justify-center bg-paper p-6"
+        className="flex h-full items-center justify-center text-sm text-stone"
       >
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="h-44 w-72 animate-pulse rounded-lg border border-hairline bg-pure-white" />
-          <p className="text-[13px] text-stone">Memuat Design Canvas…</p>
-        </div>
+        Memuat Design Canvas...
       </div>
     )
-  }
-
-  if (error || !designDoc) {
+  if (error || !designDoc)
     return (
       <div
         role="alert"
         data-testid="design-canvas-error"
-        className="flex h-full w-full flex-col items-center justify-center gap-3 bg-paper p-6 text-center"
+        className="flex h-full flex-col items-center justify-center gap-3 p-4 text-sm"
       >
-        <p className="max-w-sm text-[13px] text-ink">
-          {error ?? 'Design Canvas tidak tersedia.'}
-        </p>
+        <p>{error ?? 'Design Canvas tidak tersedia.'}</p>
         <button
           type="button"
           data-testid="design-canvas-retry"
           onClick={refetch}
-          className="inline-flex h-8 items-center rounded-md border border-hairline bg-pure-white px-3 text-[13px] font-medium text-ink transition-colors hover:bg-ink/5"
         >
           Coba lagi
         </button>
       </div>
     )
-  }
 
   return (
-    <DesignCanvasSurface
-      key={`${artifactId}:${versionId}`}
-      document={designDoc}
-      layoutState={layoutState}
-      layoutStateReady={layoutStateReady}
-      onPersistLayout={onPersistLayout}
-      onSelectedFrameChange={onSelectedFrameChange}
-    />
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+      {(editingError || dirty || saving || historical || isPrevious) && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-hairline bg-pure-white px-3 py-1.5 text-xs">
+          <span
+            className="min-w-0 flex-1 truncate"
+            role={editingError ? 'alert' : 'status'}
+            title={editingError ?? undefined}
+          >
+            {editingError ??
+              (saving
+                ? 'Menyimpan...'
+                : isPrevious
+                  ? 'Memuat versi...'
+                  : historical
+                    ? 'Versi historis'
+                    : 'Perubahan belum disimpan')}
+          </span>
+          {historical && onSave && (
+            <button
+              type="button"
+              disabled={busy || saving || isPrevious}
+              onClick={() => void save()}
+              title="Buat versi baru dari versi ini"
+              className="shrink-0 rounded px-2 py-1 hover:bg-ink/5"
+            >
+              Pulihkan
+            </button>
+          )}
+          {dirty && !historical && (
+            <>
+              <button
+                type="button"
+                aria-label="Simpan perubahan"
+                title="Simpan perubahan"
+                disabled={blocked}
+                onClick={() =>
+                  void save(
+                    Object.entries(drafts).map(([frameId, html]) => ({
+                      frameId,
+                      html,
+                    })),
+                  )
+                }
+                className="rounded p-1.5 hover:bg-ink/5 disabled:opacity-40"
+              >
+                <Save size={15} />
+              </button>
+              <button
+                type="button"
+                aria-label="Batalkan draft"
+                title="Batalkan draft"
+                disabled={saving}
+                onClick={() => {
+                  setDrafts({})
+                  setEditingError(null)
+                }}
+                className="rounded p-1.5 hover:bg-ink/5 disabled:opacity-40"
+              >
+                <RotateCcw size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      <div className={mode === 'canvas' ? 'min-h-0 flex-1' : 'hidden'}>
+        <DesignCanvasSurface
+          document={designDoc}
+          layoutState={layoutState}
+          layoutStateReady={layoutStateReady}
+          onPersistLayout={
+            historical || isPrevious ? undefined : onPersistLayout
+          }
+          selectedId={availableId}
+          editVersionId={versionId}
+          onSelectedFrameChange={select}
+          visible={mode === 'canvas'}
+          textEnabled={!blocked && !dirty}
+          onInlineEdit={inlineEdit}
+          onEditingError={reportError}
+          processingFrameIds={processingFrameIds}
+          focusAddedFrame={!historical && !isPrevious}
+        />
+      </div>
+      {(editorOpened || mode === 'code') && (
+        <div
+          className={
+            mode === 'code'
+              ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-pure-white sm:flex-row'
+              : 'hidden'
+          }
+        >
+          <section
+            aria-label="Source files"
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-hairline bg-paper p-1 sm:w-36 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0"
+          >
+            {designDoc.frames.map((frame, index) => (
+              <button
+                key={frame.id}
+                type="button"
+                aria-pressed={activeFile === frame.id}
+                onClick={() => select(frame.id)}
+                className={`flex min-w-0 shrink-0 items-center gap-1.5 rounded px-2 py-1.5 text-left text-xs ${activeFile === frame.id ? 'bg-ink/10 text-ink' : 'text-stone hover:bg-ink/5'}`}
+              >
+                <FileCode2 size={14} className="shrink-0" />
+                <span className="truncate">
+                  {designDoc.frames.length === 1
+                    ? `${sanitizeDesignFileStem(designDoc.title)}.html`
+                    : `${String(index + 1).padStart(2, '0')}-${frame.id}.html`}
+                </span>
+                {Object.hasOwn(drafts, frame.id) && (
+                  <span
+                    role="img"
+                    aria-label="Unsaved"
+                    className="shrink-0 text-notion-blue"
+                  >
+                    *
+                  </span>
+                )}
+              </button>
+            ))}
+          </section>
+          <DesignEditorBoundary>
+            <Suspense
+              fallback={
+                <p role="status" className="p-4 text-sm text-stone">
+                  Memuat editor...
+                </p>
+              }
+            >
+              <DesignCodeEditor
+                frames={designDoc.frames}
+                drafts={drafts}
+                selectedId={activeFile}
+                readOnly={blocked}
+                visible={mode === 'code'}
+                onChange={changeSource}
+              />
+            </Suspense>
+          </DesignEditorBoundary>
+        </div>
+      )}
+    </div>
   )
 }

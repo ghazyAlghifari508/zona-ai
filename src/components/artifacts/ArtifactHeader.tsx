@@ -5,7 +5,7 @@ import {
   Download01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Maximize2, Minimize2 } from 'lucide-react'
+import { Code2, Maximize2, Minimize2, PanelsTopLeft } from 'lucide-react'
 import { type ChangeEvent, useState } from 'react'
 import {
   findCatalogEntry,
@@ -24,6 +24,9 @@ import {
 } from '@/lib/design/contracts'
 
 export type ArtifactHeaderProps = {
+  designMode?: 'canvas' | 'code'
+  onDesignModeChange?: (mode: 'canvas' | 'code') => void
+  designDirty?: boolean
   summary: ArtifactSummary
   versions: ArtifactVersionDescriptor[]
   activeVersionId: string
@@ -43,6 +46,9 @@ export type ArtifactHeaderProps = {
 
 export function ArtifactHeader({
   summary,
+  designMode,
+  onDesignModeChange,
+  designDirty,
   versions,
   activeVersionId,
   source,
@@ -138,7 +144,32 @@ export function ArtifactHeader({
         </p>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
+        {isDesignCanvas && onDesignModeChange && (
+          <fieldset
+            aria-label="Design view"
+            className="flex shrink-0 items-center rounded-md border border-hairline bg-paper p-0.5"
+          >
+            {(
+              [
+                ['canvas', PanelsTopLeft],
+                ['code', Code2],
+              ] as const
+            ).map(([mode, Icon]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-label={mode === 'canvas' ? 'Canvas' : 'Code'}
+                title={mode === 'canvas' ? 'Canvas' : 'Code'}
+                aria-pressed={mode === designMode}
+                onClick={() => onDesignModeChange(mode)}
+                className={`inline-flex h-6 w-7 items-center justify-center rounded text-stone focus-visible:outline-2 focus-visible:outline-notion-blue ${mode === designMode ? 'bg-pure-white text-ink' : 'hover:bg-ink/5'}`}
+              >
+                <Icon size={14} aria-hidden="true" />
+              </button>
+            ))}
+          </fieldset>
+        )}
         <label
           htmlFor={`artifact-version-${summary.artifactId}`}
           className="sr-only"
@@ -153,7 +184,7 @@ export function ArtifactHeader({
           className="bg-pure-white"
           value={activeVersionId}
           onChange={handleVersionChange}
-          disabled={versions.length === 0}
+          disabled={versions.length === 0 || designDirty}
         >
           {versions.length === 0 ? (
             <NativeSelectOption value={activeVersionId}>
@@ -191,7 +222,7 @@ export function ArtifactHeader({
           </button>
         )}
 
-        {download ? (
+        {download && !designDirty ? (
           <a
             href={download.href}
             download={download.fileName}
@@ -211,7 +242,11 @@ export function ArtifactHeader({
           <button
             type="button"
             aria-label={`Download ${summary.title} unavailable`}
-            title="Unduh tidak tersedia"
+            title={
+              designDirty
+                ? 'Simpan atau batalkan draft dahulu'
+                : 'Unduh tidak tersedia'
+            }
             data-testid="artifact-download"
             disabled
             className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-hairline bg-pure-white text-stone opacity-40"

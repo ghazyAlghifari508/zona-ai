@@ -3,6 +3,7 @@ import {
   createFileRoute,
   notFound,
   redirect,
+  useBlocker,
   useRouter,
   useRouterState,
 } from '@tanstack/react-router'
@@ -16,6 +17,7 @@ import {
 } from 'react'
 import { ArtifactCanvas } from '@/components/artifacts/ArtifactCanvas'
 import { ConversationArtifactLayout } from '@/components/artifacts/ConversationArtifactLayout'
+import type { DesignFrameContext } from '@/components/artifacts/design/DesignCanvasPreview'
 import { Composer } from '@/components/chat/Composer'
 import { ConversationLimitNotice } from '@/components/chat/ConversationLimitNotice'
 import {
@@ -113,7 +115,10 @@ import {
   readStreamTerminal,
   type StreamFailure,
 } from '@/lib/chat/stream-terminal'
-import type { DesignCanvasLayoutPatch } from '@/lib/design/contracts'
+import type {
+  DesignCanvasLayoutPatch,
+  SaveDesignSourceInput,
+} from '@/lib/design/contracts'
 import { hasResponseOutput, type ResponsePart } from '@/lib/generative-ui/parts'
 import {
   appendFallbackPart,
@@ -142,6 +147,7 @@ import {
   getArtifact,
   listConversationArtifacts,
   saveDesignCanvasLayout,
+  saveDesignSource,
 } from '@/server/functions/artifacts'
 import {
   generateArtifact,
@@ -566,6 +572,21 @@ function ChatThread() {
   const [activePlanId, setActivePlanId] = useState(planId)
   const [activeEntitlement, setActiveEntitlement] = useState(entitlement)
   const [composerDraft, setComposerDraft] = useState('')
+  const [designContext, setDesignContext] = useState<DesignFrameContext | null>(
+    null,
+  )
+  const [designDraftPending, setDesignDraftPending] = useState(false)
+  const [editingFrames, setEditingFrames] = useState<{
+    artifactId: string
+    ids: string[]
+  } | null>(null)
+  useBlocker({
+    shouldBlockFn: () =>
+      designDraftPending &&
+      !window.confirm('Perubahan desain belum disimpan. Tinggalkan workspace?'),
+    enableBeforeUnload: designDraftPending,
+  })
+
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [composerMentions, setComposerMentions] = useState<
     ArtifactMentionDraft[]
@@ -622,6 +643,7 @@ function ChatThread() {
   const handleOpenArtifact = (
     artifact: ArtifactDescriptor | { artifactId: string; versionId: string },
   ) => {
+    if (designDraftPending) return
     setArtifactWorkspace((current) =>
       openArtifact(current, {
         artifactId: artifact.artifactId,
@@ -631,6 +653,7 @@ function ChatThread() {
   }
 
   const handleOpenArtifacts = (artifacts: ArtifactDescriptor[]) => {
+    if (designDraftPending) return
     setArtifactWorkspace((current) =>
       artifacts.reduce(
         (workspace, artifact) =>
@@ -1143,6 +1166,22 @@ function ChatThread() {
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
+          if (
+            event.type === 'artifact-status' &&
+            event.sourceArtifactId &&
+            event.designFrameIds
+          ) {
+            setEditingFrames(
+              ['completed', 'failed', 'cancelled'].includes(event.phase)
+                ? null
+                : {
+                    artifactId: event.sourceArtifactId,
+                    ids: event.designFrameIds,
+                  },
+            )
+          }
+          if (event.type === 'artifact-done') setEditingFrames(null)
+
           const descriptor =
             event.type === 'artifact-created'
               ? mergeCreatedArtifact(event)
@@ -1211,6 +1250,7 @@ function ChatThread() {
         ),
       )
     } finally {
+      setEditingFrames(null)
       setIsStreaming(false)
       setGenerationId(null)
     }
@@ -3558,6 +3598,32 @@ function ChatThread() {
     )
   }
 
+  const handleSaveDesignSource = async (data: SaveDesignSourceInput) => {
+    const detail = await saveDesignSource({ data })
+    queryClient.setQueryData(['artifact', data.artifactId], detail)
+    queryClient.setQueryData<ArtifactSummary[]>(
+      ['conversation-artifacts', conversationId],
+      (current) =>
+        (current ?? []).map((item) =>
+          item.artifactId === detail.artifactId ? detail : item,
+        ),
+    )
+    setArtifactWorkspace((current) =>
+      current.activeArtifactId === data.artifactId
+        ? selectArtifactVersion(current, {
+            artifactId: detail.artifactId,
+            versionId: detail.currentVersionId,
+          })
+        : current,
+    )
+  }
+  const activeDesignContext =
+    isActiveDesignCanvas &&
+    designContext?.artifactId === activeArtifactSummary?.artifactId &&
+    designContext.versionId === activeArtifactSummary?.currentVersionId
+      ? designContext
+      : null
+
   return (
     <WorkspaceShell
       credits={credits}
@@ -3698,6 +3764,9 @@ function ChatThread() {
                       promptHistory={promptHistory}
                       placement="inline"
                       availableArtifacts={artifactSummaries}
+                      designContext={activeDesignContext}
+                      onRemoveDesignContext={() => setDesignContext(null)}
+                      designDraftPending={designDraftPending}
                       mentionsValue={composerMentions}
                       onMentionsChange={setComposerMentions}
                     />
@@ -3725,6 +3794,15 @@ function ChatThread() {
               onRememberScroll={handleRememberArtifactScroll}
               onAddMention={handleAddMentionFromCanvas}
               onPersistDesignLayout={handlePersistDesignLayout}
+              onDesignContextChange={setDesignContext}
+              onDesignDirtyChange={setDesignDraftPending}
+              onSaveDesignSource={handleSaveDesignSource}
+              designBusy={isStreaming}
+              processingFrameIds={
+                editingFrames?.artifactId === activeArtifactSummary?.artifactId
+                  ? editingFrames?.ids
+                  : undefined
+              }
             />
           }
         />

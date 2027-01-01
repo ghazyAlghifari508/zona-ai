@@ -5,13 +5,14 @@ import {
   Minus,
   MousePointer2,
   Plus,
+  Type,
 } from 'lucide-react'
 import {
   DESIGN_CANVAS_MAX_ZOOM,
   DESIGN_CANVAS_MIN_ZOOM,
 } from '@/lib/design/canvas-layout'
 
-export type DesignCanvasTool = 'select' | 'pan'
+export type DesignCanvasTool = 'select' | 'pan' | 'text'
 
 export type DesignCanvasToolbarProps = {
   tool: DesignCanvasTool
@@ -21,6 +22,8 @@ export type DesignCanvasToolbarProps = {
   onZoomIn: () => void
   onZoomOut: () => void
   onFitView: () => void
+  textEnabled?: boolean
+  editingSupported?: boolean
 }
 
 const ICON_BTN_BASE =
@@ -34,6 +37,8 @@ export function DesignCanvasToolbar({
   onZoomIn,
   onZoomOut,
   onFitView,
+  textEnabled = false,
+  editingSupported = false,
 }: DesignCanvasToolbarProps) {
   const zoomPercent = Math.round(zoom * 100)
   const atMinZoom = zoom <= DESIGN_CANVAS_MIN_ZOOM + 0.001
@@ -79,6 +84,19 @@ export function DesignCanvasToolbar({
         <Hand size={15} strokeWidth={1.75} aria-hidden="true" />
       </button>
 
+      {(textEnabled || editingSupported) && (
+        <button
+          type="button"
+          aria-label="Text tool"
+          disabled={!textEnabled}
+          title="Edit teks (T)"
+          aria-pressed={tool === 'text'}
+          onClick={() => onToolChange('text')}
+          className={`${ICON_BTN_BASE} ${tool === 'text' ? 'bg-sky-tint text-notion-blue' : ''}`}
+        >
+          <Type size={15} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         aria-label="Arrange frames"
