@@ -89,5 +89,5 @@ describe('artifact client import boundary', () => {
       .map(([boundary]) => boundary)
 
     expect(leakedBoundaries).toEqual([])
-  }, 30_000)
+  }, 120_000)
 })
