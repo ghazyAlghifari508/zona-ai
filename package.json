@@ -80,5 +80,8 @@
     "typescript": "7.0.2",
     "vite": "8.2.6",
     "vitest": "4.1.12"
+  },
+  "overrides": {
+    "dompurify": "3.5.3"
   }
 }
