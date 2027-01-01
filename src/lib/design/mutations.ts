@@ -61,22 +61,48 @@ export type RevisionScope = {
   allowResize?: boolean
 }
 
-export function resolveDesignRevisionScope(
+export type DesignClarificationReason =
+  | 'ambiguous_target'
+  | 'negated_mutation'
+  | 'mixed_structural'
+  | 'multi_frame_add'
+
+export type DesignClarification = {
+  kind: 'clarification'
+  reason: DesignClarificationReason
+  message: string
+  frames: Array<{ id: string; name: string }>
+}
+
+export type DesignScopeResolution =
+  | { kind: 'resolved'; scope: RevisionScope }
+  | DesignClarification
+
+export function classifyDesignRevisionScope(
   document: DesignCanvasDocument,
   instruction: string,
   selectedId?: string,
-): RevisionScope {
+): DesignScopeResolution {
   if (selectedId && !document.frames.some((frame) => frame.id === selectedId))
     throw new Error('Selected frame is no longer available.')
+  const frames = document.frames.map((frame) => ({
+    id: frame.id,
+    name: frame.name,
+  }))
   const lower = instruction.toLowerCase()
   const negatedMutation =
     /\b(?:do not|don't|never|jangan|tanpa|without)\s+(?:delete|remove|hapus|hilangkan|add|create|buat|tambah|tambahkan|change|update|ubah|ganti)\b/i.test(
       lower,
     )
-  if (negatedMutation)
-    throw new Error(
-      'Specify the requested changes directly, including the frame scope.',
-    )
+  if (negatedMutation) {
+    return {
+      kind: 'clarification',
+      reason: 'negated_mutation',
+      message:
+        'Specify the requested changes directly, including the frame scope.',
+      frames,
+    }
+  }
   const named = document.frames
     .filter((frame) =>
       [frame.name.toLowerCase(), frame.id].some((name) => {
@@ -89,10 +115,15 @@ export function resolveDesignRevisionScope(
     )
     .map((frame) => frame.id)
   const all =
-    /\b(all (?:pages|frames|screens)|entire design|every (?:page|frame|screen)|semua (?:halaman|frame|layar)|seluruh (?:desain|halaman|frame))\b/i.test(
+    /\b(all (?:pages|frames|screens)|all of them|entire design|every (?:page|frame|screen)|semua (?:halaman|frame|layar)|semuanya|seluruh (?:desain|halaman|frame))\b/i.test(
+      lower,
+    )
+  const multiFrameAdd =
+    /\b(?:add|create|tambahkan|buat|tambah)\s+(?:[2-9]|two|three|four|five|dua|tiga|empat|lima|multiple|several|beberapa)\s+(?:new\s+)?(?:pages|frames|screens|halaman|layar)\b/i.test(
       lower,
     )
   const add =
+    multiFrameAdd ||
     /\b(?:add|create|tambahkan|buat|tambah)\s+(?:(?:a|an|new|one|satu|baru)\s+)*(?:page|frame|screen|halaman|layar)\b/i.test(
       lower,
     ) ||
@@ -100,22 +131,38 @@ export function resolveDesignRevisionScope(
       lower,
     )
   const remove =
-    /\b(?:delete|remove|hapus|hilangkan)\s+(?:(?:the|this|selected|ini|all|semua|seluruh)\s+)*(?:page|frame|screen|halaman|layar)\b/i.test(
+    /\b(?:delete|remove|hapus|hilangkan)\s+(?:(?:the|this|selected|ini|all|semua|seluruh)\s+)*(?:pages?|frames?|screens?|halaman|layar)\b/i.test(
       lower,
     ) ||
     named.some((id) => {
       const frame = document.frames.find((item) => item.id === id)
-      return [frame?.name.toLowerCase(), id].some(
-        (name) =>
-          name &&
-          (lower.includes(`remove ${name} page`) ||
-            lower.includes(`delete ${name} page`) ||
-            lower.includes(`delete ${name} frame`) ||
-            lower.includes(`remove ${name} frame`)),
-      )
+      return [frame?.name.toLowerCase(), id].some((name) => {
+        if (!name) return false
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        return new RegExp(
+          `\\b(?:delete|remove|hapus|hilangkan)\\s+(?:(?:the|this|selected)\\s+)?${escaped}\\s+(?:pages?|frames?|screens?|halaman|layar)\\b`,
+          'i',
+        ).test(lower)
+      })
     })
-  if (add && remove) throw new Error('Specify one frame operation per request.')
-  if (add) return { action: 'add', frameIds: [] }
+  if (add && remove) {
+    return {
+      kind: 'clarification',
+      reason: 'mixed_structural',
+      message: 'Specify one frame operation per request.',
+      frames,
+    }
+  }
+  if (multiFrameAdd) {
+    return {
+      kind: 'clarification',
+      reason: 'multi_frame_add',
+      message:
+        'Add one page or frame at a time and specify which page to create first.',
+      frames,
+    }
+  }
+  if (add) return { kind: 'resolved', scope: { action: 'add', frameIds: [] } }
   const frameIds = all
     ? document.frames.map((frame) => frame.id)
     : named.length
@@ -125,20 +172,39 @@ export function resolveDesignRevisionScope(
         : document.frames.length === 1
           ? [document.frames[0].id]
           : []
-  if (frameIds.length === 0)
-    throw new Error('Select a frame or explicitly specify the pages to edit.')
+  if (frameIds.length === 0) {
+    return {
+      kind: 'clarification',
+      reason: 'ambiguous_target',
+      message: 'Select a frame or explicitly specify the pages to edit.',
+      frames,
+    }
+  }
   if (remove && (all || frameIds.length === document.frames.length))
     throw new Error('At least one frame must remain.')
   return {
-    action: remove ? 'delete' : 'replace',
-    frameIds,
-    ...(!remove &&
-    /\b(resize|dimensions?|width|height|resolution|ukuran|dimensi|lebar|tinggi|resolusi)\b/i.test(
-      lower,
-    )
-      ? { allowResize: true }
-      : {}),
+    kind: 'resolved',
+    scope: {
+      action: remove ? 'delete' : 'replace',
+      frameIds,
+      ...(!remove &&
+      /\b(resize|dimensions?|width|height|resolution|ukuran|dimensi|lebar|tinggi|resolusi)\b/i.test(
+        lower,
+      )
+        ? { allowResize: true }
+        : {}),
+    },
   }
+}
+
+export function resolveDesignRevisionScope(
+  document: DesignCanvasDocument,
+  instruction: string,
+  selectedId?: string,
+): RevisionScope {
+  const result = classifyDesignRevisionScope(document, instruction, selectedId)
+  if (result.kind === 'clarification') throw new Error(result.message)
+  return result.scope
 }
 
 const revisionSchema = z.strictObject({

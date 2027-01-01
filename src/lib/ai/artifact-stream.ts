@@ -49,6 +49,7 @@ const baseEventSchema = z.object({
     .array(designFrameIdSchema)
     .max(DESIGN_MAX_FRAMES)
     .optional(),
+  clarification: z.boolean().optional(),
 })
 
 export const artifactStatusEventSchema = baseEventSchema.extend({

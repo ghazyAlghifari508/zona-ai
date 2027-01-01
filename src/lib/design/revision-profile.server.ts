@@ -13,16 +13,63 @@ import {
   designCanvasDocumentSchema,
   reconcileDesignLayout,
 } from './contracts'
-import { applyDesignRevision, resolveDesignRevisionScope } from './mutations'
+import {
+  applyDesignRevision,
+  classifyDesignRevisionScope,
+  type DesignClarificationReason,
+  type RevisionScope,
+} from './mutations'
 
-export function createDesignRevisionProfile(input: {
+export type DesignRevisionPreparation =
+  | { kind: 'revision'; profile: ArtifactProfile }
+  | {
+      kind: 'clarification'
+      reason: DesignClarificationReason
+      message: string
+      systemPrompt: string
+    }
+
+function buildClarificationSystemPrompt(input: {
+  title: string
+  platform: string
+  frameId?: string
+  reason: DesignClarificationReason
+  frames: Array<{ id: string; name: string }>
+}): string {
+  const reasonNote =
+    input.reason === 'negated_mutation'
+      ? 'The user instruction includes negated or conflicting structural phrasing (such as "do not delete" or "jangan hapus") without a clear direct target.'
+      : input.reason === 'mixed_structural'
+        ? 'The user instruction mixes adding and deleting frames in one request; only one structural operation can run at a time.'
+        : input.reason === 'multi_frame_add'
+          ? 'The user asked to add multiple pages or frames in a single request; only one new frame can be added per request.'
+          : 'The design has multiple frames and no target frame was selected or explicitly named.'
+  const frameList = input.frames
+    .map((frame) => `- ${frame.name} (id: ${frame.id})`)
+    .join('\n')
+  return [
+    'You are helping the user revise an existing static HTML Design Canvas in ZonaLLM.',
+    `Clarification needed: ${reasonNote}`,
+    `Design: ${input.title} (${input.platform})`,
+    `Selected frame: ${input.frameId ?? 'none'}`,
+    'Available frames:',
+    frameList,
+    'Rules:',
+    '- Ask one concise, helpful clarification question in the user language (Indonesian or English) naming the relevant available frames.',
+    '- Help the user clarify which specific frame(s), whether all frames should be edited, or which single structural operation to perform.',
+    '- Do NOT output HTML, CSS, JSON patches, or <<<ZONALLM_ARTIFACT>>> markers.',
+    '- Do NOT claim any change has been made or saved.',
+  ].join('\n')
+}
+
+export function prepareDesignRevision(input: {
   sourceMarkdown: string
   instruction: string
   frameId?: string
   artifactId: string
   versionId: string
   layoutState?: DesignCanvasLayoutState | null
-}): ArtifactProfile {
+}): DesignRevisionPreparation {
   const source = designCanvasDocumentSchema.parse(
     JSON.parse(input.sourceMarkdown),
   )
@@ -30,9 +77,9 @@ export function createDesignRevisionProfile(input: {
     ...source,
     frames: reconcileDesignLayout(source.frames, input.layoutState),
   }
-  let scope: ReturnType<typeof resolveDesignRevisionScope>
+  let classification: ReturnType<typeof classifyDesignRevisionScope>
   try {
-    scope = resolveDesignRevisionScope(
+    classification = classifyDesignRevisionScope(
       positioned,
       input.instruction,
       input.frameId,
@@ -44,6 +91,42 @@ export function createDesignRevisionProfile(input: {
       'ERR-003',
     )
   }
+  if (classification.kind === 'clarification') {
+    return {
+      kind: 'clarification',
+      reason: classification.reason,
+      message: classification.message,
+      systemPrompt: buildClarificationSystemPrompt({
+        title: source.title,
+        platform: source.platform,
+        frameId: input.frameId,
+        reason: classification.reason,
+        frames: classification.frames,
+      }),
+    }
+  }
+  return {
+    kind: 'revision',
+    profile: buildScopedDesignProfile({
+      source,
+      positioned,
+      scope: classification.scope,
+      artifactId: input.artifactId,
+      versionId: input.versionId,
+      frameId: input.frameId,
+    }),
+  }
+}
+
+function buildScopedDesignProfile(input: {
+  source: ReturnType<typeof designCanvasDocumentSchema.parse>
+  positioned: ReturnType<typeof designCanvasDocumentSchema.parse>
+  scope: RevisionScope
+  artifactId: string
+  versionId: string
+  frameId?: string
+}): ArtifactProfile {
+  const { source, positioned, scope } = input
   const context = JSON.stringify({
     artifactId: input.artifactId,
     baseVersionId: input.versionId,
@@ -116,4 +199,19 @@ export function createDesignRevisionProfile(input: {
       }
     },
   }
+}
+
+export function createDesignRevisionProfile(input: {
+  sourceMarkdown: string
+  instruction: string
+  frameId?: string
+  artifactId: string
+  versionId: string
+  layoutState?: DesignCanvasLayoutState | null
+}): ArtifactProfile {
+  const prepared = prepareDesignRevision(input)
+  if (prepared.kind === 'clarification') {
+    throw new AppError(prepared.message, 400, 'ERR-003')
+  }
+  return prepared.profile
 }

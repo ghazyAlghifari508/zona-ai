@@ -30,8 +30,12 @@ import {
   conversations,
   generationRuns,
   messages,
+  usageRecords,
 } from '../../lib/db/schema'
-import { createDesignRevisionProfile } from '../../lib/design/revision-profile.server'
+import {
+  createDesignRevisionProfile,
+  prepareDesignRevision,
+} from '../../lib/design/revision-profile.server'
 import { env } from '../../lib/env.server'
 import type { PartialResponseSnapshot } from '../../lib/generative-ui/partial-response'
 import { retrieveContext } from '../../lib/rag/retrieve'
@@ -1105,6 +1109,386 @@ export async function multiplexArtifactResponses(
   })
 }
 
+const MAX_CLARIFICATION_BYTES = 16 * 1024
+
+async function executeDesignScopeClarification(input: {
+  signal?: AbortSignal
+  userId: string
+  conversationId: string
+  modelId: string
+  routerModelId: string
+  routingReason?: string
+  cost: number
+  userContent: string
+  resolvedMentions: ResolvedArtifactMention[]
+  sourceArtifactId: string
+  sourceVersionId: string
+  systemPrompt: string
+}): Promise<Response> {
+  const {
+    userId,
+    conversationId,
+    modelId,
+    routerModelId,
+    routingReason,
+    cost,
+    userContent,
+    resolvedMentions,
+    sourceArtifactId,
+    sourceVersionId,
+    systemPrompt,
+  } = input
+  const genId = crypto.randomUUID()
+  const startTime = Date.now()
+
+  const preflight = await db.transaction(async (tx) => {
+    await assertConversationMessageLimit({
+      tx,
+      conversationId,
+      userId,
+    })
+    await tx
+      .update(conversations)
+      .set({ updatedAt: new Date() })
+      .where(
+        and(
+          eq(conversations.id, conversationId),
+          eq(conversations.userId, userId),
+        ),
+      )
+
+    const [userMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId,
+        role: 'user',
+        content: userContent,
+      })
+      .returning()
+
+    if (resolvedMentions.length > 0) {
+      await persistArtifactMentions(tx, {
+        messageId: userMsg.id,
+        conversationId,
+        mentions: resolvedMentions,
+      })
+    }
+
+    const [assistantMsg] = await tx
+      .insert(messages)
+      .values({
+        conversationId,
+        role: 'assistant',
+        content: '',
+      })
+      .returning()
+
+    await tx.insert(generationRuns).values({
+      id: genId,
+      messageId: assistantMsg.id,
+      requestMessageId: userMsg.id,
+      conversationId,
+      modelId,
+      routerModelId,
+      skillId: 'none',
+      status: 'streaming',
+      startedAt: new Date(),
+      sourceArtifactId: null,
+      sourceVersionId: null,
+      designFrameId: null,
+    })
+
+    input.signal?.throwIfAborted()
+    await reserveGenerationBatchCredits(tx, {
+      userId,
+      reservations: [{ generationRunId: genId, modelId, amount: cost }],
+    })
+
+    return { assistantMsgId: assistantMsg.id }
+  })
+
+  const [existingConv] = await db
+    .select({ title: conversations.title })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+  if (!existingConv?.title || existingConv.title === 'New Chat') {
+    void autoTitleConversation(conversationId, userContent)
+  }
+
+  let aiMessages: ModelMessage[]
+  try {
+    aiMessages = (await buildModelHistory(conversationId)).filter(
+      (m) => !(m.role === 'assistant' && m.content === ''),
+    )
+  } catch (err) {
+    await refundOnce({
+      userId,
+      genId,
+      modelId,
+      amount: cost,
+      status: 'failed',
+    }).catch(() => {})
+    throw err
+  }
+
+  const abortController = new AbortController()
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, abortController.signal])
+    : abortController.signal
+  controllers.set(genId, abortController)
+  const encoder = new TextEncoder()
+
+  const sseStream = new ReadableStream({
+    async start(controller) {
+      const sendEvent = (event: ArtifactStreamEvent) => {
+        try {
+          const parsed = parseArtifactStreamEvent({
+            ...event,
+            sourceArtifactId,
+            sourceVersionId,
+            clarification: true,
+          })
+          controller.enqueue(encoder.encode(encodeArtifactSseEvent(parsed)))
+        } catch {}
+      }
+
+      const failClarification = async (message: string, code = 'ERR-001') => {
+        const won = await finalizeTerminalRun({
+          genId,
+          status: 'failed',
+          error: { message, code },
+        })
+        if (won) {
+          await refundCredits({
+            userId,
+            generationRunId: genId,
+            modelId,
+            amount: cost,
+          })
+        }
+        sendEvent({
+          type: 'artifact-error',
+          generationId: genId,
+          modelId,
+          kind: 'design-canvas',
+          operation: 'revise',
+          code,
+          retryable: true,
+          message,
+        })
+        sendEvent({
+          type: 'artifact-done',
+          generationId: genId,
+          modelId,
+          kind: 'design-canvas',
+          operation: 'revise',
+          status: 'failed',
+          messageId: preflight.assistantMsgId,
+          conversationId,
+        })
+      }
+
+      let firstTokenAt: number | null = null
+      let fullText = ''
+      let oversize = false
+      try {
+        signal.throwIfAborted()
+        const result = streamText({
+          model: nineRouter(routerModelId),
+          system: systemPrompt,
+          messages: aiMessages,
+          abortSignal: signal,
+          onChunk: () => {
+            if (firstTokenAt === null) firstTokenAt = Date.now()
+          },
+        })
+
+        const reader = result.textStream.getReader()
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (firstTokenAt === null) firstTokenAt = Date.now()
+            if (!value) continue
+            if (
+              Buffer.byteLength(fullText + value, 'utf8') >
+              MAX_CLARIFICATION_BYTES
+            ) {
+              oversize = true
+              await reader.cancel()
+              break
+            }
+            fullText += value
+            sendEvent({
+              type: 'artifact-assistant-text-delta',
+              generationId: genId,
+              modelId,
+              kind: 'design-canvas',
+              operation: 'revise',
+              text: value,
+            })
+          }
+        } finally {
+          try {
+            reader.releaseLock()
+          } catch {}
+        }
+
+        if (signal.aborted && !oversize) {
+          await refundOnce({
+            userId,
+            genId,
+            modelId,
+            amount: cost,
+            status: 'cancelled',
+          })
+          sendEvent({
+            type: 'artifact-status',
+            generationId: genId,
+            modelId,
+            kind: 'design-canvas',
+            operation: 'revise',
+            phase: 'cancelled',
+            message: 'Permintaan dibatalkan.',
+          })
+          sendEvent({
+            type: 'artifact-done',
+            generationId: genId,
+            modelId,
+            kind: 'design-canvas',
+            operation: 'revise',
+            status: 'cancelled',
+            messageId: preflight.assistantMsgId,
+            conversationId,
+          })
+          return
+        }
+
+        const finishReason = await readFinishReason(result)
+        if (oversize || finishReason === 'length' || !fullText.trim()) {
+          await failClarification(
+            'Model tidak menghasilkan pertanyaan klarifikasi yang lengkap.',
+          )
+          return
+        }
+
+        let usageData: UsageLike | null = null
+        try {
+          usageData = (await result.usage) as UsageLike
+        } catch {}
+        const latencyMs = Date.now() - startTime
+        const ttft = firstTokenAt ? firstTokenAt - startTime : null
+        const inputTokens =
+          usageData?.inputTokens ?? usageData?.promptTokens ?? null
+        const outputTokens =
+          usageData?.outputTokens ?? usageData?.completionTokens ?? null
+        const totalTokens = usageData?.totalTokens ?? null
+
+        await db.transaction(async (tx) => {
+          const updated = await tx
+            .update(generationRuns)
+            .set({
+              status: 'completed',
+              content: fullText,
+              promptTokens: inputTokens,
+              completionTokens: outputTokens,
+              totalTokens,
+              latencyMs,
+              timeToFirstTokenMs: ttft,
+              completedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(generationRuns.id, genId),
+                eq(generationRuns.status, 'streaming'),
+              ),
+            )
+            .returning({ id: generationRuns.id })
+          if (updated.length === 0) return
+          await tx
+            .update(messages)
+            .set({ content: fullText })
+            .where(eq(messages.id, preflight.assistantMsgId))
+          if (usageData) {
+            await tx.insert(usageRecords).values({
+              userId,
+              generationRunId: genId,
+              modelId,
+              promptTokens: inputTokens ?? 0,
+              completionTokens: outputTokens ?? 0,
+              totalTokens: totalTokens ?? 0,
+            })
+          }
+        })
+
+        sendEvent({
+          type: 'artifact-done',
+          generationId: genId,
+          modelId,
+          kind: 'design-canvas',
+          operation: 'revise',
+          status: 'completed',
+          messageId: preflight.assistantMsgId,
+          conversationId,
+        })
+      } catch (err) {
+        const isAbort =
+          (err instanceof Error && err.name === 'AbortError') || signal.aborted
+        if (isAbort) {
+          await refundOnce({
+            userId,
+            genId,
+            modelId,
+            amount: cost,
+            status: 'cancelled',
+          }).catch(() => {})
+          sendEvent({
+            type: 'artifact-status',
+            generationId: genId,
+            modelId,
+            kind: 'design-canvas',
+            operation: 'revise',
+            phase: 'cancelled',
+            message: 'Permintaan dibatalkan.',
+          })
+          sendEvent({
+            type: 'artifact-done',
+            generationId: genId,
+            modelId,
+            kind: 'design-canvas',
+            operation: 'revise',
+            status: 'cancelled',
+            messageId: preflight.assistantMsgId,
+            conversationId,
+          })
+        } else {
+          await failClarification(
+            'Gagal meminta klarifikasi dari model.',
+          ).catch(() => {})
+        }
+      } finally {
+        controllers.delete(genId)
+        try {
+          controller.close()
+        } catch {}
+      }
+    },
+  })
+
+  return new Response(sseStream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Generation-Id': genId,
+      'X-Conversation-Id': conversationId,
+      'X-Router-Model-Id': routerModelId,
+      'X-Clarification': '1',
+      ...(routingReason ? { 'X-Routing-Reason': routingReason } : {}),
+    },
+  })
+}
+
 export async function generateArtifactsCore({
   data,
   request,
@@ -1211,6 +1595,11 @@ async function generateArtifactsWithinCapacity(
     kind: ArtifactKind
     profile: ArtifactProfile
   }
+  let clarificationSource: {
+    artifactId: string
+    versionId: string
+    systemPrompt: string
+  } | null = null
   const loadedSources: LoadedSource[] = []
   if (revisionCount > 0) {
     if (!data.conversationId) {
@@ -1249,23 +1638,37 @@ async function generateArtifactsWithinCapacity(
         artifactId: target.artifactId,
         versionId: target.versionId,
       })
+      const sourceMarkdown = Buffer.from(bytes).toString('utf8')
+      let revisionProfile = target.profile
+      if (owned.kind === 'design-canvas') {
+        const prepared = prepareDesignRevision({
+          sourceMarkdown,
+          instruction: data.content,
+          frameId: target.frameId,
+          artifactId: target.artifactId,
+          versionId: target.versionId,
+          layoutState: detail.layoutState,
+        })
+        if (prepared.kind === 'clarification') {
+          if (planned.length > 1) {
+            throw new AppError(prepared.message, 400, 'ERR-003')
+          }
+          clarificationSource = {
+            artifactId: target.artifactId,
+            versionId: target.versionId,
+            systemPrompt: prepared.systemPrompt,
+          }
+          continue
+        }
+        revisionProfile = prepared.profile
+      }
       loadedSources.push({
         artifactId: target.artifactId,
         versionId: target.versionId,
         expectedCurrentVersionId: detail.currentVersionId,
-        sourceMarkdown: Buffer.from(bytes).toString('utf8'),
+        sourceMarkdown,
         kind: owned.kind,
-        profile:
-          owned.kind === 'design-canvas'
-            ? createDesignRevisionProfile({
-                sourceMarkdown: Buffer.from(bytes).toString('utf8'),
-                instruction: data.content,
-                frameId: target.frameId,
-                artifactId: target.artifactId,
-                versionId: target.versionId,
-                layoutState: detail.layoutState,
-              })
-            : target.profile,
+        profile: revisionProfile,
       })
     }
   }
@@ -1337,6 +1740,23 @@ async function generateArtifactsWithinCapacity(
   const totalCost = cost * planned.length
   if (currentCredits < totalCost) {
     throwZonaError('ERR-019')
+  }
+
+  if (clarificationSource && data.conversationId) {
+    return executeDesignScopeClarification({
+      signal,
+      userId,
+      conversationId: data.conversationId,
+      modelId: data.modelId,
+      routerModelId,
+      routingReason,
+      cost,
+      userContent: data.content,
+      resolvedMentions,
+      sourceArtifactId: clarificationSource.artifactId,
+      sourceVersionId: clarificationSource.versionId,
+      systemPrompt: clarificationSource.systemPrompt,
+    })
   }
 
   type PreflightRow = {
@@ -1866,16 +2286,17 @@ async function generateCompareArtifactsWithinCapacity(
         artifactId: target.artifactId,
         versionId: target.versionId,
       })
+      const sourceMarkdown = Buffer.from(bytes).toString('utf8')
       loadedSources.push({
         artifactId: target.artifactId,
         versionId: target.versionId,
         expectedCurrentVersionId: detail.currentVersionId,
-        sourceMarkdown: Buffer.from(bytes).toString('utf8'),
+        sourceMarkdown,
         kind: owned.kind,
         profile:
           owned.kind === 'design-canvas'
             ? createDesignRevisionProfile({
-                sourceMarkdown: Buffer.from(bytes).toString('utf8'),
+                sourceMarkdown,
                 instruction: data.content,
                 frameId: target.frameId,
                 artifactId: target.artifactId,
