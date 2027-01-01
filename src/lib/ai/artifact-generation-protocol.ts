@@ -177,6 +177,15 @@ export function createArtifactGenerationParser(
     },
     finish() {
       process()
+      if (phase === 'artifact') {
+        const trimmedEnd = buffer.trimEnd()
+        const closeTag = '<<<ZONALLM_END_ARTIFACT>>>'
+        if (trimmedEnd.endsWith(closeTag)) {
+          appendArtifactText(trimmedEnd.slice(0, -closeTag.length))
+          buffer = ''
+          phase = 'done'
+        }
+      }
       if (phase !== 'done') {
         throw new ArtifactGenerationProtocolError(
           `incomplete-envelope:${phase}`,

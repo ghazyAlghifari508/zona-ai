@@ -72,6 +72,7 @@ describe.skipIf(!modelId)(
           email: 'p5-real-smoke@example.test',
           name: 'P5 smoke',
           credits: 100,
+          planId: 'pro',
         })
       const [conversation] = await db
         .insert(conversations)
@@ -214,6 +215,62 @@ describe.skipIf(!modelId)(
       })
       expect(detail.currentVersionId).toBe(added.created.versionId)
       expect(detail.versions).toHaveLength(4)
+
+      const clarifyRes = await generateArtifactsCore({
+        data: {
+          conversationId,
+          modelId: modelId ?? '',
+          content: 'Change the background color to warm slate.',
+          operation: {
+            type: 'revise',
+            targets: [
+              {
+                artifactId: initial.created.artifactId,
+                versionId: added.created.versionId,
+                mode: 'revise',
+              },
+            ],
+            context: [],
+          },
+          enableWebSearch: false,
+        },
+        request: new Request('http://localhost/', {
+          signal: AbortSignal.timeout(120_000),
+        }),
+      })
+      expect(clarifyRes.headers.get('X-Clarification')).toBe('1')
+      const clarifyEvents: ArtifactStreamEvent[] = []
+      const clarifyParser = createArtifactSseParser({
+        onEvent: (event) => clarifyEvents.push(event),
+        onError: (error) => {
+          throw error
+        },
+      })
+      clarifyParser.push(await clarifyRes.text())
+      clarifyParser.flush()
+      expect(clarifyEvents.at(-1)).toMatchObject({
+        type: 'artifact-done',
+        status: 'completed',
+        clarification: true,
+      })
+      expect(clarifyEvents.some((e) => e.type === 'artifact-created')).toBe(
+        false,
+      )
+      expect(
+        clarifyEvents.some(
+          (e) =>
+            e.type === 'artifact-assistant-text-delta' &&
+            e.clarification === true,
+        ),
+      ).toBe(true)
+
+      const afterClarify = await getOwnedArtifact({
+        userId,
+        artifactId: initial.created.artifactId,
+      })
+      expect(afterClarify.currentVersionId).toBe(added.created.versionId)
+      expect(afterClarify.versions).toHaveLength(4)
+
       const [account] = await db
         .select({ credits: users.credits })
         .from(users)

@@ -3,6 +3,7 @@ import { streamText } from 'ai'
 import { and, eq, inArray } from 'drizzle-orm'
 import { nineRouter } from '../../lib/ai/9router'
 import {
+  ARTIFACT_ASSISTANT_TEXT_MAX_BYTES,
   ArtifactGenerationProtocolError,
   createArtifactGenerationParser,
 } from '../../lib/ai/artifact-generation-protocol'
@@ -376,6 +377,7 @@ export async function executeArtifactGeneration(
 
       let firstTokenAt: number | null = null
       let fullText = ''
+      let rawOpeningText = ''
       let currentSection: string | undefined
       let sentGenerating = false
       let oversize = false
@@ -449,6 +451,12 @@ export async function executeArtifactGeneration(
             const { done, value } = await reader.read()
             if (done) break
             if (firstTokenAt === null) firstTokenAt = Date.now()
+            if (
+              Buffer.byteLength(rawOpeningText, 'utf8') <
+              ARTIFACT_ASSISTANT_TEXT_MAX_BYTES
+            ) {
+              rawOpeningText += value
+            }
             if (!firstDeltaLogged) {
               firstDeltaLogged = true
               logArtifactLifecycle({
@@ -559,6 +567,7 @@ export async function executeArtifactGeneration(
           return
         }
         let assistantText = ''
+        let protocolIssue: string | null = null
         try {
           const output = parser.finish()
           assistantText = output.assistantText
@@ -568,15 +577,30 @@ export async function executeArtifactGeneration(
             error instanceof ArtifactGenerationProtocolError
               ? error.code
               : 'invalid-envelope'
-          await failInvalid({
-            phase: 'validation',
-            issues: [issue],
-            contentLength: fullText.length,
-            finishReason,
-          })
-          return
+          if (
+            !profile.buildCorrectionSystemPrompt ||
+            issue === 'artifact-oversized' ||
+            issue === 'assistant-text-oversized' ||
+            !rawOpeningText.trim() ||
+            /^\s*(?:```|~~~|[[{<])/.test(rawOpeningText)
+          ) {
+            await failInvalid({
+              phase: 'validation',
+              issues: [issue],
+              contentLength: fullText.length,
+              finishReason,
+            })
+            return
+          }
+          protocolIssue = issue
+          assistantText = rawOpeningText
+            .slice(0, ARTIFACT_ASSISTANT_TEXT_MAX_BYTES)
+            .trim()
+          fullText = rawOpeningText
         }
-        const validation = profile.validate(fullText)
+        const validation = protocolIssue
+          ? { valid: false, issues: [protocolIssue] }
+          : profile.validate(fullText)
         let validatedText = fullText
         let correctionResult: ReturnType<typeof streamText> | null = null
         let correctionFinishReason: string | null = null
@@ -643,6 +667,16 @@ export async function executeArtifactGeneration(
             return
           }
           validatedText = correctedText
+          if (protocolIssue && assistantText && !sentGenerating) {
+            sendEvent({
+              type: 'artifact-assistant-text-delta',
+              generationId: genId,
+              modelId,
+              kind: profile.kind,
+              operation,
+              text: assistantText,
+            })
+          }
         } else if (!validation.valid) {
           await failInvalid({
             phase: 'validation',
@@ -1902,9 +1936,9 @@ async function generateArtifactsWithinCapacity(
     const workerInputs: ArtifactWorkerInput[] = []
     for (const row of preflight.rows) {
       const target = planned[row.targetIndex]
-      const aiMessages: ModelMessage[] = await buildModelHistory(
-        preflight.convId,
-      )
+      const aiMessages: ModelMessage[] = (
+        await buildModelHistory(preflight.convId)
+      ).filter((m) => !(m.role === 'assistant' && m.content === ''))
       if (mentionSources.length > 0) {
         const mentionContextMsg = buildMentionContext(mentionSources)
         const lastUserIdx = aiMessages.findLastIndex((m) => m.role === 'user')
@@ -2538,9 +2572,9 @@ async function generateCompareArtifactsWithinCapacity(
       const target = planned[row.targetIndex]
       const pricing = modelCosts.get(row.modelId)
       if (!pricing) throw new AppError('Model tidak valid.', 400, 'ERR-003')
-      const aiMessages: ModelMessage[] = await buildModelHistory(
-        preflight.convId,
-      )
+      const aiMessages: ModelMessage[] = (
+        await buildModelHistory(preflight.convId)
+      ).filter((m) => !(m.role === 'assistant' && m.content === ''))
       if (mentionSources.length > 0) {
         const mentionContextMsg = buildMentionContext(mentionSources)
         const lastUserIdx = aiMessages.findLastIndex((m) => m.role === 'user')

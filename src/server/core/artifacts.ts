@@ -247,7 +247,9 @@ async function retryArtifactWithinCapacity(
     })
   }
 
-  const aiMessages: ModelMessage[] = await buildModelHistory(gen.conversationId)
+  const aiMessages: ModelMessage[] = (
+    await buildModelHistory(gen.conversationId)
+  ).filter((m) => !(m.role === 'assistant' && m.content === ''))
 
   const preflight = await db.transaction(async (tx) => {
     await tx
