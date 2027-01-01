@@ -43,6 +43,7 @@ const NO_REQUEST_BOUNDARY = new Set([
   'artifact-repository.ts',
   'artifact-workspace.ts',
   'conversation-limits.ts',
+  'document-execution.ts',
   'entitlement.ts',
   'history.ts',
   'inference-model.ts',
@@ -1188,6 +1189,18 @@ describe('security audit — static checks (SECURITY.md 20 sections)', () => {
       'artifact-generation.ts',
       'chat.ts',
     ])
+  })
+
+  it('document execution exemption is reachable only from authenticated cores', () => {
+    const core = join(SRC, 'server', 'core')
+    const importers = walk(SRC).filter((f) => {
+      const content = readFileSync(f, 'utf8')
+      return (
+        /from '[^']*core\/document-execution'/.test(content) ||
+        (f.startsWith(core) && content.includes("from './document-execution'"))
+      )
+    })
+    expect(importers.map(baseName).sort()).toEqual(['chat.ts'])
   })
 
   it('artifact planner exemption is secured by its authenticated direct caller', () => {
