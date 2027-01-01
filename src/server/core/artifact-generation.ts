@@ -31,6 +31,7 @@ import {
   generationRuns,
   messages,
 } from '../../lib/db/schema'
+import { createDesignRevisionProfile } from '../../lib/design/revision-profile.server'
 import { env } from '../../lib/env.server'
 import type { PartialResponseSnapshot } from '../../lib/generative-ui/partial-response'
 import { retrieveContext } from '../../lib/rag/retrieve'
@@ -256,11 +257,14 @@ export async function executeArtifactGeneration(
     comparisonRunId?: string
     sourceArtifactId?: string
     sourceVersionId?: string
+    designFrameIds?: string[]
   } = {}
   if (input.comparisonRunId) eventScope.comparisonRunId = input.comparisonRunId
   if (input.sourceArtifactId)
     eventScope.sourceArtifactId = input.sourceArtifactId
   if (input.sourceVersionId) eventScope.sourceVersionId = input.sourceVersionId
+  if (profile.designRevisionFrameIds)
+    eventScope.designFrameIds = profile.designRevisionFrameIds
 
   logArtifactLifecycle({
     generationId: genId,
@@ -1251,7 +1255,17 @@ async function generateArtifactsWithinCapacity(
         expectedCurrentVersionId: detail.currentVersionId,
         sourceMarkdown: Buffer.from(bytes).toString('utf8'),
         kind: owned.kind,
-        profile: target.profile,
+        profile:
+          owned.kind === 'design-canvas'
+            ? createDesignRevisionProfile({
+                sourceMarkdown: Buffer.from(bytes).toString('utf8'),
+                instruction: data.content,
+                frameId: target.frameId,
+                artifactId: target.artifactId,
+                versionId: target.versionId,
+                layoutState: detail.layoutState,
+              })
+            : target.profile,
       })
     }
   }
@@ -1418,6 +1432,8 @@ async function generateArtifactsWithinCapacity(
         startedAt: new Date(),
         sourceArtifactId: source?.artifactId ?? null,
         sourceVersionId: source?.versionId ?? null,
+        designFrameId:
+          target.type === 'revise' ? (target.frameId ?? null) : null,
       })
       reservations.push({
         generationRunId: genId,
@@ -1479,6 +1495,7 @@ async function generateArtifactsWithinCapacity(
         }
       }
       let systemPrompt: string
+      let workerProfile = target.profile
       let sourceIds: Pick<
         ArtifactWorkerInput,
         | 'artifactId'
@@ -1491,7 +1508,8 @@ async function generateArtifactsWithinCapacity(
           (s) => s.artifactId === target.artifactId,
         )
         if (!source) throw new AppError('Source not loaded', 500, 'ERR-013')
-        systemPrompt = target.profile.buildRevisionSystemPrompt({
+        workerProfile = source.profile
+        systemPrompt = workerProfile.buildRevisionSystemPrompt({
           instruction: data.content,
           sourceMarkdown: source.sourceMarkdown,
           ragSuffix: '',
@@ -1523,7 +1541,7 @@ async function generateArtifactsWithinCapacity(
         }
       }
       workerInputs.push({
-        profile: target.profile,
+        profile: workerProfile,
         operation: target.type,
         userId,
         convId: preflight.convId,
@@ -1854,7 +1872,17 @@ async function generateCompareArtifactsWithinCapacity(
         expectedCurrentVersionId: detail.currentVersionId,
         sourceMarkdown: Buffer.from(bytes).toString('utf8'),
         kind: owned.kind,
-        profile: target.profile,
+        profile:
+          owned.kind === 'design-canvas'
+            ? createDesignRevisionProfile({
+                sourceMarkdown: Buffer.from(bytes).toString('utf8'),
+                instruction: data.content,
+                frameId: target.frameId,
+                artifactId: target.artifactId,
+                versionId: target.versionId,
+                layoutState: detail.layoutState,
+              })
+            : target.profile,
       })
     }
   }
@@ -2037,6 +2065,8 @@ async function generateCompareArtifactsWithinCapacity(
         startedAt: new Date(),
         sourceArtifactId: source?.artifactId ?? null,
         sourceVersionId: source?.versionId ?? null,
+        designFrameId:
+          target.type === 'revise' ? (target.frameId ?? null) : null,
       })
       reservations.push({
         generationRunId: genId,
@@ -2100,6 +2130,7 @@ async function generateCompareArtifactsWithinCapacity(
         }
       }
       let systemPrompt: string
+      let workerProfile = target.profile
       let workerOperation: 'create' | 'fork' = 'create'
       let sourceIds: Pick<
         ArtifactWorkerInput,
@@ -2113,7 +2144,8 @@ async function generateCompareArtifactsWithinCapacity(
           (s) => s.artifactId === target.artifactId,
         )
         if (!source) throw new AppError('Source not loaded', 500, 'ERR-013')
-        systemPrompt = target.profile.buildRevisionSystemPrompt({
+        workerProfile = source.profile
+        systemPrompt = workerProfile.buildRevisionSystemPrompt({
           instruction: data.content,
           sourceMarkdown: source.sourceMarkdown,
           ragSuffix: '',
@@ -2145,7 +2177,7 @@ async function generateCompareArtifactsWithinCapacity(
         }
       }
       workerInputs.push({
-        profile: target.profile,
+        profile: workerProfile,
         operation: workerOperation,
         userId,
         convId: preflight.convId,

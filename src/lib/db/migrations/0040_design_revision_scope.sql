@@ -1,0 +1,1 @@
+ALTER TABLE "generation_runs" ADD COLUMN "design_frame_id" text;

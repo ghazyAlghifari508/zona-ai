@@ -73,6 +73,7 @@ function extractArtifactTitle(markdown: string): string | null {
 
 export type ArtifactProfile = {
   kind: ArtifactKind
+  designRevisionFrameIds?: string[]
   skillId: 'prd-plan' | 'agent-skill' | 'checklist' | 'design-canvas'
   rateLimitKey: string
   rateLimitPerMinute: number
@@ -289,7 +290,7 @@ export const designCanvasProfile: ArtifactProfile = {
     ),
   buildRevisionSystemPrompt: () => {
     throw new Error(
-      'Design Canvas contextual revision is not supported in Phase 04.',
+      'Design Canvas revisions require a validated source and frame scope.',
     )
   },
   buildCorrectionSystemPrompt: (issues) =>

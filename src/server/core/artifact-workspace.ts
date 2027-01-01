@@ -3,10 +3,12 @@ import { and, eq, isNull } from 'drizzle-orm'
 import {
   type ArtifactKind,
   type ArtifactMimeType,
+  isDesignCanvasKind,
   isNativeDocumentKind,
 } from '../../lib/artifacts/contracts'
 import { db } from '../../lib/db/index'
 import { artifactVersions } from '../../lib/db/schema'
+import { DESIGN_MAX_ARTIFACT_BYTES } from '../../lib/design/contracts'
 import { MAX_DOCUMENT_BINARY_BYTES } from '../../lib/documents/limits'
 import { getObject } from '../../lib/r2/client'
 import { AppError } from '../../lib/utils/errors'
@@ -48,14 +50,15 @@ export async function readArtifactVersionContentCore({
     artifactId,
     versionId,
   })
-  const { body } = isNativeDocumentKind(source.kind)
-    ? await getObject({
-        ...source.locator,
-        maxBytes: MAX_DOCUMENT_BINARY_BYTES,
-      })
-    : await getObject(source.locator)
+  const limit = isDesignCanvasKind(source.kind)
+    ? DESIGN_MAX_ARTIFACT_BYTES
+    : MAX_DOCUMENT_BINARY_BYTES
+  const { body } =
+    isNativeDocumentKind(source.kind) || isDesignCanvasKind(source.kind)
+      ? await getObject({ ...source.locator, maxBytes: limit })
+      : await getObject(source.locator)
   const bytes = new Uint8Array(body)
-  if (bytes.byteLength > MAX_DOCUMENT_BINARY_BYTES) {
+  if (bytes.byteLength > limit) {
     throw new AppError(
       'Artifact content exceeds maximum allowed size.',
       413,

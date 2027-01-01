@@ -261,3 +261,25 @@ export function mergeDesignLayoutState(
       : {}),
   }
 }
+
+const htmlSchema = z.string().min(1).max(DESIGN_MAX_HTML_BYTES_PER_FRAME)
+export const sourceEditsSchema = z
+  .array(
+    z.strictObject({
+      frameId: designFrameIdSchema,
+      html: htmlSchema,
+    }),
+  )
+  .min(1)
+  .max(DESIGN_MAX_FRAMES)
+
+export const saveDesignSourceSchema = z
+  .object({
+    artifactId: z.string().uuid(),
+    versionId: z.string().uuid(),
+    expectedCurrentVersionId: z.string().uuid(),
+    edits: sourceEditsSchema.optional(),
+  })
+  .strict()
+
+export type SaveDesignSourceInput = z.infer<typeof saveDesignSourceSchema>

@@ -54,7 +54,12 @@ if (typeof window !== 'undefined') {
   throw new Error('src/server/core/artifact-finalization.ts is server-only')
 }
 
-export const FINALIZATION_MODES = ['create', 'revise', 'fork'] as const
+export const FINALIZATION_MODES = [
+  'create',
+  'revise',
+  'fork',
+  'manual',
+] as const
 
 export type FinalizationMode = (typeof FINALIZATION_MODES)[number]
 
@@ -123,6 +128,13 @@ export const finalizeArtifactVersionInputSchema = z
       expectedCurrentVersionId: uuidSchema,
     }),
     finalizeCommonSchema.extend({
+      finalizationMode: z.literal('manual'),
+      artifactId: uuidSchema,
+      sourceArtifactId: uuidSchema,
+      sourceVersionId: uuidSchema,
+      expectedCurrentVersionId: uuidSchema,
+    }),
+    finalizeCommonSchema.extend({
       finalizationMode: z.literal('fork'),
       sourceArtifactId: uuidSchema,
       sourceVersionId: uuidSchema,
@@ -171,6 +183,7 @@ export function buildChangeSummary(
   mode: FinalizationMode,
   version: number,
 ): string {
+  if (mode === 'manual') return 'Manual source revision'
   if (mode === 'revise') return `Revised to version ${version}`
   if (mode === 'fork') return 'Forked artifact'
   return 'Created artifact'
@@ -262,7 +275,8 @@ async function commitFinalizedVersion(
     .where(eq(generationRuns.id, args.generationId))
     .for('update')
   if (
-    current[0]?.status !== 'streaming' ||
+    current[0]?.status !==
+      (args.mode === 'manual' ? 'completed' : 'streaming') ||
     current[0]?.messageId !== args.messageId ||
     current[0]?.conversationId !== args.conversationId
   ) {
@@ -270,7 +284,7 @@ async function commitFinalizedVersion(
   }
 
   let versionNumber: number
-  if (args.mode === 'revise') {
+  if (args.mode === 'revise' || args.mode === 'manual') {
     const rows = await tx
       .select()
       .from(artifacts)
@@ -352,8 +366,9 @@ async function commitFinalizedVersion(
     createdByModelId: args.modelId,
     createdByRouterModelId: args.routerModelId,
     changeSummary: buildChangeSummary(args.mode, versionNumber),
+    revisionOrigin: args.mode === 'manual' ? 'manual' : 'model',
   })
-  if (args.mode === 'revise') {
+  if (args.mode === 'revise' || args.mode === 'manual') {
     await tx
       .update(artifacts)
       .set({
@@ -369,45 +384,47 @@ async function commitFinalizedVersion(
       .where(eq(artifacts.id, args.artifactId))
   }
 
-  await tx
-    .update(messages)
-    .set({
-      content: sql`case when ${messages.content} = '' then ${args.summary} else ${messages.content} || '\n\n' || ${args.summary} end`,
-    })
-    .where(
-      and(
-        eq(messages.id, args.messageId),
-        eq(messages.conversationId, args.conversationId),
-      ),
-    )
-  await tx
-    .update(generationRuns)
-    .set({
-      ...(args.markdown !== null ? { content: args.markdown } : {}),
-      promptTokens: args.usage?.inputTokens ?? args.usage?.promptTokens ?? null,
-      completionTokens:
-        args.usage?.outputTokens ?? args.usage?.completionTokens ?? null,
-      totalTokens: args.usage?.totalTokens ?? null,
-      latencyMs: args.latencyMs,
-      timeToFirstTokenMs: args.timeToFirstTokenMs,
-      status: 'completed',
-      completedAt: new Date(),
-      sourceArtifactId: args.sourceArtifactId,
-      sourceVersionId: args.sourceVersionId,
-    })
-    .where(eq(generationRuns.id, args.generationId))
-  if (args.usage) {
-    await tx.insert(usageRecords).values({
-      userId: args.userId,
-      generationRunId: args.generationId,
-      modelId: args.modelId,
-      promptTokens: args.usage.inputTokens ?? args.usage.promptTokens ?? 0,
-      completionTokens:
-        args.usage.outputTokens ?? args.usage.completionTokens ?? 0,
-      totalTokens: args.usage.totalTokens ?? 0,
-    })
+  if (args.mode !== 'manual') {
+    await tx
+      .update(messages)
+      .set({
+        content: sql`case when ${messages.content} = '' then ${args.summary} else ${messages.content} || '\n\n' || ${args.summary} end`,
+      })
+      .where(
+        and(
+          eq(messages.id, args.messageId),
+          eq(messages.conversationId, args.conversationId),
+        ),
+      )
+    await tx
+      .update(generationRuns)
+      .set({
+        ...(args.markdown !== null ? { content: args.markdown } : {}),
+        promptTokens:
+          args.usage?.inputTokens ?? args.usage?.promptTokens ?? null,
+        completionTokens:
+          args.usage?.outputTokens ?? args.usage?.completionTokens ?? null,
+        totalTokens: args.usage?.totalTokens ?? null,
+        latencyMs: args.latencyMs,
+        timeToFirstTokenMs: args.timeToFirstTokenMs,
+        status: 'completed',
+        completedAt: new Date(),
+        sourceArtifactId: args.sourceArtifactId,
+        sourceVersionId: args.sourceVersionId,
+      })
+      .where(eq(generationRuns.id, args.generationId))
+    if (args.usage) {
+      await tx.insert(usageRecords).values({
+        userId: args.userId,
+        generationRunId: args.generationId,
+        modelId: args.modelId,
+        promptTokens: args.usage.inputTokens ?? args.usage.promptTokens ?? 0,
+        completionTokens:
+          args.usage.outputTokens ?? args.usage.completionTokens ?? 0,
+        totalTokens: args.usage.totalTokens ?? 0,
+      })
+    }
   }
-
   return {
     descriptor: artifactDescriptorSchema.parse({
       artifactId: args.artifactId,
@@ -550,7 +567,10 @@ export async function finalizeArtifactVersion(
     .limit(1)
   if (!generation) throw new AppError('Generation not found', 404, 'ERR-003')
 
-  if (input.finalizationMode === 'revise') {
+  if (
+    input.finalizationMode === 'revise' ||
+    input.finalizationMode === 'manual'
+  ) {
     const [artifact] = await db
       .select()
       .from(artifacts)
@@ -611,7 +631,9 @@ export async function finalizeArtifactVersion(
   const fileSize = input.bytes.length
   const attachmentId = newId()
   const artifactId =
-    input.finalizationMode === 'revise' ? input.artifactId : newId()
+    input.finalizationMode === 'revise' || input.finalizationMode === 'manual'
+      ? input.artifactId
+      : newId()
   const versionId = newId()
   const r2Key = buildArtifactObjectKey({
     userId: input.userId,

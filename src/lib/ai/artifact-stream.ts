@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { ARTIFACT_KINDS } from '../artifacts/contracts'
-import { designMetaSchema } from '../design/contracts'
+import {
+  DESIGN_MAX_FRAMES,
+  designFrameIdSchema,
+  designMetaSchema,
+} from '../design/contracts'
 import { ARTIFACT_TITLE_MAX_LENGTH } from '../utils/constants'
 
 export type { ArtifactKind } from '../chat/skills'
@@ -41,6 +45,10 @@ const baseEventSchema = z.object({
   comparisonRunId: z.string().uuid().optional(),
   sourceArtifactId: z.string().uuid().optional(),
   sourceVersionId: z.string().uuid().optional(),
+  designFrameIds: z
+    .array(designFrameIdSchema)
+    .max(DESIGN_MAX_FRAMES)
+    .optional(),
 })
 
 export const artifactStatusEventSchema = baseEventSchema.extend({

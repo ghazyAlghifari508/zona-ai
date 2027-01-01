@@ -1,3 +1,11 @@
+import {
+  type DefaultTreeAdapterTypes,
+  defaultTreeAdapter,
+  parse,
+  parseFragment,
+  serialize,
+} from 'parse5'
+
 export const FRAME_DISPLAY_CHROME_MARKER = 'data-zonallm-frame-chrome'
 
 export const FRAME_DISPLAY_CSP =
@@ -33,10 +41,38 @@ export function finalizeFrameDocument(html: string): string {
   return normalized
 }
 
+export function prependFrameHead(
+  head: DefaultTreeAdapterTypes.Element,
+  markup: string,
+): void {
+  const fragment = parseFragment(markup)
+  for (const node of [...fragment.childNodes].reverse()) {
+    defaultTreeAdapter.detachNode(node)
+    if (head.childNodes[0])
+      defaultTreeAdapter.insertBefore(head, node, head.childNodes[0])
+    else defaultTreeAdapter.appendChild(head, node)
+  }
+}
+
 export function prepareFrameHtmlForDisplay(html: string): string {
   const normalized = finalizeFrameDocument(html)
-  if (!normalized || normalized.includes(FRAME_DISPLAY_CHROME_MARKER)) {
-    return normalized
+  if (!normalized) return normalized
+  const document = parse(normalized)
+  const root = document.childNodes.find(
+    (node): node is DefaultTreeAdapterTypes.Element =>
+      'tagName' in node && node.tagName === 'html',
+  )
+  const head = root?.childNodes.find(
+    (node): node is DefaultTreeAdapterTypes.Element =>
+      'tagName' in node && node.tagName === 'head',
+  )
+  if (!head) return ''
+  for (const node of [...head.childNodes]) {
+    if (
+      'tagName' in node &&
+      node.attrs.some((attr) => attr.name === FRAME_DISPLAY_CHROME_MARKER)
+    )
+      defaultTreeAdapter.detachNode(node)
   }
   const cspMeta = `<meta ${FRAME_DISPLAY_CHROME_MARKER} http-equiv="Content-Security-Policy" content="${FRAME_DISPLAY_CSP}">`
   const chromeStyle =
@@ -46,18 +82,6 @@ export function prepareFrameHtmlForDisplay(html: string): string {
     '::-webkit-scrollbar{display:none;width:0;height:0}' +
     '::-webkit-scrollbar-thumb,::-webkit-scrollbar-track{background:transparent}' +
     '</style>'
-  const injection = `${cspMeta}\n${chromeStyle}`
-  if (/<head(\s[^>]*)?>/i.test(normalized)) {
-    return normalized.replace(
-      /<head(\s[^>]*)?>/i,
-      (match) => `${match}\n${injection}`,
-    )
-  }
-  if (/<html(\s[^>]*)?>/i.test(normalized)) {
-    return normalized.replace(
-      /<html(\s[^>]*)?>/i,
-      (match) => `${match}\n<head>\n${injection}\n</head>`,
-    )
-  }
-  return `<!DOCTYPE html>\n<html lang="en">\n<head>\n${injection}\n</head>\n<body>\n${normalized}\n</body>\n</html>`
+  prependFrameHead(head, cspMeta + chromeStyle)
+  return serialize(document)
 }

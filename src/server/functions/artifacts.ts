@@ -2,12 +2,16 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import { artifactIdSchema } from '../../lib/artifacts/contracts'
-import { designCanvasLayoutPatchSchema } from '../../lib/design/contracts'
+import {
+  designCanvasLayoutPatchSchema,
+  saveDesignSourceSchema,
+} from '../../lib/design/contracts'
 import {
   getArtifactCore,
   listConversationArtifactsCore,
 } from '../core/artifact-reads.server'
 import { saveDesignCanvasLayoutCore } from '../core/design-layout.server'
+import { saveDesignSourceCore } from '../core/design-source.server'
 
 const listConversationArtifactsInputSchema = z.object({
   conversationId: z.string().uuid(),
@@ -34,4 +38,10 @@ export const saveDesignCanvasLayout = createServerFn({ method: 'POST' })
   .validator((data: unknown) => saveDesignCanvasLayoutInputSchema.parse(data))
   .handler(async ({ data }) =>
     saveDesignCanvasLayoutCore({ data, request: getRequest() }),
+  )
+
+export const saveDesignSource = createServerFn({ method: 'POST' })
+  .validator((data: unknown) => saveDesignSourceSchema.parse(data))
+  .handler(async ({ data }) =>
+    saveDesignSourceCore({ data, request: getRequest() }),
   )

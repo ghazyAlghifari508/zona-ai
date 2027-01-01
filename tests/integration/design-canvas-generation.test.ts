@@ -4,7 +4,15 @@
 
 import { eq } from 'drizzle-orm'
 import postgres from 'postgres'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 import {
   type ArtifactStreamEvent,
   createArtifactSseParser,
@@ -100,8 +108,12 @@ vi.mock('ai', async (importOriginal) => {
   }
 })
 
+import { parseDesignCanvasPayload } from '../../src/lib/design/protocol'
+import { createDesignRevisionProfile } from '../../src/lib/design/revision-profile.server'
+import { finalizeArtifactVersion } from '../../src/server/core/artifact-finalization'
 import { executeArtifactGeneration } from '../../src/server/core/artifact-generation'
 import { designCanvasProfile } from '../../src/server/core/artifact-profiles'
+import { readArtifactVersionContentCore } from '../../src/server/core/artifact-workspace'
 
 const USER_ID = 'design-gen-user'
 
@@ -239,7 +251,10 @@ describe.sequential('design canvas generation pipeline', () => {
       cost: 5,
       userContent: 'Buat desain mobile coffee shop Home dan Menu.',
       aiMessages: [
-        { role: 'user', content: 'Buat desain mobile coffee shop Home dan Menu.' },
+        {
+          role: 'user',
+          content: 'Buat desain mobile coffee shop Home dan Menu.',
+        },
       ],
       systemPrompt: designCanvasProfile.buildSystemPrompt({
         userContent: 'Buat desain mobile coffee shop Home dan Menu.',
@@ -313,7 +328,9 @@ describe.sequential('design canvas generation pipeline', () => {
       routerModelId: 'router/model-a',
       cost: 5,
       userContent: 'Buat desain mobile coffee shop.',
-      aiMessages: [{ role: 'user', content: 'Buat desain mobile coffee shop.' }],
+      aiMessages: [
+        { role: 'user', content: 'Buat desain mobile coffee shop.' },
+      ],
       systemPrompt: 'sys',
       startTime: Date.now(),
     })
@@ -321,7 +338,8 @@ describe.sequential('design canvas generation pipeline', () => {
     const events = await readEvents(res)
     expect(
       events.some(
-        (e) => e.type === 'artifact-status' && e.section === 'format correction',
+        (e) =>
+          e.type === 'artifact-status' && e.section === 'format correction',
       ),
     ).toBe(true)
     expect(events.at(-1)).toMatchObject({
@@ -373,6 +391,133 @@ describe.sequential('design canvas generation pipeline', () => {
 
     const [user] = await db.select().from(users).where(eq(users.id, USER_ID))
     expect(user.credits).toBe(100)
+  })
+
+  it('rejects out-of-scope AI revision after one correction and keeps the persisted base with exactly one refund', async () => {
+    const { convId, assistantMsgId, genId } = await seedPendingRun(5)
+    const parsed = parseDesignCanvasPayload(VALID_DESIGN_PAYLOAD)
+    if (!parsed.ok) throw new Error('Invalid deterministic design fixture')
+    const document = JSON.stringify(parsed.document)
+    const initial = await finalizeArtifactVersion({
+      finalizationMode: 'create',
+      userId: USER_ID,
+      conversationId: convId,
+      messageId: assistantMsgId,
+      generationId: genId,
+      kind: 'design-canvas',
+      title: parsed.document.title,
+      modelId: 'model-a',
+      routerModelId: 'router/model-a',
+      fileName: 'coffee.design.json',
+      mimeType: DESIGN_CANVAS_MIME_TYPE,
+      bytes: Buffer.from(document),
+      summary: 'Fixture design',
+      usage: null,
+      timing: { latencyMs: 10, timeToFirstTokenMs: 1 },
+    })
+    const [message] = await db
+      .insert(messages)
+      .values({ conversationId: convId, role: 'assistant', content: '' })
+      .returning()
+    const revisionId = crypto.randomUUID()
+    await db
+      .insert(generationRuns)
+      .values({
+        id: revisionId,
+        messageId: message.id,
+        conversationId: convId,
+        modelId: 'model-a',
+        routerModelId: 'router/model-a',
+        skillId: 'design-canvas',
+        status: 'streaming',
+        sourceArtifactId: initial.artifactId,
+        sourceVersionId: initial.versionId,
+        designFrameId: 'menu',
+      })
+    await db.update(users).set({ credits: 90 }).where(eq(users.id, USER_ID))
+    await db
+      .insert(creditTransactions)
+      .values({
+        userId: USER_ID,
+        generationRunId: revisionId,
+        amount: -5,
+        type: 'deduction',
+        modelId: 'model-a',
+        balanceAfter: 90,
+        description: 'reserve revision',
+      })
+    const instruction = 'Change the selected frame background.'
+    const profile = createDesignRevisionProfile({
+      sourceMarkdown: document,
+      instruction,
+      frameId: 'menu',
+      artifactId: initial.artifactId,
+      versionId: initial.versionId,
+    })
+    const invalid = JSON.stringify({
+      replace: [{ frameId: 'home', html: parsed.document.frames[0].html }],
+      add: [],
+      delete: [],
+    })
+    mockStreamOutputs.push(
+      {
+        chunks: [
+          `<<<ZONALLM_ASSISTANT_TEXT>>>\nPreparing revision.\n<<<ZONALLM_ARTIFACT>>>\n${invalid}\n<<<ZONALLM_END_ARTIFACT>>>`,
+        ],
+      },
+      { chunks: [invalid] },
+    )
+    const response = await executeArtifactGeneration({
+      profile,
+      operation: 'revise',
+      userId: USER_ID,
+      convId,
+      assistantMsgId: message.id,
+      genId: revisionId,
+      modelId: 'model-a',
+      routerModelId: 'router/model-a',
+      cost: 5,
+      userContent: instruction,
+      aiMessages: [{ role: 'user', content: instruction }],
+      systemPrompt: profile.buildRevisionSystemPrompt({
+        instruction,
+        sourceMarkdown: document,
+        ragSuffix: '',
+      }),
+      startTime: Date.now(),
+      artifactId: initial.artifactId,
+      sourceArtifactId: initial.artifactId,
+      sourceVersionId: initial.versionId,
+      expectedCurrentVersionId: initial.versionId,
+    })
+    const events = await readEvents(response)
+    expect(events.at(-1)).toMatchObject({
+      type: 'artifact-done',
+      status: 'failed',
+    })
+    expect(events.some((event) => event.type === 'artifact-created')).toBe(
+      false,
+    )
+    const [artifact] = await db
+      .select()
+      .from(artifacts)
+      .where(eq(artifacts.id, initial.artifactId))
+    expect(artifact.currentVersionId).toBe(initial.versionId)
+    const persisted = await readArtifactVersionContentCore({
+      userId: USER_ID,
+      artifactId: initial.artifactId,
+      versionId: initial.versionId,
+    })
+    expect(new TextDecoder().decode(persisted.bytes)).toBe(document)
+    const [user] = await db.select().from(users).where(eq(users.id, USER_ID))
+    expect(user.credits).toBe(95)
+    const transactions = await db
+      .select()
+      .from(creditTransactions)
+      .where(eq(creditTransactions.generationRunId, revisionId))
+    expect(
+      transactions.filter((transaction) => transaction.type === 'refund'),
+    ).toHaveLength(1)
   })
 
   it('refunds credits on cancellation and leaves no artifact persisted', async () => {

@@ -72,6 +72,8 @@ import { buildArtifactCatalogContext } from '../../src/server/core/artifact-cata
 import { finalizeArtifactVersion } from '../../src/server/core/artifact-finalization'
 import { planArtifactOperations } from '../../src/server/core/artifact-operations'
 import { getOwnedArtifact, listConversationArtifactSummaries, updateOwnedDesignCanvasLayout } from '../../src/server/core/artifact-repository'
+import { saveDesignSourceCore } from '../../src/server/core/design-source.server'
+import { readArtifactVersionContentCore } from '../../src/server/core/artifact-workspace'
 import { saveDesignCanvasLayoutCore } from '../../src/server/core/design-layout.server'
 import { buildModelHistory } from '../../src/server/core/history'
 import { skillSupportsCompare } from '../../src/lib/chat/skills'
@@ -349,7 +351,7 @@ describe.sequential('design canvas persistence, layout, security, and download',
     expect(deniedRes.status).toBe(404)
   })
 
-  it('plans create for design-canvas, rejects Phase 05 revise, and disables compare mode', async () => {
+  it('plans create and scoped design revision while compare remains disabled', async () => {
     const planned = await planArtifactOperations({
       userId: OWNER_ID,
       operation: { type: 'create', skillId: 'design-canvas', context: [] },
@@ -359,22 +361,34 @@ describe.sequential('design canvas persistence, layout, security, and download',
     expect(skillSupportsCompare('design-canvas')).toBe(false)
 
     const seeded = await seedDesignArtifact(1)
-    await expect(
-      planArtifactOperations({
-        userId: OWNER_ID,
-        operation: {
-          type: 'revise',
-          targets: [
-            {
-              artifactId: seeded.descriptor.artifactId,
-              versionId: seeded.descriptor.versionId,
-              mode: 'revise',
-            },
-          ],
-          context: [],
-        },
-      }),
-    ).rejects.toMatchObject({ status: 400 })
+    const operation = { type: 'revise' as const, targets: [{artifactId: seeded.descriptor.artifactId, versionId: seeded.descriptor.versionId, mode: 'revise' as const, frameId:'landing'}], context: []}
+    const revised = await planArtifactOperations({userId:OWNER_ID,operation})
+    expect(revised[0]).toMatchObject({type:'revise',kind:'design-canvas',frameId:'landing'})
+    await expect(planArtifactOperations({userId:OWNER_ID,operation:{...operation,targets:[{...operation.targets[0],frameId:'missing'}]}})).rejects.toMatchObject({status:400})
+  })
+
+  it('saves manual edits as immutable versions without changing credits or generation records, and restores history', async () => {
+    const {descriptor, doc, genId} = await seedDesignArtifact(2)
+    const request = new Request('http://localhost/', {headers:{'x-test-user':OWNER_ID}})
+    const data = {artifactId:descriptor.artifactId,versionId:descriptor.versionId,expectedCurrentVersionId:descriptor.versionId,edits:[{frameId:'menu',html:doc.frames[1].html.replace('Menu Screen','New menu')}]}
+    const saved = await saveDesignSourceCore({data,request})
+    expect(saved.currentVersion).toBe(2)
+    const actual = await readArtifactVersionContentCore({userId:OWNER_ID,artifactId:descriptor.artifactId,versionId:saved.currentVersionId})
+    const updated = JSON.parse(new TextDecoder().decode(actual.bytes))
+    expect(updated.frames[0]).toEqual(doc.frames[0])
+    expect(updated.frames[1].html).toContain('New menu')
+    const old = await readArtifactVersionContentCore({userId:OWNER_ID,artifactId:descriptor.artifactId,versionId:descriptor.versionId})
+    expect(JSON.parse(new TextDecoder().decode(old.bytes))).toEqual(doc)
+    await expect(saveDesignSourceCore({data,request})).rejects.toMatchObject({status:409})
+    await expect(saveDesignSourceCore({data,request:new Request('http://localhost/',{headers:{'x-test-user':OTHER_ID}})})).rejects.toMatchObject({status:404})
+    const restored = await saveDesignSourceCore({data:{artifactId:descriptor.artifactId,versionId:descriptor.versionId,expectedCurrentVersionId:saved.currentVersionId},request})
+    expect(restored.currentVersion).toBe(3)
+    const [balance] = await db.select({credits:users.credits}).from(users).where(eq(users.id,OWNER_ID))
+    expect(balance.credits).toBe(100)
+    const runs = await db.select().from(generationRuns).where(eq(generationRuns.id,genId))
+    expect(runs[0].status).toBe('completed')
+    const versions = await db.select().from(artifactVersions).where(eq(artifactVersions.artifactId,descriptor.artifactId))
+    expect(versions.filter(item=>item.revisionOrigin==='manual')).toHaveLength(2)
   })
 
   it('enforces session ownership inside saveDesignCanvasLayoutCore', async () => {

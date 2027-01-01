@@ -344,6 +344,7 @@ export const generationRuns = pgTable(
       .references(() => conversations.id, { onDelete: 'cascade' }),
     sourceArtifactId: uuid('source_artifact_id'),
     sourceVersionId: uuid('source_version_id'),
+    designFrameId: text('design_frame_id'),
     modelId: text('model_id').notNull(),
     routerModelId: text('router_model_id').notNull(),
     skillId: text('skill_id'),
@@ -433,6 +434,10 @@ export const artifactVersions = pgTable(
     createdByModelId: text('created_by_model_id').notNull(),
     createdByRouterModelId: text('created_by_router_model_id').notNull(),
     changeSummary: text('change_summary').notNull(),
+    revisionOrigin: text('revision_origin')
+      .$type<'model' | 'manual'>()
+      .notNull()
+      .default('model'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   },
   (table): PgTableExtraConfigValue[] => [
@@ -456,8 +461,12 @@ export const artifactVersions = pgTable(
     uniqueIndex('artifact_versions_attachment_id_unique').on(
       table.attachmentId,
     ),
-    uniqueIndex('artifact_versions_generation_run_id_unique').on(
-      table.generationRunId,
+    uniqueIndex('artifact_versions_generation_run_id_unique')
+      .on(table.generationRunId)
+      .where(sql`${table.revisionOrigin} = 'model'`),
+    check(
+      'artifact_versions_revision_origin_check',
+      sql`${table.revisionOrigin} in ('model', 'manual')`,
     ),
     index('artifact_versions_source_version_id_idx').on(table.sourceVersionId),
     foreignKey({

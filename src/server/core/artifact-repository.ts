@@ -41,6 +41,8 @@ export type OwnedArtifactVersionSource = {
   versionId: string
   conversationId: string
   attachmentId: string
+  generationId: string
+  messageId: string
   kind: ArtifactKind
   title: string
   version: number
@@ -81,6 +83,7 @@ type OwnedArtifactVersionRow = {
   modelId: string
   routerModelId: string
   generationId: string
+  messageId: string
   conversationId: string
 }
 
@@ -110,6 +113,7 @@ const ownedArtifactVersionProjection = {
   modelId: artifactVersions.createdByModelId,
   routerModelId: artifactVersions.createdByRouterModelId,
   generationId: generationRuns.id,
+  messageId: generationRuns.messageId,
   conversationId: conversations.id,
 }
 
@@ -282,6 +286,8 @@ export async function getOwnedArtifactVersion({
     versionId: row.versionId,
     conversationId: row.conversationId,
     attachmentId: row.attachmentId,
+    generationId: row.generationId,
+    messageId: row.messageId,
     kind: row.artifactKind,
     title: row.versionTitle,
     version: row.version,

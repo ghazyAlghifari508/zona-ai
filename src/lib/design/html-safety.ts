@@ -539,6 +539,8 @@ function inspectStructure(html: string): ParsedStructure {
 function isAllowedAttribute(tag: string, name: string): boolean {
   if (FORBIDDEN_ATTRIBUTES.has(name)) return false
   if (name.startsWith('on')) return false
+  if (name === 'data-zona-edit-element' || name === 'data-zonallm-frame-chrome')
+    return false
   if (name.startsWith('data-') || name.startsWith('aria-')) return true
   if (GLOBAL_ATTRIBUTES.has(name)) return true
   return TAG_ATTRIBUTES[tag]?.has(name) ?? false

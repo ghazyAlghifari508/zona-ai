@@ -29,6 +29,7 @@ export type PlannedReviseTarget = {
   type: 'revise'
   artifactId: string
   versionId: string
+  frameId?: string
   kind: ArtifactKind
   profile: ArtifactProfile
 }
@@ -75,9 +76,14 @@ export async function planArtifactOperations(input: {
         'ERR-003',
       )
     }
-    if (isDesignCanvasKind(source.kind)) {
+    if (
+      target.frameId &&
+      (!isDesignCanvasKind(source.kind) ||
+        (source.designMeta &&
+          !source.designMeta.frameIds.includes(target.frameId)))
+    ) {
       throw new AppError(
-        'Edit kontekstual Design Canvas belum tersedia pada tahap ini. Buat desain baru untuk perubahan besar.',
+        'Selected design frame is unavailable.',
         400,
         'ERR-003',
       )
@@ -87,6 +93,7 @@ export async function planArtifactOperations(input: {
       type: 'revise',
       artifactId: target.artifactId,
       versionId: target.versionId,
+      frameId: target.frameId,
       kind: source.kind,
       profile: ARTIFACT_PROFILES[source.kind],
     })

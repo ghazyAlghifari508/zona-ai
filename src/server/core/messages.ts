@@ -149,7 +149,12 @@ export async function getMessagesCore({
           eq(attachments.conversationId, data.conversationId),
         ),
       )
-      .where(eq(artifactVersions.conversationId, data.conversationId)),
+      .where(
+        and(
+          eq(artifactVersions.conversationId, data.conversationId),
+          eq(artifactVersions.revisionOrigin, 'model'),
+        ),
+      ),
     db
       .select({
         messageId: messageArtifactMentions.messageId,

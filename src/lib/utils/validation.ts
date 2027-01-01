@@ -141,6 +141,7 @@ export const artifactOperationSchema = z.discriminatedUnion('type', [
             artifactId: z.string().uuid(),
             versionId: z.string().uuid(),
             mode: z.literal('revise').optional().default('revise'),
+            frameId: artifactMentionInputSchema.shape.frameId,
           }),
         )
         .min(1)

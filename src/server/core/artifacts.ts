@@ -12,6 +12,7 @@ import { assertSkillAvailable } from '../../lib/chat/skill-availability'
 import { artifactKindForSkill } from '../../lib/chat/skills'
 import { db } from '../../lib/db/index'
 import { conversations, generationRuns, messages } from '../../lib/db/schema'
+import { createDesignRevisionProfile } from '../../lib/design/revision-profile.server'
 import { enforceRateLimit } from '../../lib/security/rate-limit'
 import {
   RATE_LIMIT_CHAT_PER_MINUTE,
@@ -179,13 +180,6 @@ async function retryArtifactWithinCapacity(
   if (cur < cost) throwZonaError('ERR-019')
 
   const isRevision = Boolean(gen.sourceArtifactId && gen.sourceVersionId)
-  if (isRevision && isDesignCanvasKind(profile.kind)) {
-    throw new AppError(
-      'Edit kontekstual Design Canvas belum tersedia pada tahap ini.',
-      400,
-      'ERR-003',
-    )
-  }
   let revisionSource:
     | {
         artifactId: string
@@ -228,6 +222,16 @@ async function retryArtifactWithinCapacity(
       sourceVersionId,
       expectedCurrentVersionId: detail.currentVersionId,
       sourceMarkdown,
+    }
+    if (isDesignCanvasKind(profile.kind)) {
+      profile = createDesignRevisionProfile({
+        sourceMarkdown: revisionSource.sourceMarkdown,
+        instruction,
+        frameId: gen.designFrameId ?? undefined,
+        artifactId: sourceArtifactId,
+        versionId: sourceVersionId,
+        layoutState: detail.layoutState,
+      })
     }
     systemPrompt = profile.buildRevisionSystemPrompt({
       instruction,
@@ -293,6 +297,7 @@ async function retryArtifactWithinCapacity(
       startedAt: new Date(),
       sourceArtifactId: revisionSource?.sourceArtifactId ?? null,
       sourceVersionId: revisionSource?.sourceVersionId ?? null,
+      designFrameId: gen.designFrameId,
     })
     signal.throwIfAborted()
     await reserveGenerationBatchCredits(tx, {

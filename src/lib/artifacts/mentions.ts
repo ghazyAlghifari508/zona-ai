@@ -4,6 +4,7 @@ import {
   isArtifactSkill,
   type SkillId,
 } from '../chat/skills'
+import { designFrameIdSchema } from '../design/contracts'
 import { MAX_ARTIFACT_MENTIONS } from '../utils/constants'
 import type { ArtifactKind, ArtifactSummary } from './contracts'
 
@@ -14,6 +15,7 @@ export const artifactMentionInputSchema = z.strictObject({
   artifactId: z.string().uuid(),
   versionId: z.string().uuid(),
   mode: z.enum(ARTIFACT_MENTION_MODES),
+  frameId: designFrameIdSchema.optional(),
 })
 
 export type ArtifactMentionInput = z.infer<typeof artifactMentionInputSchema>
