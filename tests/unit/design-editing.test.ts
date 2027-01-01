@@ -17,8 +17,14 @@ import {
 import {
   applyDesignRevision,
   applySourceEdits,
+  classifyDesignRevisionScope,
   resolveDesignRevisionScope,
 } from '../../src/lib/design/mutations'
+import {
+  clearDesignProcessingIfActive,
+  isDesignClarificationFollowUp,
+  reduceDesignProcessingState,
+} from '../../src/lib/design/revision-processing'
 import { securityHeaders } from '../../src/lib/security/response'
 
 const source =
@@ -98,6 +104,36 @@ describe('canonical design mutations', () => {
     expect(() =>
       resolveDesignRevisionScope(doc, 'Jangan hapus halaman Menu', 'menu'),
     ).toThrow()
+    expect(
+      classifyDesignRevisionScope(
+        doc,
+        'Do not delete menu page; change background',
+        'home',
+      ),
+    ).toMatchObject({ kind: 'clarification', reason: 'negated_mutation' })
+    expect(
+      classifyDesignRevisionScope(
+        doc,
+        'Add a Profile page and delete the Menu page',
+        'home',
+      ),
+    ).toMatchObject({ kind: 'clarification', reason: 'mixed_structural' })
+    expect(
+      classifyDesignRevisionScope(
+        doc,
+        'Tambahkan 2 halaman Profile dan Settings',
+        'home',
+      ),
+    ).toMatchObject({ kind: 'clarification', reason: 'multi_frame_add' })
+    expect(
+      classifyDesignRevisionScope(doc, 'Ubah background'),
+    ).toMatchObject({ kind: 'clarification', reason: 'ambiguous_target' })
+    expect(() =>
+      classifyDesignRevisionScope(doc, 'Ubah background', 'missing'),
+    ).toThrow('Selected frame is no longer available.')
+    expect(() =>
+      classifyDesignRevisionScope(doc, 'Delete all pages', 'home'),
+    ).toThrow('At least one frame must remain.')
   })
   it('rejects out-of-scope revisions atomically', () => {
     const scope = resolveDesignRevisionScope(
@@ -257,5 +293,96 @@ describe('bounded editing bridge', () => {
         channel,
       ),
     ).toThrow()
+  })
+})
+
+describe('design revision processing state and clarification follow-up', () => {
+  const artId = '10000000-0000-4000-8000-000000000001'
+  const verId = '20000000-0000-4000-8000-000000000001'
+  const msgId = '30000000-0000-4000-8000-000000000001'
+  const convId = '40000000-0000-4000-8000-000000000001'
+  const genA = '50000000-0000-4000-8000-000000000001'
+  const genB = '50000000-0000-4000-8000-000000000002'
+
+  it('tracks affected frames per generationId, clears on terminal events, and ignores late events', () => {
+    let state = reduceDesignProcessingState(
+      null,
+      {
+        type: 'artifact-status',
+        generationId: genA,
+        modelId: 'model-a',
+        kind: 'design-canvas',
+        operation: 'revise',
+        phase: 'preparing',
+        sourceArtifactId: artId,
+        sourceVersionId: verId,
+        designFrameIds: ['menu'],
+      },
+      genA,
+    )
+    expect(state).toEqual({
+      generationId: genA,
+      artifactId: artId,
+      ids: ['menu'],
+    })
+
+    // Late event from genA after genB started must not overwrite genB.
+    state = reduceDesignProcessingState(
+      { generationId: genB, artifactId: artId, ids: ['home'] },
+      {
+        type: 'artifact-done',
+        generationId: genA,
+        modelId: 'model-a',
+        kind: 'design-canvas',
+        operation: 'revise',
+        status: 'completed',
+        messageId: msgId,
+        conversationId: convId,
+      },
+      genB,
+    )
+    expect(state).toEqual({
+      generationId: genB,
+      artifactId: artId,
+      ids: ['home'],
+    })
+
+    // Terminal failure or error clears active generation state.
+    expect(
+      reduceDesignProcessingState(
+        state,
+        {
+          type: 'artifact-error',
+          generationId: genB,
+          modelId: 'model-a',
+          kind: 'design-canvas',
+          operation: 'revise',
+          code: 'ERR-016',
+          retryable: true,
+        },
+        genB,
+      ),
+    ).toBeNull()
+
+    expect(clearDesignProcessingIfActive(state, genA)).toEqual(state)
+    expect(clearDesignProcessingIfActive(state, genB)).toBeNull()
+  })
+
+  it('detects clarification follow-ups without hijacking unrelated chat', () => {
+    expect(
+      isDesignClarificationFollowUp('Halaman Menu', ['home', 'menu']),
+    ).toBe(true)
+    expect(
+      isDesignClarificationFollowUp('Semuanya', ['home', 'menu']),
+    ).toBe(true)
+    expect(
+      isDesignClarificationFollowUp('Ubah background jadi biru', ['home']),
+    ).toBe(true)
+    expect(
+      isDesignClarificationFollowUp('Apa perbedaan React dan Vue?', [
+        'home',
+        'menu',
+      ]),
+    ).toBe(false)
   })
 })

@@ -198,7 +198,9 @@ async function retryArtifactWithinCapacity(
       artifactId: sourceArtifactId,
       versionId: sourceVersionId,
     })
-    void owned
+    if (owned.conversationId !== gen.conversationId) {
+      throw new AppError('Forbidden', 403, 'ERR-003')
+    }
     const detail = await getOwnedArtifact({
       userId,
       artifactId: sourceArtifactId,

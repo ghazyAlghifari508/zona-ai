@@ -119,6 +119,13 @@ import type {
   DesignCanvasLayoutPatch,
   SaveDesignSourceInput,
 } from '@/lib/design/contracts'
+import {
+  clearDesignProcessingIfActive,
+  type DesignProcessingState,
+  isDesignClarificationFollowUp,
+  type PendingDesignClarification,
+  reduceDesignProcessingState,
+} from '@/lib/design/revision-processing'
 import { hasResponseOutput, type ResponsePart } from '@/lib/generative-ui/parts'
 import {
   appendFallbackPart,
@@ -576,10 +583,30 @@ function ChatThread() {
     null,
   )
   const [designDraftPending, setDesignDraftPending] = useState(false)
-  const [editingFrames, setEditingFrames] = useState<{
-    artifactId: string
-    ids: string[]
-  } | null>(null)
+  const [editingFrames, setEditingFrames] =
+    useState<DesignProcessingState>(null)
+  const revisionRunTokenRef = useRef(0)
+  const [pendingDesignClarification, setPendingDesignClarification] =
+    useState<PendingDesignClarification | null>(null)
+  const clearRevisionOverlay = (
+    runToken: number,
+    activeGenId: string | null,
+  ) => {
+    if (revisionRunTokenRef.current !== runToken) return
+    setEditingFrames((current) =>
+      clearDesignProcessingIfActive(current, activeGenId),
+    )
+  }
+  const applyRevisionOverlayEvent = (
+    runToken: number,
+    event: ArtifactStreamEvent,
+    activeGenId: string | null,
+  ) => {
+    if (revisionRunTokenRef.current !== runToken) return
+    setEditingFrames((current) =>
+      reduceDesignProcessingState(current, event, activeGenId),
+    )
+  }
   useBlocker({
     shouldBlockFn: () =>
       designDraftPending &&
@@ -632,6 +659,9 @@ function ChatThread() {
 
   useEffect(() => {
     activeConversationRef.current = conversationId
+    revisionRunTokenRef.current += 1
+    setEditingFrames(null)
+    setPendingDesignClarification(null)
   }, [conversationId])
 
   const messageViewState = getConversationViewState({
@@ -1136,6 +1166,8 @@ function ChatThread() {
     }
     setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
+    const runToken = ++revisionRunTokenRef.current
+    let activeGenId: string | null = null
 
     try {
       const response = (await generateArtifacts({
@@ -1155,7 +1187,22 @@ function ChatThread() {
       markPromptAccepted(userMsg.id)
 
       const genId = response.headers.get('X-Generation-Id')
+      activeGenId = genId
       if (genId) setGenerationId(genId)
+      if (response.headers.get('X-Clarification') === '1') {
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === assistantId
+              ? {
+                  ...message,
+                  artifactGenerations: undefined,
+                  artifactKind: undefined,
+                  liveStream: true,
+                }
+              : message,
+          ),
+        )
+      }
 
       refreshConversationList()
       setTimeout(refreshConversationList, 3000)
@@ -1166,22 +1213,64 @@ function ChatThread() {
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
-          if (
-            event.type === 'artifact-status' &&
-            event.sourceArtifactId &&
-            event.designFrameIds
-          ) {
-            setEditingFrames(
-              ['completed', 'failed', 'cancelled'].includes(event.phase)
-                ? null
-                : {
-                    artifactId: event.sourceArtifactId,
-                    ids: event.designFrameIds,
-                  },
+          applyRevisionOverlayEvent(runToken, event, activeGenId)
+          if (event.clarification) {
+            setMessages((prev) =>
+              prev.map((message) => {
+                if (message.id !== assistantId) return message
+                if (event.type === 'artifact-assistant-text-delta') {
+                  return {
+                    ...message,
+                    artifactGenerations: undefined,
+                    artifactKind: undefined,
+                    streaming: true,
+                    liveStream: true,
+                    content: `${message.content}${event.text}`,
+                  }
+                }
+                if (event.type === 'artifact-error') {
+                  return {
+                    ...message,
+                    artifactGenerations: undefined,
+                    artifactKind: undefined,
+                    streaming: false,
+                    liveStream: false,
+                    errorCode: event.code,
+                    errorMessage: event.message,
+                  }
+                }
+                if (event.type === 'artifact-done') {
+                  return {
+                    ...message,
+                    artifactGenerations: undefined,
+                    artifactKind: undefined,
+                    streaming: false,
+                    liveStream: false,
+                    ...(event.status === 'cancelled'
+                      ? { cancelled: true }
+                      : {}),
+                  }
+                }
+                return message
+              }),
             )
+            if (
+              event.type === 'artifact-done' &&
+              event.status === 'completed' &&
+              event.sourceArtifactId &&
+              event.sourceVersionId
+            ) {
+              setPendingDesignClarification({
+                artifactId: event.sourceArtifactId,
+                versionId: event.sourceVersionId,
+              })
+            }
+            return
           }
-          if (event.type === 'artifact-done') setEditingFrames(null)
 
+          if (event.type === 'artifact-created') {
+            setPendingDesignClarification(null)
+          }
           const descriptor =
             event.type === 'artifact-created'
               ? mergeCreatedArtifact(event)
@@ -1194,7 +1283,9 @@ function ChatThread() {
             ),
           )
         },
-        onError: () => {},
+        onError: () => {
+          clearRevisionOverlay(runToken, activeGenId)
+        },
       })
 
       while (true) {
@@ -1206,7 +1297,7 @@ function ChatThread() {
       setMessages((prev) =>
         prev.map((message) =>
           message.id === assistantId
-            ? { ...message, streaming: false }
+            ? { ...message, streaming: false, liveStream: false }
             : message,
         ),
       )
@@ -1215,6 +1306,7 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      clearRevisionOverlay(runToken, activeGenId)
       if (isConversationLimitError(e)) {
         handleConversationLimitRejection({
           content,
@@ -1250,7 +1342,7 @@ function ChatThread() {
         ),
       )
     } finally {
-      setEditingFrames(null)
+      clearRevisionOverlay(runToken, activeGenId)
       setIsStreaming(false)
       setGenerationId(null)
     }
@@ -1384,6 +1476,7 @@ function ChatThread() {
     }
 
     if (dispatch.type === 'artifact-create') {
+      setPendingDesignClarification(null)
       return handleSendArtifact(
         content,
         modelId,
@@ -1391,6 +1484,37 @@ function ChatThread() {
         attachmentIds,
         enableWebSearch,
       )
+    }
+    if (
+      pendingDesignClarification &&
+      skillId === 'none' &&
+      !compareEnabled &&
+      artifactMentions.length === 0
+    ) {
+      const targetArtifact = artifactSummaries.find(
+        (summary) =>
+          summary.artifactId === pendingDesignClarification.artifactId &&
+          summary.currentVersionId === pendingDesignClarification.versionId &&
+          summary.kind === 'design-canvas',
+      )
+      const frameIds = targetArtifact?.designMeta?.frameIds ?? []
+      if (targetArtifact && isDesignClarificationFollowUp(content, frameIds)) {
+        return handleSendArtifactRevise(
+          content,
+          modelId,
+          [
+            {
+              artifactId: pendingDesignClarification.artifactId,
+              versionId: pendingDesignClarification.versionId,
+              mode: 'revise',
+            },
+          ],
+          [],
+          attachmentIds,
+          enableWebSearch,
+        )
+      }
+      setPendingDesignClarification(null)
     }
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
@@ -3472,6 +3596,7 @@ function ChatThread() {
         : [pending],
     }))
     let activeGenId = failedGenId
+    const runToken = ++revisionRunTokenRef.current
     const failRetry = (messageText: string) =>
       updateMessage((message) => ({
         ...message,
@@ -3506,12 +3631,17 @@ function ChatThread() {
       }))
       const reader = response.body?.getReader()
       if (!reader) {
+        clearRevisionOverlay(runToken, activeGenId)
         failRetry('Gagal menjalankan ulang pembuatan.')
         return
       }
       const decoder = new TextDecoder()
       const parser = createArtifactSseParser({
         onEvent: (event) => {
+          applyRevisionOverlayEvent(runToken, event, activeGenId)
+          if (event.type === 'artifact-created') {
+            setPendingDesignClarification(null)
+          }
           const descriptor =
             event.type === 'artifact-created'
               ? mergeCreatedArtifact(event)
@@ -3525,6 +3655,7 @@ function ChatThread() {
           }))
         },
         onError: () => {
+          clearRevisionOverlay(runToken, activeGenId)
           failRetry('Koneksi terputus saat membuat ulang.')
         },
       })
@@ -3538,12 +3669,14 @@ function ChatThread() {
       refreshConversationList()
       void refreshCredits()
     } catch (e) {
+      clearRevisionOverlay(runToken, activeGenId)
       const err = e as Error & { status?: number; code?: string }
       if (err.status === 402 || err.code === 'ERR-019') {
         setUpgradeOpen(true)
       }
       failRetry(humanizeGenerationError(err).userMessage)
     } finally {
+      clearRevisionOverlay(runToken, activeGenId)
       setIsStreaming(false)
       setGenerationId(null)
     }
@@ -3600,6 +3733,9 @@ function ChatThread() {
 
   const handleSaveDesignSource = async (data: SaveDesignSourceInput) => {
     const detail = await saveDesignSource({ data })
+    setPendingDesignClarification((current) =>
+      current?.artifactId === data.artifactId ? null : current,
+    )
     queryClient.setQueryData(['artifact', data.artifactId], detail)
     queryClient.setQueryData<ArtifactSummary[]>(
       ['conversation-artifacts', conversationId],

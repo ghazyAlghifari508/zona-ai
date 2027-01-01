@@ -200,4 +200,33 @@ describe('design workspace edit lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hapus konteks frame' }))
     expect(onRemove).toHaveBeenCalledOnce()
   })
+  it('renders processing state only on affected frames while keeping unrelated frames visible', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(doc)),
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <DesignCanvasPreview
+          artifactId={artifactId}
+          versionId={versionId}
+          mode="canvas"
+          processingFrameIds={['menu']}
+        />
+      </QueryClientProvider>,
+    )
+    const renderedFrames = await screen.findAllByTestId('design-frame')
+    expect(renderedFrames).toHaveLength(2)
+    const homeFrame = renderedFrames.find(
+      (el) => el.getAttribute('data-frame-id') === 'home',
+    )
+    const menuFrame = renderedFrames.find(
+      (el) => el.getAttribute('data-frame-id') === 'menu',
+    )
+    expect(homeFrame?.textContent).not.toContain('Memproses frame...')
+    expect(menuFrame?.textContent).toContain('Memproses frame...')
+  })
 })
