@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 import { eq, inArray } from 'drizzle-orm'
+import ExcelJS from 'exceljs'
 import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
@@ -19,6 +20,7 @@ import {
   messages,
   users,
 } from '../../src/lib/db/schema'
+import { validateGeneratedBinary } from '../../src/lib/documents/binary-validator'
 import { generateDocumentBinary } from '../../src/lib/documents/generators/index'
 import { parseDocumentSpec } from '../../src/lib/documents/spec'
 import { commitNativeDocumentArtifact } from '../../src/server/core/artifact-finalization'
@@ -247,9 +249,7 @@ describe.sequential('native documents persistence and versioning', () => {
     const xlsxParsed = parseDocumentSpec({
       format: 'xlsx',
       title: 'Fail Cleanup',
-      worksheets: [
-        { name: 'Sheet1', columns: [{ header: 'A' }], rows: [[1]] },
-      ],
+      worksheets: [{ name: 'Sheet1', columns: [{ header: 'A' }], rows: [[1]] }],
     })
     if (!xlsxParsed.ok) throw new Error('Invalid xlsx spec')
     const xlsxBin = await generateDocumentBinary(xlsxParsed.spec)
@@ -302,5 +302,164 @@ describe.sequential('native documents persistence and versioning', () => {
       .select({ id: artifactVersions.id })
       .from(artifactVersions)
     expect(leftVersions).toHaveLength(0)
+  })
+
+  it('Scenario C: revises an XLSX workbook and retains historical and latest binaries', async () => {
+    const OWNER_C = 'native-docs-owner-c'
+    await db
+      .insert(users)
+      .values({ id: OWNER_C, email: `${OWNER_C}@example.com`, name: 'Owner C' })
+
+    const store = new Map<string, Uint8Array>()
+    const overrides = {
+      putObject: async (input: { key: string; body: Uint8Array }) => {
+        store.set(input.key, input.body)
+      },
+      deleteObject: async (locator: { key: string }) => {
+        store.delete(locator.key)
+      },
+    }
+
+    try {
+      const [conv] = await db
+        .insert(conversations)
+        .values({ userId: OWNER_C, title: 'XLSX Workflow' })
+        .returning({ id: conversations.id })
+
+      const januarySheet = {
+        name: 'Jan',
+        columns: [{ header: 'Item' }, { header: 'Jumlah' }],
+        rows: [
+          ['Makan', 1000],
+          ['Transport', 500],
+          ['Internet', 300],
+          ['Listrik', 400],
+          ['Air', 100],
+          ['Sewa', 2000],
+        ],
+      }
+
+      const spec1 = parseDocumentSpec({
+        format: 'xlsx',
+        title: 'Pengeluaran Bulanan',
+        worksheets: [januarySheet],
+      })
+      if (!spec1.ok) throw new Error('Invalid XLSX spec v1')
+      const bin1 = await generateDocumentBinary(spec1.spec)
+      expect(validateGeneratedBinary(bin1.bytes, 'xlsx').ok).toBe(true)
+
+      const run1 = await createStreamingRun(conv.id)
+      const v1 = await commitNativeDocumentArtifact(
+        {
+          mode: 'create',
+          userId: OWNER_C,
+          conversationId: conv.id,
+          messageId: run1.messageId,
+          generationId: run1.generationId,
+          kind: 'xlsx',
+          title: 'Pengeluaran Bulanan',
+          modelId: 'model-a',
+          routerModelId: 'router/model-a',
+          fileName: bin1.fileName,
+          mimeType: XLSX_MIME_TYPE,
+          sourceSpec: spec1.spec,
+          bytes: bin1.bytes,
+        },
+        overrides,
+      )
+      expect(v1.version).toBe(1)
+
+      const spec2 = parseDocumentSpec({
+        format: 'xlsx',
+        title: 'Pengeluaran Bulanan',
+        worksheets: [
+          januarySheet,
+          {
+            name: 'Rekap',
+            columns: [{ header: 'Total' }],
+            rows: [[4300]],
+          },
+        ],
+      })
+      if (!spec2.ok) throw new Error('Invalid XLSX spec v2')
+      const bin2 = await generateDocumentBinary(spec2.spec)
+      expect(validateGeneratedBinary(bin2.bytes, 'xlsx').ok).toBe(true)
+
+      const run2 = await createStreamingRun(conv.id)
+      const v2 = await commitNativeDocumentArtifact(
+        {
+          mode: 'revise',
+          userId: OWNER_C,
+          conversationId: conv.id,
+          messageId: run2.messageId,
+          generationId: run2.generationId,
+          kind: 'xlsx',
+          title: 'Pengeluaran Bulanan',
+          modelId: 'model-a',
+          routerModelId: 'router/model-a',
+          fileName: bin2.fileName,
+          mimeType: XLSX_MIME_TYPE,
+          sourceSpec: spec2.spec,
+          bytes: bin2.bytes,
+          artifactId: v1.artifactId,
+          sourceVersionId: v1.versionId,
+          expectedCurrentVersionId: v1.versionId,
+        },
+        overrides,
+      )
+      expect(v2.artifactId).toBe(v1.artifactId)
+      expect(v2.version).toBe(2)
+      expect(v2.attachmentId).not.toBe(v1.attachmentId)
+
+      const detail = await getOwnedArtifact({
+        userId: OWNER_C,
+        artifactId: v1.artifactId,
+      })
+      expect(detail.versions).toHaveLength(2)
+      expect(detail.currentVersionId).toBe(v2.versionId)
+
+      const historical = await getOwnedArtifactVersion({
+        userId: OWNER_C,
+        artifactId: v1.artifactId,
+        versionId: v1.versionId,
+      })
+      const latest = await getOwnedArtifactVersion({
+        userId: OWNER_C,
+        artifactId: v1.artifactId,
+        versionId: v2.versionId,
+      })
+      expect(historical.sourceSpec).toMatchObject({ format: 'xlsx' })
+      expect(latest.sourceSpec).toMatchObject({ format: 'xlsx' })
+
+      const retained = [...store.values()]
+      expect(
+        retained.some((body) =>
+          Buffer.from(body).equals(Buffer.from(bin1.bytes)),
+        ),
+      ).toBe(true)
+      expect(
+        retained.some((body) =>
+          Buffer.from(body).equals(Buffer.from(bin2.bytes)),
+        ),
+      ).toBe(true)
+
+      const workbook1 = new ExcelJS.Workbook()
+      await workbook1.xlsx.load(Buffer.from(bin1.bytes))
+      expect(workbook1.worksheets.map((sheet) => sheet.name)).toEqual(['Jan'])
+      const workbook2 = new ExcelJS.Workbook()
+      await workbook2.xlsx.load(Buffer.from(bin2.bytes))
+      expect(workbook2.worksheets.map((sheet) => sheet.name)).toEqual([
+        'Jan',
+        'Rekap',
+      ])
+
+      const versionAttachments = await db
+        .select({ id: attachments.id })
+        .from(attachments)
+        .where(inArray(attachments.id, [v1.attachmentId, v2.attachmentId]))
+      expect(versionAttachments).toHaveLength(2)
+    } finally {
+      await db.delete(users).where(eq(users.id, OWNER_C))
+    }
   })
 })
