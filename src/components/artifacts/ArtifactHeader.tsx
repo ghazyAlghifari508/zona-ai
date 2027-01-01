@@ -68,13 +68,7 @@ export function ArtifactHeader({
   const selected =
     versions.find((version) => version.versionId === activeVersionId) ?? null
   const designMeta = selected?.designMeta ?? summary.designMeta
-  const formatLabel = isBinaryDocument
-    ? summary.kind.toUpperCase()
-    : isDesignCanvas
-      ? designMeta
-        ? `Design · ${designMeta.frameCount} ${designMeta.frameCount === 1 ? 'frame' : 'frames'}`
-        : 'Design'
-      : null
+  const formatLabel = isBinaryDocument ? summary.kind.toUpperCase() : null
   const download = selected
     ? {
         href: isDesignCanvas
@@ -136,12 +130,14 @@ export function ArtifactHeader({
         >
           {summary.title}
         </h2>
-        <p
-          data-testid="artifact-header-model"
-          className="truncate text-[11px] leading-tight text-stone"
-        >
-          {formatLabel ? `${formatLabel} · ${displayName}` : displayName}
-        </p>
+        {!isDesignCanvas && (
+          <p
+            data-testid="artifact-header-model"
+            className="truncate text-[11px] leading-tight text-stone"
+          >
+            {formatLabel ? `${formatLabel} · ${displayName}` : displayName}
+          </p>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">

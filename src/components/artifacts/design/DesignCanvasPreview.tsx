@@ -1015,7 +1015,7 @@ export default function DesignCanvasPreview({
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-      {(editingError || dirty || saving || historical || isPrevious) && (
+      {(editingError || dirty || saving || isPrevious) && (
         <div className="flex shrink-0 items-center gap-2 border-b border-hairline bg-pure-white px-3 py-1.5 text-xs">
           <span
             className="min-w-0 flex-1 truncate"
@@ -1027,21 +1027,8 @@ export default function DesignCanvasPreview({
                 ? 'Menyimpan...'
                 : isPrevious
                   ? 'Memuat versi...'
-                  : historical
-                    ? 'Versi historis'
-                    : 'Perubahan belum disimpan')}
+                  : 'Perubahan belum disimpan')}
           </span>
-          {historical && onSave && (
-            <button
-              type="button"
-              disabled={busy || saving || isPrevious}
-              onClick={() => void save()}
-              title="Buat versi baru dari versi ini"
-              className="shrink-0 rounded px-2 py-1 hover:bg-ink/5"
-            >
-              Pulihkan
-            </button>
-          )}
           {dirty && !historical && (
             <>
               <button
