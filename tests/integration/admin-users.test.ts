@@ -75,10 +75,11 @@ describe('Admin User Management & Ban Enforcement', () => {
     })
 
     it('should validate banUserSchema and unbanUserSchema correctly', () => {
+      const futureExpiry = new Date(Date.now() + 30 * 86_400_000).toISOString()
       const validBan = banUserSchema.safeParse({
         userId: 'u-123',
         reason: 'Violation of terms',
-        expiresAt: '2026-12-31T23:59:59.000Z',
+        expiresAt: futureExpiry,
       })
       expect(validBan.success).toBe(true)
 
@@ -373,6 +374,7 @@ describe('Admin User Management & Ban Enforcement', () => {
         }),
       } as unknown as ReturnType<typeof db.select>)
 
+      const futureExpiry = new Date(Date.now() + 30 * 86_400_000).toISOString()
       let updatedValues: unknown
       vi.spyOn(db, 'update').mockReturnValue({
         set: vi.fn().mockImplementation((val) => {
@@ -384,7 +386,7 @@ describe('Admin User Management & Ban Enforcement', () => {
                   id: 'bad-user',
                   banned: true,
                   banReason: 'Malicious activity',
-                  banExpires: new Date('2026-12-31T23:59:59.000Z'),
+                  banExpires: new Date(futureExpiry),
                 },
               ]),
             }),
@@ -406,7 +408,7 @@ describe('Admin User Management & Ban Enforcement', () => {
         data: {
           userId: 'bad-user',
           reason: 'Malicious activity',
-          expiresAt: '2026-12-31T23:59:59.000Z',
+          expiresAt: futureExpiry,
         },
       })
 
@@ -427,7 +429,7 @@ describe('Admin User Management & Ban Enforcement', () => {
         targetType: 'user',
         metadata: {
           reason: 'Malicious activity',
-          expiresAt: '2026-12-31T23:59:59.000Z',
+          expiresAt: futureExpiry,
         },
       })
     })
