@@ -905,6 +905,8 @@ function ChatThread() {
       defaultModelId: getDefaultModelPreference(),
     }),
   )
+  const modelIdRef = useRef(modelId)
+  modelIdRef.current = modelId
   const handleModelChange = (id: string) => {
     trackAnalyticsEvent('model_selected')
     setModelId(id)
@@ -1546,10 +1548,12 @@ function ChatThread() {
     }
     setMessages((prev) => [...prev, userMsg, assistantMsg])
     setIsStreaming(true)
+    // A retry must honour the model the user has since selected; replaying the
+    // captured id would resend a model that just failed.
     const resend = () =>
       void handleSend(
         content,
-        modelId,
+        modelIdRef.current,
         skillId,
         attachmentIds,
         enableWebSearch,
