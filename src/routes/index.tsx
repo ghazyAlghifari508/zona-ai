@@ -352,7 +352,7 @@ function ChatHome() {
                   </button>
                 ))}
               </div>
-              <div className="mt-5">
+              <div className="mt-5" data-analytics-consent-anchor="">
                 <Composer
                   key={composerKey}
                   placement="inline"
