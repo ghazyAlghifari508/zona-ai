@@ -40,7 +40,7 @@ export function ArtifactMentionChips({
             v{mention.version}
           </span>
 
-          {onModeChange ? (
+          {onModeChange && !isNativeDocumentKind(mention.kind) ? (
             <button
               type="button"
               onClick={() =>
@@ -63,8 +63,19 @@ export function ArtifactMentionChips({
               {mention.mode === 'revise' ? 'Revisi' : 'Referensi'}
             </button>
           ) : (
-            <span className="rounded bg-sandstone/20 px-1 py-0.2 text-[10px] text-stone">
-              {mention.mode === 'revise' ? 'Revisi' : 'Referensi'}
+            <span
+              className="rounded bg-sandstone/20 px-1 py-0.2 text-[10px] text-stone"
+              title={
+                isNativeDocumentKind(mention.kind)
+                  ? 'Dokumen native direvisi lewat percakapan biasa'
+                  : undefined
+              }
+            >
+              {isNativeDocumentKind(mention.kind)
+                ? 'Konteks'
+                : mention.mode === 'revise'
+                  ? 'Revisi'
+                  : 'Referensi'}
             </span>
           )}
 
