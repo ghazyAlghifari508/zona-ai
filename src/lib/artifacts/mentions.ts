@@ -104,20 +104,28 @@ export function resolveArtifactDispatch({
   skillId,
   mentions,
   activeArtifact,
+  nativeArtifactIds,
 }: {
   content?: string
   skillId: SkillId
   mentions: readonly ArtifactMentionInput[]
   activeArtifact?: ArtifactMentionInput
+  nativeArtifactIds?: readonly string[]
 }): ArtifactDispatch {
+  const isNative = (artifactId: string) =>
+    nativeArtifactIds?.includes(artifactId) ?? false
+  const promotable = mentions.filter((m) => !isNative(m.artifactId))
+
   let targets = mentions.filter((m) => m.mode === 'revise')
   let context = mentions.filter((m) => m.mode === 'context')
 
-  if (targets.length === 0 && mentions.length > 0 && content) {
+  // PDF/DOCX/XLSX revisions run through the document tool in plain chat, never
+  // through the artifact pipeline, which rejects native documents.
+  if (targets.length === 0 && promotable.length > 0 && content) {
     const intent = detectArtifactIntent(content)
     if (intent === 'revise') {
-      targets = mentions.map((m) => ({ ...m, mode: 'revise' }))
-      context = []
+      targets = promotable.map((m) => ({ ...m, mode: 'revise' }))
+      context = mentions.filter((m) => isNative(m.artifactId))
     }
   }
 
@@ -127,6 +135,7 @@ export function resolveArtifactDispatch({
     targets.length === 0 &&
     mentions.length === 0 &&
     activeArtifact &&
+    !isNative(activeArtifact.artifactId) &&
     isArtifactSkill(skillId) &&
     content &&
     detectArtifactIntent(content) === 'revise'

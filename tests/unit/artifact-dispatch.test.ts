@@ -147,6 +147,57 @@ describe('resolveArtifactDispatch', () => {
     expect(dispatch.type).toBe('chat')
   })
 
+  it('keeps native documents on the chat path when a change is requested', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'none',
+      mentions: [
+        { artifactId: ARTIFACT_A, versionId: VERSION_A, mode: 'context' },
+      ],
+      content: 'Tambah bagian ringkas tentang rencana mitigasi risiko.',
+      nativeArtifactIds: [ARTIFACT_A],
+    })
+    expect(dispatch.type).toBe('chat')
+    if (dispatch.type !== 'chat') throw new Error('wrong variant')
+    expect(dispatch.context).toEqual([
+      { artifactId: ARTIFACT_A, versionId: VERSION_A, mode: 'context' },
+    ])
+  })
+
+  it('still revises a non-native artifact alongside a native context mention', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'checklist',
+      mentions: [
+        { artifactId: ARTIFACT_A, versionId: VERSION_A, mode: 'context' },
+        { artifactId: ARTIFACT_B, versionId: VERSION_B, mode: 'context' },
+      ],
+      content: 'Tambah bagian risiko.',
+      nativeArtifactIds: [ARTIFACT_A],
+    })
+    expect(dispatch.type).toBe('artifact-revise')
+    if (dispatch.type !== 'artifact-revise') throw new Error('wrong variant')
+    expect(dispatch.targets).toEqual([
+      { artifactId: ARTIFACT_B, versionId: VERSION_B, mode: 'revise' },
+    ])
+    expect(dispatch.context).toEqual([
+      { artifactId: ARTIFACT_A, versionId: VERSION_A, mode: 'context' },
+    ])
+  })
+
+  it('never targets a native document through the open-artifact fallback', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'checklist',
+      mentions: [],
+      content: 'Tambah bagian risiko.',
+      activeArtifact: {
+        artifactId: ARTIFACT_A,
+        versionId: VERSION_A,
+        mode: 'revise',
+      },
+      nativeArtifactIds: [ARTIFACT_A],
+    })
+    expect(dispatch.type).toBe('artifact-create')
+  })
+
   it('dispatches deterministically without any active canvas input', () => {
     // Explicit mention targets B even if UI / canvas might show A
     const mentions: ArtifactMentionInput[] = [

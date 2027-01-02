@@ -51,7 +51,10 @@ import type {
   ArtifactDetail,
   ArtifactSummary,
 } from '@/lib/artifacts/contracts'
-import { artifactDescriptorSchema } from '@/lib/artifacts/contracts'
+import {
+  artifactDescriptorSchema,
+  isNativeDocumentKind,
+} from '@/lib/artifacts/contracts'
 import {
   type ArtifactMentionDraft,
   type ArtifactMentionInput,
@@ -566,6 +569,9 @@ function ChatThread() {
   const activeArtifactSummary = artifactSummaries.find(
     (entry) => entry.artifactId === artifactWorkspace.activeArtifactId,
   )
+  const nativeArtifactIds = artifactSummaries
+    .filter((entry) => isNativeDocumentKind(entry.kind))
+    .map((entry) => entry.artifactId)
   const activeArtifactMention =
     activeArtifactSummary && artifactWorkspace.isArtifactPanelOpen
       ? {
@@ -1479,6 +1485,7 @@ function ChatThread() {
       mentions: artifactMentions,
       content,
       activeArtifact: activeArtifactMention,
+      nativeArtifactIds,
     })
 
     if (dispatch.type === 'artifact-revise') {
@@ -2267,6 +2274,7 @@ function ChatThread() {
       mentions: artifactMentions,
       content,
       activeArtifact: activeArtifactMention,
+      nativeArtifactIds,
     })
 
     if (dispatch.type === 'artifact-revise') {
