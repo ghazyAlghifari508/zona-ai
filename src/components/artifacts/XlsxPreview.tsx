@@ -124,23 +124,13 @@ export default function XlsxPreview({
       data-testid="xlsx-preview"
       className="flex h-full min-h-0 flex-col bg-pure-white"
     >
-      {(sheet.truncated ||
-        data.truncatedSheets ||
-        sheet.hasUncachedFormulas) && (
-        <div className="shrink-0 space-y-0.5 border-b border-hairline bg-paper px-3 py-1.5 text-[11.5px] text-stone">
-          {sheet.hasUncachedFormulas && (
-            <p>
-              Rumus ditampilkan dalam sintaks Excel dan dihitung otomatis saat
-              dibuka di Microsoft Excel, LibreOffice Calc, atau Google Sheets.
-            </p>
-          )}
-          {(sheet.truncated || data.truncatedSheets) && (
-            <p data-testid="xlsx-truncation-notice">
-              Menampilkan {sheet.displayedRows} dari {sheet.totalRows} baris dan{' '}
-              {sheet.displayedColumns} dari {sheet.totalColumns} kolom. Unduh
-              file asli untuk melihat seluruh data.
-            </p>
-          )}
+      {(sheet.truncated || data.truncatedSheets) && (
+        <div className="shrink-0 border-b border-hairline bg-paper px-3 py-1.5 text-[11.5px] text-stone">
+          <p data-testid="xlsx-truncation-notice">
+            Menampilkan {sheet.displayedRows} dari {sheet.totalRows} baris dan{' '}
+            {sheet.displayedColumns} dari {sheet.totalColumns} kolom. Unduh file
+            asli untuk melihat seluruh data.
+          </p>
         </div>
       )}
 
