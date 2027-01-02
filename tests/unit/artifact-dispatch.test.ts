@@ -74,6 +74,79 @@ describe('resolveArtifactDispatch', () => {
     expect(dispatch.context[0].artifactId).toBe(ARTIFACT_B)
   })
 
+  it('revises the open artifact when a follow-up omits mentions', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'design-canvas',
+      mentions: [],
+      content: 'Tambahkan halaman pengaturan dengan gaya yang sama.',
+      activeArtifact: {
+        artifactId: ARTIFACT_A,
+        versionId: VERSION_A,
+        mode: 'revise',
+      },
+    })
+    expect(dispatch.type).toBe('artifact-revise')
+    if (dispatch.type !== 'artifact-revise') throw new Error('wrong variant')
+    expect(dispatch.targets).toEqual([
+      { artifactId: ARTIFACT_A, versionId: VERSION_A, mode: 'revise' },
+    ])
+    expect(dispatch.context).toEqual([])
+  })
+
+  it('still creates when the follow-up is a discussion, not a change', () => {
+    for (const content of [
+      'Bagaimana pendapatmu tentang desain ini?',
+      'Jelaskan kenapa warna ini dipilih.',
+      'Desain ini sudah benar?',
+    ]) {
+      const dispatch = resolveArtifactDispatch({
+        skillId: 'design-canvas',
+        mentions: [],
+        content,
+        activeArtifact: {
+          artifactId: ARTIFACT_A,
+          versionId: VERSION_A,
+          mode: 'revise',
+        },
+      })
+      expect(dispatch.type).toBe('artifact-create')
+    }
+  })
+
+  it('targets the explicitly mentioned artifact, not the open one', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'design-canvas',
+      mentions: [
+        { artifactId: ARTIFACT_B, versionId: VERSION_B, mode: 'context' },
+      ],
+      content: 'Tambahkan halaman pengaturan.',
+      activeArtifact: {
+        artifactId: ARTIFACT_A,
+        versionId: VERSION_A,
+        mode: 'revise',
+      },
+    })
+    expect(dispatch.type).toBe('artifact-revise')
+    if (dispatch.type !== 'artifact-revise') throw new Error('wrong variant')
+    expect(dispatch.targets).toEqual([
+      { artifactId: ARTIFACT_B, versionId: VERSION_B, mode: 'revise' },
+    ])
+  })
+
+  it('keeps creating for non-artifact skills even with an open artifact', () => {
+    const dispatch = resolveArtifactDispatch({
+      skillId: 'none',
+      mentions: [],
+      content: 'Tambahkan satu bagian ke jawaban tadi.',
+      activeArtifact: {
+        artifactId: ARTIFACT_A,
+        versionId: VERSION_A,
+        mode: 'revise',
+      },
+    })
+    expect(dispatch.type).toBe('chat')
+  })
+
   it('dispatches deterministically without any active canvas input', () => {
     // Explicit mention targets B even if UI / canvas might show A
     const mentions: ArtifactMentionInput[] = [

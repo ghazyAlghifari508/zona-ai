@@ -563,6 +563,20 @@ function ChatThread() {
     artifactDetailSettledById[artifactId] = Boolean(query && !query.isPending)
   }
   const artifactSummaries = artifactSummariesQuery.data ?? []
+  const activeArtifactSummary = artifactSummaries.find(
+    (entry) => entry.artifactId === artifactWorkspace.activeArtifactId,
+  )
+  const activeArtifactMention =
+    activeArtifactSummary && artifactWorkspace.isArtifactPanelOpen
+      ? {
+          artifactId: activeArtifactSummary.artifactId,
+          versionId:
+            artifactWorkspace.activeVersionByArtifactId[
+              activeArtifactSummary.artifactId
+            ] ?? activeArtifactSummary.currentVersionId,
+          mode: 'revise' as const,
+        }
+      : undefined
   const refreshConversationList = () => {
     void queryClient.invalidateQueries({ queryKey: ['conversations'] })
   }
@@ -1464,6 +1478,7 @@ function ChatThread() {
       >[0]['skillId'],
       mentions: artifactMentions,
       content,
+      activeArtifact: activeArtifactMention,
     })
 
     if (dispatch.type === 'artifact-revise') {
@@ -2251,6 +2266,7 @@ function ChatThread() {
       >[0]['skillId'],
       mentions: artifactMentions,
       content,
+      activeArtifact: activeArtifactMention,
     })
 
     if (dispatch.type === 'artifact-revise') {
@@ -3712,9 +3728,6 @@ function ChatThread() {
     setArtifactWorkspace((current) => rememberArtifactScroll(current, input))
   }
 
-  const activeArtifactSummary = artifactSummaries.find(
-    (entry) => entry.artifactId === artifactWorkspace.activeArtifactId,
-  )
   const isActiveDesignCanvas =
     artifactWorkspace.isArtifactPanelOpen &&
     activeArtifactSummary?.kind === 'design-canvas'

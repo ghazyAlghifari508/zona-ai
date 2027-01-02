@@ -103,10 +103,12 @@ export function resolveArtifactDispatch({
   content,
   skillId,
   mentions,
+  activeArtifact,
 }: {
   content?: string
   skillId: SkillId
   mentions: readonly ArtifactMentionInput[]
+  activeArtifact?: ArtifactMentionInput
 }): ArtifactDispatch {
   let targets = mentions.filter((m) => m.mode === 'revise')
   let context = mentions.filter((m) => m.mode === 'context')
@@ -117,6 +119,19 @@ export function resolveArtifactDispatch({
       targets = mentions.map((m) => ({ ...m, mode: 'revise' }))
       context = []
     }
+  }
+
+  // A follow-up on the artifact already open in the workspace revises it instead
+  // of forking a new artifact, unless the user @mentions or asks a discussion.
+  if (
+    targets.length === 0 &&
+    mentions.length === 0 &&
+    activeArtifact &&
+    isArtifactSkill(skillId) &&
+    content &&
+    detectArtifactIntent(content) === 'revise'
+  ) {
+    targets = [{ ...activeArtifact, mode: 'revise' }]
   }
 
   if (targets.length > 0) {
