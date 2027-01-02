@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { DESIGN_EDIT_BRIDGE_SCRIPT } from './bridge-script'
 import { FRAME_DISPLAY_CSP, prependFrameHead } from './frame-document'
 import { validateDesignFrameHtml } from './html-safety'
+import { sha256Base64 } from './sha256'
 
 const EDIT_TAGS = new Set([
   'h1',
@@ -33,6 +34,9 @@ const EDIT_TAGS = new Set([
   'figcaption',
 ])
 const EDIT_ATTRIBUTE = 'data-zona-edit-element'
+export const EDIT_CHANNEL_META = 'zona-edit-channel'
+
+export const DESIGN_BRIDGE_INIT = 'design-text-init'
 
 export function textTargets(html: string) {
   const root = parse(html, { sourceCodeLocationInfo: true })
@@ -87,8 +91,7 @@ export function applyInlineText(
   return next
 }
 
-export const DESIGN_BRIDGE_HASH =
-  'sha256-C86cmljEodC58htiRdYC2wLdExaR2hmOl3pc6sKmwy0='
+export const DESIGN_BRIDGE_HASH = `sha256-${sha256Base64(DESIGN_EDIT_BRIDGE_SCRIPT)}`
 
 export function prepareEditableFrame(html: string, channel: string): string {
   if (
@@ -140,7 +143,7 @@ export function prepareEditableFrame(html: string, channel: string): string {
   )
   prependFrameHead(
     head,
-    `<meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="zona-edit-channel" content="${channel}"><style>html,body{min-height:100%;scrollbar-width:none}::-webkit-scrollbar{display:none}</style>`,
+    `<meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="${EDIT_CHANNEL_META}" content="${channel}"><style>html,body{min-height:100%;scrollbar-width:none}::-webkit-scrollbar{display:none}</style>`,
   )
   const trusted = parseFragment(`<script>${DESIGN_EDIT_BRIDGE_SCRIPT}</script>`)
     .childNodes[0]
@@ -149,29 +152,40 @@ export function prepareEditableFrame(html: string, channel: string): string {
   return serialize(root)
 }
 
+export function initBridgeMessage(channel: string) {
+  return { type: DESIGN_BRIDGE_INIT, channel }
+}
+
+const portRequestSchema = z.strictObject({
+  type: z.literal('design-text-request'),
+  channel: z.string().min(1).max(128),
+})
+
+// The opaque-origin frame cannot read its parent, so it asks for a port. Only the
+// document we rendered for that channel, at its own opaque origin, may get one.
+export function readPortRequest(
+  event: MessageEvent,
+  channel: string,
+): MessageEvent | null {
+  if (event.origin !== 'null') return null
+  const result = portRequestSchema.safeParse(event.data)
+  return result.success && result.data.channel === channel ? event : null
+}
+
 const bridgeMessageSchema = z.discriminatedUnion('type', [
-  z.strictObject({
-    type: z.literal('design-text-ready'),
-    channel: z.string().uuid(),
-  }),
-  z.strictObject({
-    type: z.literal('design-text-select'),
-    channel: z.string().uuid(),
-  }),
+  z.strictObject({ type: z.literal('design-text-ready') }),
+  z.strictObject({ type: z.literal('design-text-select') }),
   z.strictObject({
     type: z.literal('design-text-edit'),
-    channel: z.string().uuid(),
     elementId: z.string().regex(/^\d{1,6}$/),
     text: z.string().max(12000),
   }),
 ])
 
-export function readBridgeMessage(
-  event: MessageEvent,
-  source: Window | null | undefined,
-  channel: string,
-) {
-  if (!source || event.source !== source || event.origin !== 'null') return null
+// Messages arriving over a transferred MessagePort carry an empty origin and no
+// source window; only a port handed to the sandboxed frame can reach this listener.
+export function readBridgeMessage(event: MessageEvent) {
+  if (event.origin !== '') return null
   const result = bridgeMessageSchema.safeParse(event.data)
-  return result.success && result.data.channel === channel ? result.data : null
+  return result.success ? result.data : null
 }

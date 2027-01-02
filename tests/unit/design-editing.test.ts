@@ -3,9 +3,12 @@ import { parse } from 'parse5'
 import { describe, expect, it } from 'vitest'
 import { DESIGN_EDIT_BRIDGE_SCRIPT } from '../../src/lib/design/bridge-script'
 import type { DesignCanvasDocument } from '../../src/lib/design/contracts'
+import { sha256Base64 } from '../../src/lib/design/sha256'
 import {
   applyInlineText,
   DESIGN_BRIDGE_HASH,
+  DESIGN_BRIDGE_INIT,
+  initBridgeMessage,
   prepareEditableFrame,
   readBridgeMessage,
   textTargets,
@@ -210,43 +213,26 @@ describe('bounded editing bridge', () => {
     )
     expect(() => applyInlineText(source, '999999', 'invalid')).toThrow()
   })
-  it('binds bridge to the specific window, channel, schema and bounded payload', () => {
-    const channel = crypto.randomUUID()
+  it('accepts only transferred-port bridge payloads of the bounded schema', () => {
     const data = {
       type: 'design-text-edit',
-      channel,
       elementId: '123',
       text: 'hello',
     }
-    const event = new MessageEvent('message', {
-      origin: 'null',
-      source: window,
-      data,
-    })
-    expect(readBridgeMessage(event, window, channel)).toEqual(data)
-    expect(readBridgeMessage(event, null, channel)).toBeNull()
-    expect(readBridgeMessage(event, window, crypto.randomUUID())).toBeNull()
+    const portEvent = (payload: unknown, origin = '') =>
+      ({ origin, data: payload }) as MessageEvent
+    expect(readBridgeMessage(portEvent(data))).toEqual(data)
+    expect(readBridgeMessage(portEvent(data, 'null'))).toBeNull()
+    expect(readBridgeMessage(portEvent(data, 'http://localhost:3000'))).toBeNull()
     expect(
-      readBridgeMessage(
-        new MessageEvent('message', {
-          origin: 'null',
-          source: window,
-          data: { ...data, text: 'x'.repeat(12001) },
-        }),
-        window,
-        channel,
-      ),
+      readBridgeMessage(portEvent({ ...data, text: 'x'.repeat(12001) })),
+    ).toBeNull()
+    expect(readBridgeMessage(portEvent({ ...data, type: 'execute' }))).toBeNull()
+    expect(
+      readBridgeMessage(portEvent({ type: 'design-text-edit', elementId: 'abc' })),
     ).toBeNull()
     expect(
-      readBridgeMessage(
-        new MessageEvent('message', {
-          origin: 'null',
-          source: window,
-          data: { ...data, type: 'execute' },
-        }),
-        window,
-        channel,
-      ),
+      readBridgeMessage(portEvent({ type: 'design-text-ready', channel: 'x' })),
     ).toBeNull()
   })
   it('places CSP in the real parsed head even when source contains a lookalike marker or head in a comment', () => {
@@ -276,10 +262,14 @@ describe('bounded editing bridge', () => {
       'sha256-' +
         createHash('sha256').update(DESIGN_EDIT_BRIDGE_SCRIPT).digest('base64'),
     )
+    const channel = crypto.randomUUID()
+    expect(initBridgeMessage(channel)).toEqual({
+      type: DESIGN_BRIDGE_INIT,
+      channel,
+    })
     expect(securityHeaders('nonce').get('Content-Security-Policy')).toContain(
       DESIGN_BRIDGE_HASH,
     )
-    const channel = crypto.randomUUID()
     expect(() => prepareEditableFrame(source, channel)).not.toThrow()
     expect(() =>
       prepareEditableFrame(
@@ -293,6 +283,29 @@ describe('bounded editing bridge', () => {
         channel,
       ),
     ).toThrow()
+  })
+  it('computes the CSP hash without node crypto so the client bundle stays valid', () => {
+    for (const value of [
+      '',
+      'a',
+      'abc',
+      'x'.repeat(55),
+      'x'.repeat(56),
+      'x'.repeat(64),
+      DESIGN_EDIT_BRIDGE_SCRIPT,
+      'unicode ✓ ünïcode 🎨',
+    ])
+      expect(sha256Base64(value)).toBe(
+        createHash('sha256').update(value).digest('base64'),
+      )
+  })
+  it('requests a port over the cross-origin-safe channel and never reads parent', () => {
+    const editable = prepareEditableFrame(source, crypto.randomUUID())
+    expect(editable).toContain('design-text-init')
+    expect(editable).toContain('design-text-request')
+    expect(editable).toContain('event.ports')
+    expect(editable).toContain('window.top.postMessage')
+    expect(editable).not.toContain('window.parent')
   })
 })
 

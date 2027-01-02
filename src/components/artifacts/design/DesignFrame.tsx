@@ -12,8 +12,10 @@ import {
 import type { DesignFrame as DesignFrameData } from '@/lib/design/contracts'
 import {
   applyInlineText,
+  initBridgeMessage,
   prepareEditableFrame,
   readBridgeMessage,
+  readPortRequest,
 } from '@/lib/design/editing-bridge'
 import { prepareFrameHtmlForDisplay } from '@/lib/design/frame-document'
 
@@ -94,6 +96,7 @@ export const DesignFrame = memo(function DesignFrame({
   }, [editing, frame.html, editVersionId])
   const [readyChannel, setReadyChannel] = useState<string | null>(null)
   const readyRef = useRef<string | null>(null)
+  const portRef = useRef<MessagePort | null>(null)
   useLayoutEffect(() => {
     if (!editing) return
     if (!bridge) {
@@ -105,38 +108,57 @@ export const DesignFrame = memo(function DesignFrame({
         onEditingError?.(
           'Koneksi editor teks belum siap. Pilih ulang Text Tool.',
         )
-    }, 5000)
-    const receive = (event: MessageEvent) => {
-      const message = readBridgeMessage(
-        event,
-        iframeRef.current?.contentWindow,
-        bridge.channel,
-      )
-      if (!message) return
-      if (message.type === 'design-text-ready') {
-        window.clearTimeout(timeout)
-        readyRef.current = bridge.channel
-        setReadyChannel(bridge.channel)
-      }
-      if (message.type === 'design-text-select') onEditingSelect?.(frame.id)
-      if (message.type === 'design-text-edit') {
-        try {
-          onInlineEdit?.(
-            frame.id,
-            frame.html,
-            applyInlineText(frame.html, message.elementId, message.text),
-          )
-        } catch (error) {
-          onEditingError?.(
-            error instanceof Error ? error.message : 'Edit teks gagal.',
-          )
+    }, 8000)
+    const handshake = () => {
+      const frameWindow = iframeRef.current?.contentWindow
+      if (!frameWindow) return
+      const channel = new MessageChannel()
+      channel.port1.onmessage = (message: MessageEvent) => {
+        const payload = readBridgeMessage(message)
+        if (!payload) return
+        if (payload.type === 'design-text-ready') {
+          window.clearTimeout(timeout)
+          readyRef.current = bridge.channel
+          setReadyChannel(bridge.channel)
+        }
+        if (payload.type === 'design-text-select') onEditingSelect?.(frame.id)
+        if (payload.type === 'design-text-edit') {
+          try {
+            onInlineEdit?.(
+              frame.id,
+              frame.html,
+              applyInlineText(frame.html, payload.elementId, payload.text),
+            )
+          } catch (error) {
+            onEditingError?.(
+              error instanceof Error ? error.message : 'Edit teks gagal.',
+            )
+          }
         }
       }
+      portRef.current?.close()
+      portRef.current = channel.port1
+      // A transferred port cannot be resent, so every request gets a fresh pair.
+      frameWindow.postMessage(initBridgeMessage(bridge.channel), '*', [
+        channel.port2,
+      ])
+    }
+    const receive = (event: MessageEvent) => {
+      if (readPortRequest(event, bridge.channel)) handshake()
     }
     window.addEventListener('message', receive)
+    // The frame may mount late or re-render, so keep offering a port until one
+    // handshake completes and pointer events are handed back to the iframe.
+    const retry = window.setInterval(() => {
+      if (readyRef.current !== bridge.channel) handshake()
+    }, 400)
     return () => {
       window.clearTimeout(timeout)
+      window.clearInterval(retry)
       window.removeEventListener('message', receive)
+      portRef.current?.close()
+      portRef.current = null
+      readyRef.current = null
     }
   }, [
     bridge,
