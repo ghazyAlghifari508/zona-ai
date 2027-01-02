@@ -346,7 +346,7 @@ export function buildMentionContext(
 ): ModelMessage {
   const blocks = sources.map((source) => {
     return [
-      `[ATTACHED ARTIFACT: "${source.title}" (${source.kind}, v${source.version}, ID: ${source.artifactId})]`,
+      `[ATTACHED ARTIFACT: "${source.title}" (${source.kind}, v${source.version}, artifactId: ${source.artifactId}, versionId: ${source.versionId})]`,
       '--- BEGIN ATTACHED ARTIFACT CONTENT ---',
       source.content,
       '--- END ATTACHED ARTIFACT CONTENT ---',

@@ -40,7 +40,7 @@ const DOCUMENT_DECISION_RULES = [
   'Do NOT generate a file for questions, explanations ("Apa perbedaan PDF dan Word?"), normal data analysis in chat, or requests for code showing how to generate files.',
   'Do NOT fabricate facts, citations, or financial figures as real data. When required facts are missing, either ask concisely or mark illustrative/placeholder values clearly.',
   'Write natural, brief prose in the user language explaining what you produced (never canned boilerplate, never raw JSON specs, never Base64, never fake download URLs).',
-  'When revising an existing generated document listed in conversation context, use mode="revise" with its artifactId and versionId and preserve unchanged sections unless asked to remove them. When converting formats, use mode="convert" with sourceArtifactId, sourceVersionId, and the new format. If multiple documents could match ambiguously, ask the user which one to update instead of guessing.',
+  'When revising an existing generated document listed in conversation context, use mode="revise" with its artifactId and versionId and preserve unchanged sections unless asked to remove them. An attached artifact block states `artifactId` and `versionId`; copy those exact values. When converting formats, use mode="convert" with sourceArtifactId, sourceVersionId, and the new format. If multiple documents could match ambiguously, ask the user which one to update instead of guessing.',
   'Generate at most one document per assistant turn.',
 ].join('\n')
 
