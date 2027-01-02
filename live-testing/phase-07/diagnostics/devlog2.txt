@@ -1,0 +1,8 @@
+o2ctl: --lines must be between 1 and 1000
+usage: o2ctl services add <name> <pid|%job>     adopt a running process without restarting it
+       o2ctl services list (or ls)              list this project's services
+       o2ctl services status <name>             show a service's state
+       o2ctl services logs <name> [--lines N]   show recent output (default 100, max 1000 lines)
+       o2ctl services restart <name>            restart a service with a saved launch command
+       o2ctl services stop <name>               stop a service and its process tree
+       o2ctl services detach <name>             unregister an adopted service without stopping it

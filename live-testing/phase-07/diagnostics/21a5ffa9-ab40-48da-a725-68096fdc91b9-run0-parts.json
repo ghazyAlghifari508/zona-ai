@@ -1,0 +1,296 @@
+{
+  "runId": "8792d7ca-652e-45ba-a7d4-52b2336b287c",
+  "model": "cor-prod/deepseek-v4-1-flash-1017",
+  "status": "completed",
+  "content": "Berikut perbandingan pertumbuhan pendapatan dua lini produk selama enam bulan. Angkanya data ilustratif dalam juta rupiah — ganti dengan data aslimu bila perlu. Gunakan tab untuk berpindah antara grafik dan tabel.Tiga hal yang bisa dibaca dari data ini: total pendapatan naik sekitar 51,5% dari Januari ke Juni, kenaikan terbesar terjadi di kuartal kedua (April–Juni), dan Produk A menyumbang porsi yang makin dominan dibanding Produk B.",
+  "parts": [
+    {
+      "id": "text-0",
+      "kind": "text",
+      "text": "Berikut perbandingan pertumbuhan pendapatan dua lini produk selama enam bulan. Angkanya data ilustratif dalam juta rupiah — ganti dengan data aslimu bila perlu. Gunakan tab untuk berpindah antara grafik dan tabel."
+    },
+    {
+      "id": "ui-revenue-growth-6m",
+      "kind": "ui",
+      "spec": {
+        "id": "revenue-growth-6m",
+        "root": {
+          "id": "root",
+          "type": "Stack",
+          "props": {
+            "gap": "md"
+          },
+          "children": [
+            {
+              "id": "judul",
+              "type": "Heading",
+              "props": {
+                "text": "Pertumbuhan Pendapatan Januari–Juni",
+                "level": 3
+              }
+            },
+            {
+              "id": "catatan-data",
+              "type": "Caption",
+              "props": {
+                "text": "Data ilustratif · dua lini produk · satuan juta rupiah"
+              }
+            },
+            {
+              "id": "metrik-row",
+              "type": "Row",
+              "props": {
+                "gap": "lg"
+              },
+              "children": [
+                {
+                  "id": "metrik-total",
+                  "type": "Metric",
+                  "props": {
+                    "unit": "juta",
+                    "label": "Total enam bulan",
+                    "value": {
+                      "derived": "totalText"
+                    },
+                    "caption": "Produk A + Produk B"
+                  }
+                },
+                {
+                  "id": "metrik-pertumbuhan",
+                  "type": "Metric",
+                  "props": {
+                    "label": "Pertumbuhan Jan → Jun",
+                    "value": {
+                      "derived": "growthText"
+                    },
+                    "caption": "Total bulanan 200 → 303 juta"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "tab-tampilan",
+              "type": "Tabs",
+              "props": {
+                "bind": "tab",
+                "variant": "pills"
+              },
+              "children": [
+                {
+                  "id": "tab-grafik",
+                  "type": "Tab",
+                  "props": {
+                    "label": "Grafik",
+                    "value": "grafik"
+                  },
+                  "children": [
+                    {
+                      "id": "chart-pendapatan",
+                      "type": "Chart",
+                      "props": {
+                        "kind": "bar",
+                        "unit": "juta",
+                        "height": 240,
+                        "series": [
+                          {
+                            "name": "Produk A",
+                            "values": [
+                              120,
+                              135,
+                              128,
+                              152,
+                              168,
+                              185
+                            ]
+                          },
+                          {
+                            "name": "Produk B",
+                            "values": [
+                              80,
+                              88,
+                              95,
+                              91,
+                              104,
+                              118
+                            ]
+                          }
+                        ],
+                        "yLabel": "Pendapatan (juta)",
+                        "caption": "Nilai ilustratif, bukan data aktual",
+                        "categories": [
+                          "Jan",
+                          "Feb",
+                          "Mar",
+                          "Apr",
+                          "Mei",
+                          "Jun"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "tab-tabel",
+                  "type": "Tab",
+                  "props": {
+                    "label": "Tabel",
+                    "value": "tabel"
+                  },
+                  "children": [
+                    {
+                      "id": "tabel-pendapatan",
+                      "type": "Table",
+                      "props": {
+                        "rows": [
+                          [
+                            "Januari",
+                            120,
+                            80,
+                            200
+                          ],
+                          [
+                            "Februari",
+                            135,
+                            88,
+                            223
+                          ],
+                          [
+                            "Maret",
+                            128,
+                            95,
+                            223
+                          ],
+                          [
+                            "April",
+                            152,
+                            91,
+                            243
+                          ],
+                          [
+                            "Mei",
+                            168,
+                            104,
+                            272
+                          ],
+                          [
+                            "Juni",
+                            185,
+                            118,
+                            303
+                          ]
+                        ],
+                        "caption": "Satuan juta rupiah · data ilustratif",
+                        "columns": [
+                          {
+                            "label": "Bulan"
+                          },
+                          {
+                            "align": "right",
+                            "label": "Produk A",
+                            "format": "number",
+                            "summary": "sum"
+                          },
+                          {
+                            "align": "right",
+                            "label": "Produk B",
+                            "format": "number",
+                            "summary": "sum"
+                          },
+                          {
+                            "align": "right",
+                            "label": "Total",
+                            "format": "number",
+                            "summary": "sum"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "catatan-akhir",
+              "type": "Caption",
+              "props": {
+                "text": "Produk A tumbuh konsisten dengan lonjakan di Q2; Produk B sempat turun tipis di April sebelum naik kembali."
+              }
+            }
+          ]
+        },
+        "derived": {
+          "totalText": {
+            "type": "format",
+            "value": {
+              "op": "sum",
+              "type": "aggregate",
+              "values": [
+                {
+                  "type": "literal",
+                  "value": 200
+                },
+                {
+                  "type": "literal",
+                  "value": 223
+                },
+                {
+                  "type": "literal",
+                  "value": 223
+                },
+                {
+                  "type": "literal",
+                  "value": 243
+                },
+                {
+                  "type": "literal",
+                  "value": 272
+                },
+                {
+                  "type": "literal",
+                  "value": 303
+                }
+              ]
+            },
+            "digits": 0,
+            "locale": "id-ID",
+            "formatStyle": "number"
+          },
+          "growthText": {
+            "type": "format",
+            "value": {
+              "op": "div",
+              "left": {
+                "op": "sub",
+                "left": {
+                  "type": "literal",
+                  "value": 303
+                },
+                "type": "binary",
+                "right": {
+                  "type": "literal",
+                  "value": 200
+                }
+              },
+              "type": "binary",
+              "right": {
+                "type": "literal",
+                "value": 200
+              }
+            },
+            "digits": 1,
+            "formatStyle": "percent"
+          }
+        },
+        "version": 1,
+        "initialState": {
+          "tab": "grafik"
+        }
+      }
+    },
+    {
+      "id": "text-1",
+      "kind": "text",
+      "text": "Tiga hal yang bisa dibaca dari data ini: total pendapatan naik sekitar 51,5% dari Januari ke Juni, kenaikan terbesar terjadi di kuartal kedua (April–Juni), dan Produk A menyumbang porsi yang makin dominan dibanding Produk B."
+    }
+  ]
+}

@@ -1,0 +1,444 @@
+{
+  "runId": "11b214b5-9caf-4d30-be04-1589b1c47f53",
+  "model": "cor-prod/deepseek-v4-1-flash-1017",
+  "status": "completed",
+  "content": "Berikut data enam bulan (nilai ilustratif dalam juta rupiah) dengan satu produk yang tumbuh stabil dan satu yang lebih fluktuatif. Tabelnya bisa diurutkan dan difilter per kolom.",
+  "parts": [
+    {
+      "id": "text-0",
+      "kind": "text",
+      "text": "Berikut data enam bulan (nilai ilustratif dalam juta rupiah) dengan satu produk yang tumbuh stabil dan satu yang lebih fluktuatif. Tabelnya bisa diurutkan dan difilter per kolom."
+    },
+    {
+      "id": "fallback-0",
+      "kind": "ui-fallback"
+    },
+    {
+      "id": "visual-grafik-pendapatan-enam-bulan",
+      "kind": "visual",
+      "spec": {
+        "id": "grafik-pendapatan-enam-bulan",
+        "svg": {
+          "viewBox": [
+            720,
+            420
+          ],
+          "elements": [
+            {
+              "id": "legend-a-swatch",
+              "type": "rect",
+              "props": {
+                "x": 70,
+                "y": 22,
+                "fill": "#0075de",
+                "width": 12,
+                "height": 12
+              }
+            },
+            {
+              "id": "legend-a-label",
+              "type": "text",
+              "props": {
+                "x": 88,
+                "y": 33,
+                "fill": "#0f172a",
+                "content": "Produk A",
+                "fontSize": 13
+              }
+            },
+            {
+              "id": "legend-b-swatch",
+              "type": "rect",
+              "props": {
+                "x": 190,
+                "y": 22,
+                "fill": "#f59e0b",
+                "width": 12,
+                "height": 12
+              }
+            },
+            {
+              "id": "legend-b-label",
+              "type": "text",
+              "props": {
+                "x": 208,
+                "y": 33,
+                "fill": "#0f172a",
+                "content": "Produk B",
+                "fontSize": 13
+              }
+            },
+            {
+              "id": "sumbu-y",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 70,
+                "y1": 60,
+                "y2": 340,
+                "stroke": "#cbd5e1",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "sumbu-x",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 690,
+                "y1": 340,
+                "y2": 340,
+                "stroke": "#cbd5e1",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "grid-200",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 690,
+                "y1": 60,
+                "y2": 60,
+                "stroke": "#e2e8f0",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "grid-150",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 690,
+                "y1": 130,
+                "y2": 130,
+                "stroke": "#e2e8f0",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "grid-100",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 690,
+                "y1": 200,
+                "y2": 200,
+                "stroke": "#e2e8f0",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "grid-50",
+              "type": "line",
+              "props": {
+                "x1": 70,
+                "x2": 690,
+                "y1": 270,
+                "y2": 270,
+                "stroke": "#e2e8f0",
+                "strokeWidth": 1
+              }
+            },
+            {
+              "id": "tick-200",
+              "type": "text",
+              "props": {
+                "x": 58,
+                "y": 64,
+                "fill": "#64748b",
+                "content": "200",
+                "fontSize": 12,
+                "textAnchor": "end"
+              }
+            },
+            {
+              "id": "tick-150",
+              "type": "text",
+              "props": {
+                "x": 58,
+                "y": 134,
+                "fill": "#64748b",
+                "content": "150",
+                "fontSize": 12,
+                "textAnchor": "end"
+              }
+            },
+            {
+              "id": "tick-100",
+              "type": "text",
+              "props": {
+                "x": 58,
+                "y": 204,
+                "fill": "#64748b",
+                "content": "100",
+                "fontSize": 12,
+                "textAnchor": "end"
+              }
+            },
+            {
+              "id": "tick-50",
+              "type": "text",
+              "props": {
+                "x": 58,
+                "y": 274,
+                "fill": "#64748b",
+                "content": "50",
+                "fontSize": 12,
+                "textAnchor": "end"
+              }
+            },
+            {
+              "id": "tick-0",
+              "type": "text",
+              "props": {
+                "x": 58,
+                "y": 344,
+                "fill": "#64748b",
+                "content": "0",
+                "fontSize": 12,
+                "textAnchor": "end"
+              }
+            },
+            {
+              "id": "label-sumbu-y",
+              "type": "text",
+              "props": {
+                "x": 24,
+                "y": 200,
+                "fill": "#64748b",
+                "content": "juta Rp",
+                "fontSize": 12,
+                "rotation": -90,
+                "textAnchor": "middle",
+                "rotateOrigin": [
+                  24,
+                  200
+                ]
+              }
+            },
+            {
+              "id": "garis-a",
+              "type": "polyline",
+              "props": {
+                "fill": "none",
+                "points": "100,172 210,151 320,161 430,130 540,105 650,81",
+                "stroke": "#0075de",
+                "strokeWidth": 2.5,
+                "strokeLinecap": "round",
+                "strokeLinejoin": "round"
+              }
+            },
+            {
+              "id": "garis-b",
+              "type": "polyline",
+              "props": {
+                "fill": "none",
+                "points": "100,228 210,211 320,193 430,175 540,186 650,158",
+                "stroke": "#f59e0b",
+                "strokeWidth": 2.5,
+                "strokeLinecap": "round",
+                "strokeLinejoin": "round"
+              }
+            },
+            {
+              "id": "titik-a1",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 100,
+                "cy": 172,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-a2",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 210,
+                "cy": 151,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-a3",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 320,
+                "cy": 161,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-a4",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 430,
+                "cy": 130,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-a5",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 540,
+                "cy": 105,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-a6",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 650,
+                "cy": 81,
+                "fill": "#0075de"
+              }
+            },
+            {
+              "id": "titik-b1",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 100,
+                "cy": 228,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "titik-b2",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 210,
+                "cy": 211,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "titik-b3",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 320,
+                "cy": 193,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "titik-b4",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 430,
+                "cy": 175,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "titik-b5",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 540,
+                "cy": 186,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "titik-b6",
+              "type": "circle",
+              "props": {
+                "r": 4.5,
+                "cx": 650,
+                "cy": 158,
+                "fill": "#f59e0b"
+              }
+            },
+            {
+              "id": "bulan-jan",
+              "type": "text",
+              "props": {
+                "x": 100,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Jan",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            },
+            {
+              "id": "bulan-feb",
+              "type": "text",
+              "props": {
+                "x": 210,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Feb",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            },
+            {
+              "id": "bulan-mar",
+              "type": "text",
+              "props": {
+                "x": 320,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Mar",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            },
+            {
+              "id": "bulan-apr",
+              "type": "text",
+              "props": {
+                "x": 430,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Apr",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            },
+            {
+              "id": "bulan-mei",
+              "type": "text",
+              "props": {
+                "x": 540,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Mei",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            },
+            {
+              "id": "bulan-jun",
+              "type": "text",
+              "props": {
+                "x": 650,
+                "y": 362,
+                "fill": "#0f172a",
+                "content": "Jun",
+                "fontSize": 13,
+                "textAnchor": "middle"
+              }
+            }
+          ]
+        },
+        "kind": "svg",
+        "title": "Pendapatan enam bulan pertama (juta rupiah)",
+        "version": 1
+      }
+    }
+  ]
+}

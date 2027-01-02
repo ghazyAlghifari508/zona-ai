@@ -1,0 +1,101 @@
+{
+  "runId": "3358de48-729d-4664-84b1-375216260989",
+  "model": "cor-prod/deepseek-v4-1-flash-1017",
+  "status": "completed",
+  "content": "Tabel di atas bisa diurutkan dengan mengklik judul kolom **Bulan**, **Pendapatan**, atau **Pertumbuhan** — klik sekali untuk naik, sekali lagi untuk turun. Kolom pendapatan punya baris total dan kolom pertumbuhan punya rata-rata, keduanya ikut menyesuaikan saat filter atau pengurutan aktif.\n\nAngka di dalamnya hanya contoh untuk memperlihatkan format; ganti dengan data asli kalau sudah tersedia.",
+  "parts": [
+    {
+      "id": "ui-pendapatan-enam-bulan",
+      "kind": "ui",
+      "spec": {
+        "id": "pendapatan-enam-bulan",
+        "root": {
+          "id": "root",
+          "type": "Stack",
+          "props": {
+            "gap": "md"
+          },
+          "children": [
+            {
+              "id": "tabel-pendapatan",
+              "type": "Table",
+              "props": {
+                "rows": [
+                  [
+                    "Januari",
+                    128500000,
+                    4.4
+                  ],
+                  [
+                    "Februari",
+                    134200000,
+                    -9.2
+                  ],
+                  [
+                    "Maret",
+                    121800000,
+                    20.9
+                  ],
+                  [
+                    "April",
+                    147300000,
+                    3.6
+                  ],
+                  [
+                    "Mei",
+                    152600000,
+                    10.1
+                  ],
+                  [
+                    "Juni",
+                    168000000,
+                    4.6
+                  ]
+                ],
+                "title": "Pendapatan Enam Bulan",
+                "caption": "Klik judul kolom untuk mengurutkan. Angka bersifat ilustratif.",
+                "columns": [
+                  {
+                    "label": "Bulan",
+                    "sortable": true
+                  },
+                  {
+                    "align": "right",
+                    "label": "Pendapatan",
+                    "format": "currency",
+                    "summary": "sum",
+                    "currency": "IDR",
+                    "sortable": true
+                  },
+                  {
+                    "align": "right",
+                    "label": "Pertumbuhan (%)",
+                    "format": "number",
+                    "summary": "avg",
+                    "sortable": true
+                  }
+                ],
+                "filterable": true,
+                "selectable": true
+              }
+            },
+            {
+              "id": "catatan",
+              "type": "Caption",
+              "props": {
+                "text": "Baris terakhir dihitung otomatis dari baris yang sedang tampil.",
+                "align": "left"
+              }
+            }
+          ]
+        },
+        "version": 1
+      }
+    },
+    {
+      "id": "text-0",
+      "kind": "text",
+      "text": "Tabel di atas bisa diurutkan dengan mengklik judul kolom **Bulan**, **Pendapatan**, atau **Pertumbuhan** — klik sekali untuk naik, sekali lagi untuk turun. Kolom pendapatan punya baris total dan kolom pertumbuhan punya rata-rata, keduanya ikut menyesuaikan saat filter atau pengurutan aktif.\n\nAngka di dalamnya hanya contoh untuk memperlihatkan format; ganti dengan data asli kalau sudah tersedia."
+    }
+  ]
+}
