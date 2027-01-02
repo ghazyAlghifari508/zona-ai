@@ -1,5 +1,6 @@
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { isNativeDocumentKind } from '@/lib/artifacts/contracts'
 import type {
   ArtifactMentionDraft,
   ArtifactMentionMode,
